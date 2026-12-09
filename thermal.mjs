@@ -35,13 +35,14 @@ export function temperatureColor(t) {
   return Number.isFinite(t) ? palette[Math.max(0,Math.min(510,Math.round(t)))] : '#64758d';
 }
 function weighted(stock, value, fallback) {
-  let total=0, heat=0;
+  let total=0, reference=null, heatDelta=0;
   for(let i=0;i<stock.length;i++) if(stock[i]>1e-10) {
     const t=value(i);
     if(!Number.isFinite(t))return null;
-    total+=stock[i]; heat+=stock[i]*t;
+    reference??=t;
+    total+=stock[i]; heatDelta+=stock[i]*(t-reference);
   }
-  return total ? heat/total : fallback;
+  return total ? reference+heatDelta/total : fallback;
 }
 const sourceTemperature = material => material===M.steam ? null : material===M.hydrogen ? 35 : 20;
 function portTemperature(record, material) {
