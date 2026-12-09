@@ -1,0 +1,11 @@
+{
+  "name": "refinery-simulation",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "build": "node scripts/standalone.mjs dist/index.html"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.2"
+  }
+}

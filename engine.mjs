@@ -70,7 +70,7 @@ function makeNode(world, type, groupId, spec, x, y, nominalRate) {
 
 // Single-unit API retained for callers building a custom flowsheet.
 export function addNode(world, type, x, y) {
-  if (!Object.hasOwn(TYPES, type)) throw new Error('Неизвестная установка.');
+  if (!Object.prototype.hasOwnProperty.call(TYPES, type)) throw new Error('Неизвестная установка.');
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Укажите место на схеме.');
   const desc = TYPES[type];
   purchase(world, desc.cost);

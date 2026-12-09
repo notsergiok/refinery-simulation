@@ -80,7 +80,7 @@ function avoidEquipment(points,a,b,world,edge) {
   }
   let best=points, score=routeCost(points,boxes);
   if(score<1e6) return points;
-  const start=points[0], end=points.at(-1);
+  const start=points[0], end=points[points.length-1];
   // A fixed small offset separates neighboring long-distance pipes in a shared aisle.
   let hash=0; for(const c of String(edge.id)) hash=(hash*31+c.charCodeAt(0))|0;
   const margin=9+(Math.abs(hash)%5)*4;
@@ -103,7 +103,7 @@ function avoidEquipment(points,a,b,world,edge) {
     const r=Math.min(12,d0/2,d1/2);
     rounded.push([x+(p[0]-x)*r/d0,y+(p[1]-y)*r/d0],[x+(q[0]-x)*r/d1,y+(q[1]-y)*r/d1]);
   }
-  rounded.push(best.at(-1));
+  rounded.push(best[best.length-1]);
   return rounded;
 }
 

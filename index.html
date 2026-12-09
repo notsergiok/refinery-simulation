@@ -60,12 +60,12 @@
     <footer><span><i class="indicator"></i><span id="footer-status">Модель активна</span></span><span id="save-status"></span></footer>
   </main>
   <div id="toast" role="status" hidden></div>
-  <dialog id="help-dialog"><h2>Сценарий завода</h2>
+  <dialog id="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><h2 id="help-title">Сценарий завода</h2>
     <p>Атмосферная перегонка рассчитана на 6 млн т нефти за 8 000 часов в год. Начальная подача составляет 675 т/ч при номинале 750 т/ч.</p>
     <p>Состав продуктов рассчитан по балансам R01 (атмосферная перегонка) и R11 (висбрекинг) из «Песочницы НПЗ». Выходы на 100 т сырья показаны в инспекторах атмосферной колонны и камеры выдержки.</p>
     <p>Расход ресурсов атмосферной перегонки учитывается по карточке 1.02. Цены оборудования, сырья и продукции заданы для игрового сценария.</p>
     <div id="prior-save" hidden><button id="download-prior">Скачать сохранение предыдущей версии</button></div>
     <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом или кнопками + и −.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. Для прокладки линии укажите сначала отправителя, затем получателя.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Кнопка × меняет скорость.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
-  <dialog id="remove-dialog"><h2>Демонтаж</h2><p id="remove-info"></p><form method="dialog"><button value="cancel">Отмена</button><button value="remove" class="danger">Демонтировать</button></form></dialog>
+  <dialog id="remove-dialog" role="dialog" aria-modal="true" aria-labelledby="remove-title"><h2 id="remove-title">Демонтаж</h2><p id="remove-info"></p><form method="dialog"><button value="cancel">Отмена</button><button value="remove" class="danger">Демонтировать</button></form></dialog>
 </body>
 </html>

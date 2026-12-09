@@ -88,7 +88,7 @@ const library=createLibrary((id,live)=>{
 function cardIdFor(group) {
   return group?.cardId || ({column:'1.02',cracker:'4.10'})[group?.type];
 }
-function isPlacement(mode){return Object.hasOwn(GROUP_TYPES,mode)||mode.startsWith('card:');}
+function isPlacement(mode){return Object.prototype.hasOwnProperty.call(GROUP_TYPES,mode)||mode.startsWith('card:');}
 function focusObject(id){pick(id);scene.focus(id);}
 function browseCard(id){setView('library');library.openCard(id);}
 function clickGroup(id){
@@ -159,13 +159,64 @@ function clickGround(x,y){
     });
   }else if(tool==='select'&&!construction)pick(null);
 }
+// Safari before 15.4 exposes <dialog> as a regular element.
+function openDialog(dialog) {
+  if (typeof dialog.showModal === 'function') {
+    dialog.showModal();
+    return;
+  }
+  const trigger = document.activeElement;
+  const form = dialog.querySelector('form[method="dialog"]');
+  const controls = () => Array.from(dialog.querySelectorAll('button:not(:disabled)')).filter(button => button.offsetWidth > 0);
+  function close(value) {
+    dialog.returnValue = value;
+    dialog.removeAttribute('open');
+    document.body.classList.remove('dialog-fallback');
+    form.removeEventListener('click', choose);
+    form.removeEventListener('submit', submit);
+    dialog.removeEventListener('keydown', keyboard);
+    if (trigger && trigger.isConnected) trigger.focus();
+    dialog.dispatchEvent(new Event('close'));
+  }
+  function choose(event) {
+    const button = event.target.closest('button');
+    if (!button) return;
+    event.preventDefault();
+    close(button.value);
+  }
+  function submit(event) {
+    event.preventDefault();
+    close('cancel');
+  }
+  function keyboard(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close('cancel');
+    } else if (event.key === 'Tab') {
+      const buttons = controls();
+      const last = buttons[buttons.length - 1];
+      if (event.shiftKey && document.activeElement === buttons[0]) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); buttons[0].focus();
+      }
+    }
+  }
+  form.addEventListener('click', choose);
+  form.addEventListener('submit', submit);
+  dialog.addEventListener('keydown', keyboard);
+  dialog.setAttribute('open', '');
+  document.body.classList.add('dialog-fallback');
+  controls()[0].focus();
+}
 function requestRemoval(id){
   const group=world.groups.find(g=>g.id===id);
   const node=world.nodes.find(n=>n.id===id);
   removeId=id;
   const scope=group?'Все аппараты в границах установки и соединённые с ними линии будут сняты. ':node?'Подключённые линии тоже будут сняты. ':'';
   $('remove-info').textContent='Демонтировать объект «'+(group?.label||node?.label||'Линия')+' '+id+'»? '+scope+'Материальные остатки поступят на внешнее хранение.';
-  $('remove-dialog').returnValue='cancel';$('remove-dialog').showModal();
+  $('remove-dialog').returnValue='cancel';openDialog($('remove-dialog'));
 }
 $('remove-dialog').addEventListener('close',()=>{
   if($('remove-dialog').returnValue==='remove'&&removeId){
@@ -244,7 +295,7 @@ function renderObject(node,edge,group) {
   const schematic=group?.qualitative || edge?.schematic;
   const label=node?.label || edge?.label || pipeNames[edge?.kind] || 'Линия';
   const kind=node?processName(node):schematic?(streamLegend[edge.streamType] || 'Связь по инженерной схеме'):pipeNames[edge.kind];
-  const title='<div class="identity"><div class="object-icon">'+(node?'<canvas id="specimen" width="170" height="152"></canvas>':icon('pipe'))+'</div><div><h3>'+escapeText(label)+'</h3><div class="item-code">'+escapeText(obj.id)+' · '+escapeText(kind)+'</div></div></div>';
+  const title='<div class="identity"><div class="object-icon'+(node?' specimen-icon':'')+'">'+(node?'<canvas id="specimen" width="170" height="152"></canvas>':icon('pipe'))+'</div><div><h3>'+escapeText(label)+'</h3><div class="item-code">'+escapeText(obj.id)+' · '+escapeText(kind)+'</div></div></div>';
   const links=node?world.edges.filter(e=>e.from===obj.id||e.to===obj.id):[];
   const lineList=node?links.map(e=>choice(e,(e.to===obj.id?'↘ ':'↗ ')+(e.label || objectById(e.to===obj.id?e.from:e.to)?.label || e.id))).join(''):
     [edge.from,edge.to].map((id,i)=>choice(objectById(id),(i?'Приём · ':'Подача · ')+objectById(id).label)).join('');
@@ -394,7 +445,7 @@ $('scheme-tab').onclick=()=>setView('scheme');
 $('balance-tab').onclick=()=>setView('balance');
 $('pause').onclick=()=>{paused=!paused;updateTransport();save();};
 $('speed').onclick=()=>{speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];updateTransport();save();};
-$('help').onclick=()=>$('help-dialog').showModal();
+$('help').onclick=()=>openDialog($('help-dialog'));
 $('select-tool').onclick=()=>setTool('select');
 $('pan-tool').onclick=()=>setTool('pan');
 $('build-toggle').onclick=()=>build(!construction);
