@@ -120,7 +120,7 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width:
 
 /* The inspector keeps its own scroll position next to the live diagram. */
 .inspector { overflow: hidden; border-left: 1px solid var(--line); background: var(--panel) }
-.panel-head,.identity,.subhead,.kv,.stock-row,.palette-item,.service-state,.group-actions,.ref-action,.wizard-actions { display: flex; align-items: center }
+.panel-head,.identity,.subhead,.kv,.stock-row,.palette-item,.service-state,.group-actions,.wizard-actions { display: flex; align-items: center }
 .inspector .panel-head { min-height: 38px; padding: 3px 11px 3px 15px; flex: none; gap: 7px; border-bottom: 1px solid var(--line); background: #131f32 }
 .panel-head h2 { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 650 }
 .panel-head h2 i { color: var(--violet); width: 15px; height: 15px }
@@ -140,9 +140,9 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width:
 .subhead small { color: var(--muted); font: 10px var(--mono) }
 .kv { justify-content: space-between; align-items: baseline; min-height: 27px; padding: 4px 0; gap: 10px; color: var(--body); font-size: 12px }
 .kv strong { color: var(--ink); text-align: right; overflow-wrap: anywhere; font-size: 12px; font-weight: 550; flex-shrink: 0; max-width: 56% }
-.group-actions,.ref-action,.wizard-actions,.line-tools { flex-wrap: wrap; gap: 5px }
-.group-actions,.wizard-actions,.ref-action { margin-top: 9px }
-.group-actions button,.ref-link,.wizard-actions button,.line-tools button,#demolish,#remove-current,button[data-animation] { min-height: 28px; font-size: 11px }
+.group-actions,.wizard-actions,.line-tools { flex-wrap: wrap; gap: 5px }
+.group-actions,.wizard-actions { margin-top: 9px }
+.group-actions button,.ref-link,.wizard-actions button,.line-tools button,#demolish,#remove-current { min-height: 28px; font-size: 11px }
 .ref-link { display: inline-flex; color: var(--accent); text-decoration: none; margin-top: 6px; align-items: center }
 .apparatus-list { display: grid }
 .apparatus-list button { width: 100%; justify-content: space-between; gap: 12px; padding: 6px 3px; min-height: 30px; text-align: left; font-size: 12px; color: var(--body); background: transparent; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0 }
@@ -164,20 +164,13 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width:
 .stock-row { gap: 6px; min-height: 23px; color: var(--body); font-size: 12px } .stock-row b { margin-left: auto; font-size: 11px; font-weight: 550 }
 input[type="range"] { margin: 8px 0 0; width: 100%; height: 15px }
 .service-links label { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0; font-size: 12px }
-.service-reason,.animation-note { margin-top: 6px }
+.service-reason { margin-top: 6px }
 .build-categories,.build-subtabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; margin-bottom: 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--field) }
 .build-categories button,.build-subtabs button { flex: 1; min-height: 25px; padding: 3px 4px; background: transparent; border-color: transparent; font-size: 11px; color: var(--muted) }
 .build-categories .active,.build-subtabs .active { color: var(--accent); background: var(--accent-soft); border-color: #2a5963 }
 .palette-item { width: 100%; min-height: 39px; justify-content: flex-start; padding: 6px 8px; margin: 4px 0; text-align: left; font-size: 12px; background: var(--panel-raised) }
-.palette-item > i { flex: none; color: var(--accent); width: 15px; height: 15px }
 .palette-item small { color: var(--muted); margin-left: auto; font-size: 10px; white-space: nowrap }
-.palette-item.active,.line-tools .active,button[data-animation][aria-pressed=true] { border-color: #3c8591; color: var(--accent); background: var(--accent-soft) }
-.build-reference { margin: 13px 0; padding-top: 12px; border-top: 1px solid var(--line) }
-.build-reference label,.wizard-form label,.time-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 11px }
-.build-reference select { width: 100%; margin-top: 5px; font-size: 12px }
-.build-reference .palette-item small { margin-left: 0; color: var(--violet) }
-.blueprint-notice { margin-bottom: 12px; padding: 10px; color: #d7ceff; background: var(--violet-soft); border: 1px solid #534674; border-radius: 6px; font-size: 12px }
-.blueprint-notice p { margin-top: 4px } #demolish,#remove-current { width: 100% } #remove-current { margin-top: 5px }
+.palette-item.active,.line-tools .active { border-color: #3c8591; color: var(--accent); background: var(--accent-soft) }
 .line-tools { display: flex } .line-tools + p { margin-top: 7px }
 #connection-title { font-size: 17px; margin-bottom: 10px; letter-spacing: -.025em }
 .wizard-form { display: grid; gap: 9px } .wizard-form select { width: 100%; font-size: 12px }
@@ -216,40 +209,25 @@ input[type="range"] { margin: 8px 0 0; width: 100%; height: 15px }
 .reference-balances th { color: var(--muted); background: var(--field); font-weight: 550 }
 .reference-balances td:not(:first-child) { font-family: var(--mono); white-space: nowrap } .reference-balances .quiet { font-size: 11px }
 
-/* Search and reference reading */
-#library { display: flex; flex-direction: column; overflow: hidden }
-#library .screen-heading { flex: none }
-#library-count { font-size: 11px; color: var(--violet); padding: 3px 7px; background: var(--violet-soft); border: 1px solid #473b69; border-radius: 5px }
-.library-grid { display: grid; grid-template-columns: clamp(245px,27vw,370px) minmax(0,1fr); flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--panel) }
-.reference-index { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); background: #0e1828 }
-.library-filters { display: grid; gap: 6px; flex: none; padding: 13px; border-bottom: 1px solid var(--line) }
-.library-filters select,.library-filters input { width: 100%; min-width: 0; height: 31px; font-size: 12px }
-.search-control { position: relative; display: block }
-.search-control span { position: absolute; left: 10px; top: 9px; width: 10px; height: 10px; border: 1.5px solid var(--muted); border-radius: 50%; pointer-events: none }
-.search-control span::after { position: absolute; content: ""; height: 1.5px; width: 5px; left: 7px; top: 8px; background: var(--muted); transform: rotate(45deg) }
-.search-control input { padding: 5px 8px 5px 28px; background: var(--base); color: var(--ink) }
-.search-control input::placeholder { color: var(--muted) }
-#library-results,#library-detail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #3a4d68 transparent }
-#library-results { flex: 1; padding: 5px }
-#library-results button { display: grid; grid-template-columns: 39px minmax(0,1fr); gap: 8px; width: 100%; justify-content: start; padding: 8px; min-height: 35px; text-align: left; background: transparent; border-color: transparent; color: var(--body); font-size: 12px }
-#library-results small { color: var(--muted); font: 10px var(--mono) }
-#library-results button[aria-pressed=true] { border-color: #324c6a; color: var(--ink); background: #192f43; box-shadow: inset 2px 0 var(--accent) }
-#library-results button[aria-pressed=true] small { color: var(--accent) }
-#library-detail { padding: 19px clamp(16px,2.4vw,36px) 25px; overflow-wrap: anywhere }
-#library-detail > * { max-width: 85ch }
-.ref-code { margin-bottom: 6px; color: var(--violet); font: 11px var(--mono) }
-#library-detail h2 { font-size: clamp(20px,2.2vw,31px); line-height: 1.16; letter-spacing: -.04em; font-weight: 650 }
-#library-detail h3 { margin: 0 0 5px; color: #b6a8f3; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 630 }
-#library-detail h4 { margin: 0 0 4px; color: var(--ink); font-size: 14px; font-weight: 630 }
-#library-detail section,#library-detail details { margin-top: 18px }
-#library-detail p,#library-detail li { color: var(--body); font-size: 13px; line-height: 1.6 }
-#library-detail ol,#library-detail ul { margin: 6px 0 0; padding-left: 22px }
-#library-detail li + li { margin-top: 7px }
-#library-detail li::marker { color: var(--violet); font-family: var(--mono) }
-#library-detail .ref-equipment { color: var(--muted); font-size: 12px }
-#library-detail details { border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px }
-#library-detail details summary { color: var(--accent) }
-#library-detail > .action { margin-top: 11px }
+/* Construction and installation-specific notes */
+.build-global { display: flex; margin-bottom: 8px }
+#connect-site { width: 100%; color: var(--accent); background: var(--accent-soft); border-color: #315964 }
+#demolish,#remove-current { width: 100% }
+.build-filter { display: grid; gap: 3px; margin-bottom: 7px; color: var(--muted); font-size: 11px }
+.build-filter select,.build-search { width: 100%; min-width: 0; height: 30px; padding: 5px 8px; font-size: 12px }
+.build-filter select { padding-right: 25px }
+.build-search { margin: 0 0 6px; background: var(--field) }
+.build-feed-title { margin: 11px 0 6px; color: var(--violet); font-size: 11px; font-weight: 630 }
+.palette-item > span { min-width: 0; overflow-wrap: anywhere }
+.palette-item .build-code { display: block; color: var(--muted); font-size: 9px }
+.terminal-price,.connection-estimate { margin: 5px 0; line-height: 1.4 }
+.technical-notes article { margin-top: 12px }
+.technical-notes h3 { font-size: 14px; color: var(--ink) }
+.technical-notes section,.technical-notes article > details { margin-top: 10px }
+.technical-notes h4 { font-size: 11px; color: var(--violet); margin-bottom: 3px }
+.technical-notes p,.technical-notes li { font-size: 12px; color: var(--body) }
+.technical-notes ul,.technical-notes ol { margin: 3px 0; padding-left: 1.3em }
+.technical-notes a { overflow-wrap: anywhere }
 
 /* Native and legacy WebKit dialogs share the same controls. */
 dialog { width: 420px; max-width: 92vw; max-height: 84vh; max-height: 84dvh; overflow-y: auto; padding: 21px; border: 1px solid #3c5371; border-radius: 11px; background: var(--panel); color: var(--ink); box-shadow: 0 20px 70px #020711b3 }
@@ -317,10 +295,6 @@ select,#installation-select {
   .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px }
   .metric { padding: 9px 10px; gap: 6px } .metric strong { font-size: 21px } .metric label { gap: 5px; font-size: 11px }
   .balance-grid { gap: 8px; margin-top: 9px }
-  .library-grid { display: flex; flex-direction: column; overflow-y: auto } .reference-index { flex: none; border: 0; border-bottom: 1px solid var(--line) }
-  .library-filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 5px; padding: 8px }
-  .search-control { grid-column: 1/-1 } #library-results { flex: none; height: 115px } #library-results button { padding: 5px 7px; min-height: 29px }
-  #library-detail { flex: none; overflow: visible; padding: 15px; }
 }
 @media (max-width:480px) {
   .control-bar { gap: 5px } .control-bar nav { gap: 0 } .commands { gap: 4px } .nav-tab { min-width: 30px }

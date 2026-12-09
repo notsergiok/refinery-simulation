@@ -83,8 +83,17 @@ class Operator:
             self.click('#build-toggle')
         button = self.page.locator(f'[data-build="{key}"]')
         if not button.is_visible():
-            for category in self.page.locator('[data-category]').evaluate_all('buttons => buttons.map(b => b.dataset.category)'):
+            categories = self.page.locator('[data-category]').evaluate_all('buttons => buttons.map(b => b.dataset.category)')
+            for category in categories:
                 self.click(f'[data-category="{category}"]')
+                if button.is_visible():
+                    break
+                sections = self.page.locator('#build-section')
+                if sections.is_visible():
+                    for section, _ in options(self.page, '#build-section'):
+                        sections.select_option(section)
+                        if button.is_visible():
+                            break
                 if button.is_visible():
                     break
         assert button.is_visible() and button.is_enabled(), f'Комплект {key} недоступен. {self.text("#inspector")}'
@@ -157,7 +166,7 @@ class Operator:
 
     def ledger(self):
         self.click('#balance-tab')
-        rows = self.page.locator('#balance .balance-grid > div > div[id]').evaluate_all('''panels => Object.fromEntries(panels.map(panel => [panel.id,
+        rows = self.page.locator('#balance [id$="-ledger"]').evaluate_all('''panels => Object.fromEntries(panels.map(panel => [panel.id,
             Object.fromEntries(Array.from(panel.querySelectorAll('.kv'), row => [row.querySelector('span').textContent, row.querySelector('strong').textContent]))]))''')
         return {'clock': self.text('#clock'), **rows}
 

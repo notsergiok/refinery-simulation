@@ -1,0 +1,75 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createWorld, createEmptyWorld, addNode, step, totals, MATERIALS} from './engine.mjs';
+import {insertBlueprint} from './blueprint.mjs';
+import {readSavedWorld, SAVE_VERSION} from './saved-world.mjs';
+
+const scenario='urals-dual-avt-5mt-v1';
+function legacyRecord(world) {
+  const w=structuredClone(world);
+  const vectors=[w.inputByMaterial,w.offsiteByMaterial,w.soldByMaterial];
+  for(const n of w.nodes)vectors.push(n.stock,n.finished,n.boundaryByMaterial);
+  for(const e of w.edges)vectors.push(...e.cells);
+  for(const a of vectors)if(a)a.length=26;
+  return {version:4,scenario,world:w,paused:true};
+}
+
+test('existing plant keeps stock in every pipe, accumulated sales and the current operating point after upgrade',()=>{
+  const record=legacyRecord(createWorld()), before=structuredClone(record.world);
+  const loaded=readSavedWorld(record,scenario);
+  assert.equal(loaded.version,SAVE_VERSION);
+  const w=loaded.world;
+  assert.deepEqual(totals(w),totals(before));
+  for (const [j,n] of w.nodes.entries()){
+    for (const key of ['stock','finished','boundaryByMaterial'])if(n[key]){
+      assert.deepEqual(n[key].slice(0,26),before.nodes[j][key]);
+      assert.equal(n[key].length,MATERIALS.length);
+      assert.ok(n[key].slice(26).every(x=>x===0));
+    }
+  }
+  for(const [j,e] of w.edges.entries())for(const [k,c] of e.cells.entries()){
+    assert.equal(c.length,MATERIALS.length);
+    assert.deepEqual(c.slice(0,26),before.edges[j].cells[k]);
+  }
+  step(w,10);
+  assert.ok(w.sold>before.sold);
+  assert.ok(Math.abs(totals(w).error)<1e-6);
+  assert.ok(readSavedWorld(JSON.parse(JSON.stringify(loaded)),scenario));
+});
+
+test('legacy process diagrams become working groups once and retain selection, money and site location',()=>{
+  const world=createEmptyWorld();
+  const old=insertBlueprint(world,'2.01',3020,-900,26);
+  const id=old.id, selected=world.nodes[0].id;
+  const record=legacyRecord(world);
+  record.selected=selected;
+  const balance=totals(record.world);
+  const result=readSavedWorld(record,scenario);
+  const group=result.world.groups.find(g=>g.id===id);
+  assert.equal(group.type,'card:2.01');
+  assert.equal(group.x,3020);assert.equal(group.y,-900);
+  assert.ok(result.world.nodes.some(n=>n.id===result.selected));
+  assert.ok(result.world.nodes.some(n=>n.groupId===id && n.recipe));
+  assert.deepEqual(totals(result.world),balance);
+  const next=JSON.parse(JSON.stringify(result));
+  assert.deepEqual(readSavedWorld(next,scenario),result);
+});
+
+test('mismatched and incomplete saves are rejected before material vectors get extended',()=>{
+  const record=legacyRecord(createEmptyWorld());
+  assert.equal(readSavedWorld(record,'different-site'),null);
+  record.world.soldByMaterial.pop();
+  assert.equal(readSavedWorld(record,scenario),null);
+  assert.equal(record.world.inputByMaterial.length,26);
+});
+
+test('old universal detached terminals accept the expanded catalogue while a dedicated receiver keeps its grade',()=>{
+  const w=createEmptyWorld();
+  const tank=addNode(w,'tank',0,0),sell=addNode(w,'market',400,0);
+  tank.inputs=tank.inputs.slice(0,26);tank.outputs=tank.outputs.slice(0,26);
+  sell.inputs=[2];
+  const loaded=readSavedWorld(legacyRecord(w),scenario).world;
+  assert.equal(loaded.nodes[0].inputs.length,MATERIALS.length);
+  assert.equal(loaded.nodes[0].outputs.length,MATERIALS.length);
+  assert.deepEqual(loaded.nodes[1].inputs,[2]);
+});

@@ -1,8 +1,18 @@
+import {planProcessRoutes,applyProcessRoutes,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
 import { GROUP_TYPES, MATERIALS, MATERIAL_PHASES, connectionOptions, connect, redirectMaterial, removeEdge, lineCost, portMaterials } from './engine.mjs';
 
 const lineLabels = {gas:'Газопровод', liquid:'Жидкостная линия', heavy:'Линия тяжёлого продукта', solid:'Транспорт твёрдого продукта'};
 const format = new Intl.NumberFormat('ru-RU');
 const byId = id => document.getElementById(id);
+export function autoRouteMessage(result) {
+  if(result.status==='offline')return 'Для автоподключения включите расчётную установку.';
+  const missing=result.missingInputs?.length ? ' Без подачи: '+result.missingInputs.map(i=>MATERIALS[i]).join(', ')+'.' : '';
+  if(result.status==='none')return 'Новых линий нет. Проверьте подачу сырья и реагентов источнику, наличие совместимого получателя и действующие соединения.'+missing;
+  if(result.status==='budget')return 'Для подключения всех линий требуется '+format.format(result.cost)+' ₽.';
+  const changes=result.diversions?.length ? ' Часть прежней отгрузки пойдёт в переработку. Для отгрузки зарезервировано '+Math.round(DISPATCH_RESERVE_SHARE*100)+' % расчётной поставки.' : '';
+  return (result.added?'Подключено линий':'Новых линий')+' — '+result.routes.length+' · '+format.format(result.cost)+' ₽.'+changes+missing;
+}
+
 function portNodes(world,group,direction) {
   const keys=GROUP_TYPES[group.type]?.ports?.[direction];
   return world.nodes.filter(node=>node.groupId===group.id && node[direction].length && (!keys || keys.includes(node.key)));
@@ -61,11 +71,28 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
   if(previousLine && !incoming)
     options=options.filter(r=>r.from.id===previousLine.from && previousLine.materials.includes(r.i) && r.to.id!==previousLine.to);
   panel.innerHTML='<button class="crumb" id="close-connections">← К установке</button><h3 id="connection-title"></h3>'+
+    (direct || previousLine?'':'<div class="wizard-actions"><button class="action" id="auto-connect-process">Автоподключение</button></div><p id="auto-connect-description" class="quiet"></p>')+
     (direct?'':'<div class="build-subtabs"><button id="incoming-routes">Входы</button><button id="outgoing-routes">Выходы</button></div>')+
     '<div class="wizard-form"><label>Аппарат установки<select id="local-port"></select></label><label>Среда<select id="pipe-material"></select></label><label id="remote-group-label"><span></span><select id="remote-group"></select></label><label>Аппарат подключения<select id="remote-port"></select></label></div>'+
     '<div id="port-status"></div><p class="quiet" id="path-description"></p><div class="wizard-actions"><button class="action" id="connect-route">Соединить</button><button id="finish-connections">Готово</button></div><div id="connection-batch"></div><div id="connected-paths"></div>';
   byId('connection-title').textContent=group.label+' · '+group.id;
   byId('close-connections').onclick=onClose;byId('finish-connections').onclick=onClose;
+  if(!direct && !previousLine){
+    const button=byId('auto-connect-process'),status=byId('auto-connect-description');
+    const proposed=planProcessRoutes(world,group);
+    button.disabled=proposed.status==='none'||proposed.status==='offline';
+    status.textContent=autoRouteMessage(proposed);
+    button.onclick=()=>{
+      try{
+        const fresh=planProcessRoutes(world,group);
+        if(fresh.status!=='ready'){onError(autoRouteMessage(fresh));redraw();return;}
+        beforeChange();
+        const result=applyProcessRoutes(world,group);
+        onConnected({label:autoRouteMessage(result)},'Автоподключение');
+        redraw();
+      }catch(error){onError(error.message);}
+    };
+  }
   if(!direct){
     for(const [id,direction] of [['incoming-routes','in'],['outgoing-routes','out']]){
       const button=byId(id);

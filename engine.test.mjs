@@ -229,7 +229,7 @@ test('typed line candidates match connect, carry only the selected product, and 
   const a = addNode(w,'tank',0,0), b = addNode(w,'tank',96,0);
   assert.ok(connectionCandidates(w,a.id,'gas').some(c => c.nodeId === b.id && c.materials.includes(M.hydrogen)));
   assert.ok(!connectionOptions(w,a.id,b.id,'all').includes(M.coke));
-  assert.deepEqual(connectionOptions(w,a.id,b.id,'solid'),[M.coke]);
+  assert.deepEqual(connectionOptions(w,a.id,b.id,'solid'),MATERIAL_PHASES.flatMap((p,i)=>p==='solid'?[i]:[]));
   const e = connect(w,a.id,b.id,'liquid',[M.gasoline]);
   assert.ok(!connectionOptions(w,a.id,b.id,'liquid').includes(M.gasoline));
   assert.ok(connectionOptions(w,a.id,b.id,'liquid').includes(M.diesel));
@@ -336,7 +336,7 @@ test('player-defined service dependencies respect manual switches, survive save 
   const w = createWorld();
   const g = w.groups.find(g => g.type === 'avt');
   const a = buildGroup(w,'offsite:P07',10000,0);
-  const b = buildGroup(w,'card:1.04',14000,0);
+  const b = buildGroup(w,'offsite:P03',14000,0);
   const nodes = w.nodes.filter(n => n.groupId === g.id);
   const initial = totals(w);
   assert.deepEqual(w.serviceDependencies,[]);

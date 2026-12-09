@@ -69,10 +69,11 @@ function makeNode(world, type, groupId, spec, x, y, nominalRate) {
   const node = {
     id:(TYPES[type]?.prefix || 'A') + '-' + world.nextId++, type, groupId,
     key:spec.key, label:spec.label, equipmentType:spec.equipmentType, process:spec.process,
+    ...(spec.cardId ? {cardId:spec.cardId,apparatusId:spec.apparatusId,stageName:spec.stageName} : {}),
     description:spec.description ?? null, recipe, capacity:spec.capacity, nominalRate:spec.nominalRate ?? nominalRate,
     // Nameplate for a reaction is expressed per tonne of recipe basis.
     // Product-side piping also transports the mass of all co-feeds.
-    outputRateFactor:recipe ? recipe.outputs.reduce((t,[,q]) => t + q,0) : 1,
+    outputRateFactor:spec.outputRateFactor ?? (recipe ? recipe.outputs.reduce((t,[,q]) => t + q,0) : 1),
     residence:spec.residence ?? 1, price:spec.price ?? null, online:true,
     inputs:[...spec.inputs], outputs:[...spec.outputs], x, y, stock:empty(), rate:0, setting:spec.setting ?? 1,
     drumSlot:spec.drumSlot ?? null, drumPhase:spec.drumSlot == null ? null : 'fill',
@@ -85,6 +86,11 @@ function makeNode(world, type, groupId, spec, x, y, nominalRate) {
     const basis = recipe.inputs.reduce((total,[,coefficient]) => total + coefficient,0);
     node.feedLimits = recipe.inputs.map(([i,coefficient]) => [i,spec.capacity * coefficient / basis]);
   }
+  if(spec.limits?.length) {
+    node.feedLimits=spec.limits.map(pair=>[...pair]);
+    node.compartmentLimits=Object.fromEntries(node.feedLimits);
+  }
+  if(recipe?.coupled)node.reactionExtent=0;
   world.nodes.push(node);
   return node;
 }
@@ -115,12 +121,24 @@ function checkGroupSpec(spec) {
         throw new Error('Некорректный коэффициент рецепта: ' + stage.label);
       return total + quantity;
     },0);
-    if (!inputs.length || !outputs.length || Math.abs(sideMass(inputs) - sideMass(outputs)) > 1e-8)
+    const balance=sideMass(inputs)-sideMass(outputs);
+    if (!stage.recipe.coupled && (!inputs.length || !outputs.length || Math.abs(balance)>1e-8))
       throw new Error('Рецепт не замыкает материальный баланс: ' + stage.label);
+  }
+  if(spec.cardId) {
+    for(const dir of ['inputs','outputs']){
+      const actual=empty(),expected=empty();
+      for(const [i,q] of spec.recipe[dir])expected[i]+=q;
+      for(const stage of spec.units)for(const [i,q] of stage.recipe?.[dir]??[])actual[i]+=q;
+      if(actual.some((v,i)=>Math.abs(v-expected[i])>1e-8)) throw new Error('Незамкнутая граница '+spec.cardId);
+    }
+    if(Math.abs(sum(spec.recipe.inputs.map(r=>r[1]))-sum(spec.recipe.outputs.map(r=>r[1])))>1e-8)
+      throw new Error('Незамкнутый общий баланс '+spec.cardId);
   }
   for (const pipe of spec.links) {
     const upstream = byKey.get(pipe.from), downstream = byKey.get(pipe.to);
     if (!upstream || !downstream || upstream === downstream) throw new Error('Неизвестный порт в описании блока.');
+    if (pipe.schematic) continue;
     const possible = upstream.outputs.filter(i => downstream.inputs.includes(i) && accepts(pipe.kind,i));
     selectedProducts(possible, pipe.materials);
   }
@@ -129,7 +147,7 @@ function checkGroupSpec(spec) {
 
 export function buildGroup(world, type, x, y) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Укажите место на схеме.');
-  const blueprint = isBlueprintType(type);
+  const blueprint = isBlueprintType(type) && !GROUP_TYPES[type];
   const spec = blueprint ? designGroupSpec(type) : GROUP_TYPES[type];
   if (!spec || !Number.isFinite(spec.width)) throw new Error('Неизвестный технологический блок.');
   if (world.groups.some(g => Math.abs(g.x - x) * 2 < g.width + spec.width &&
@@ -142,8 +160,13 @@ export function buildGroup(world, type, x, y) {
   }
   checkGroupSpec(spec);
   purchase(world, spec.cost);
+  return instantiateGroup(world,type,x,y,spec);
+}
+
+function instantiateGroup(world,type,x,y,spec) {
   const group = {id:'B-' + world.nextId++, type, label:spec.label, x,y,
     width:spec.width, height:spec.height, reference:spec.reference, online:true};
+  if(spec.cardId) Object.assign(group,{cardId:spec.cardId,qualitative:false});
   world.groups.push(group);
   const units = new Map();
   for (const stage of spec.units) {
@@ -155,8 +178,54 @@ export function buildGroup(world, type, x, y) {
     const {target,low,high} = stage.control;
     units.get(stage.key).control = {targetId:units.get(target).id,low,high};
   }
-  for (const pipe of spec.links)
-    makePipe(world, units.get(pipe.from), units.get(pipe.to), pipe.kind, group.id, pipe);
+  for (const pipe of spec.links) {
+    const from=units.get(pipe.from), to=units.get(pipe.to);
+    if(pipe.schematic) {
+      world.edges.push({id:'L-'+world.nextId++,from:from.id,to:to.id,kind:'design',groupId:group.id,
+        label:pipe.label,streamType:pipe.streamType,schematic:true,cells:[],rate:0});
+    } else makePipe(world,from,to,pipe.kind,group.id,pipe);
+  }
+  topology.delete(world);
+  return group;
+}
+
+// Project drawings stored no model inventory. Reuse their site coordinates,
+// public IDs and manual switches when promoting them to working equipment,
+// leaving the surrounding plant's capital and material ledger untouched.
+export function upgradeCardGroup(world,group) {
+  if(!group?.cardId || !group.qualitative) return group;
+  const type='card:'+group.cardId,spec=GROUP_TYPES[type];
+  if(!spec) throw new Error('Неизвестная сохранённая карточка: '+group.cardId);
+  checkGroupSpec(spec);
+  const previous=world.nodes.filter(n=>n.groupId===group.id);
+  const oldNodes=new Map(previous.map(n=>[n.apparatusId??n.key,n]));
+  const oldEdges=world.edges.filter(e=>e.groupId===group.id);
+  const oldLinks=new Map(oldEdges.map(e=>[[e.from,e.to,e.label].join('|'),e]));
+  const promoted=instantiateGroup(world,type,group.x,group.y,spec);
+  const ids=new Map(),restoredNodes=new Map();
+  for(const n of world.nodes.filter(n=>n.groupId===promoted.id)) {
+    const before=oldNodes.get(n.key);
+    ids.set(n.id,before?.id??n.id);
+    n.id=ids.get(n.id);n.groupId=group.id;
+    restoredNodes.set(n.id,n);
+    if(before){n.x=before.x;n.y=before.y;n.online=before.online!==false;
+      if(before.siteX!=null){n.siteX=before.siteX;n.siteY=before.siteY;}}
+  }
+  for(const e of world.edges.filter(e=>e.groupId===promoted.id)) {
+    e.from=ids.get(e.from);e.to=ids.get(e.to);e.groupId=group.id;
+    const key=[e.from,e.to,e.label].join('|'),saved=oldLinks.get(key);
+    if(saved){e.id=saved.id;oldLinks.delete(key);}
+    if(!e.schematic){
+      const oldCapacity=e.cellCapacity;
+      e.transit=Math.max(4,siteDistance(restoredNodes.get(e.from),restoredNodes.get(e.to))/24);
+      e.cellCapacity=e.throughput*e.transit/e.cells.length;
+      if(e.compartmentLimits)for(const m of e.materials)e.compartmentLimits[m]*=e.cellCapacity/oldCapacity;
+    }
+  }
+  const removeNodes=new Set(previous),removeEdges=new Set(oldEdges);
+  world.nodes=world.nodes.filter(n=>!removeNodes.has(n));world.edges=world.edges.filter(e=>!removeEdges.has(e));
+  world.groups.splice(world.groups.indexOf(promoted),1);
+  Object.assign(group,{type,qualitative:false,reference:spec.reference,width:spec.width,height:spec.height,online:group.online!==false});
   topology.delete(world);
   return group;
 }
@@ -236,9 +305,15 @@ function makePipe(world, a, b, kind, groupId, spec = {}) {
   }
   const edge = {
     id: 'L-' + world.nextId++, from:a.id, to:b.id, kind, groupId, materials, spillAbove:spec.spillAbove ?? null, label:spec.label ?? null, rate: 0, throughput, transit,
+    ...(spec.priority ? {priority:spec.priority} : {}),
     cells: Array.from({length: 4}, empty), flow: pipeState(), travelRate: pipeState(), travel: pipeState(),
     cellCapacity: throughput * transit / 4
   };
+  if(materials.length>1 && (spec.weights || b.compartmentLimits || a.compartmentLimits)) {
+    const weights=new Map(spec.weights ?? materials.map(i=>[i,b.compartmentLimits?.[i]??a.compartmentLimits?.[i]??1]));
+    const total=sum(materials.map(i=>weights.get(i)));
+    edge.compartmentLimits=Object.fromEntries(materials.map(i=>[i,edge.cellCapacity*weights.get(i)/total]));
+  }
   world.edges.push(edge);
   return edge;
 }
@@ -256,8 +331,13 @@ export function connect(world, from, to, kind = 'all', materials, options = {}) 
   const b = requireNode(world, to);
   if (from === to) throw new Error('Выберите другую установку.');
   const selected = selectedProducts(availableProducts(world,a,b,kind), materials);
+  if(options.priority!=null && !['normal','branch','surplus'].includes(options.priority)) throw new Error('Неизвестный приоритет линии.');
+  if(options.throughput!=null && (!Number.isFinite(options.throughput) || options.throughput<=0))
+    throw new Error('Пропускная способность линии должна быть положительной.');
+  if(options.spillAbove!=null && (!Number.isFinite(options.spillAbove) || options.spillAbove<0 || options.spillAbove>1))
+    throw new Error('Порог отбора должен быть в пределах от 0 до 1.');
   purchase(world, lineCost(a,b));
-  const edge = makePipe(world,a,b,kind,a.groupId === b.groupId ? a.groupId : null,{materials:selected,spillAbove:options.spillAbove,throughput:options.throughput});
+  const edge = makePipe(world,a,b,kind,a.groupId === b.groupId ? a.groupId : null,{materials:selected,spillAbove:options.spillAbove,throughput:options.throughput,priority:options.priority});
   topology.delete(world);
   return edge;
 }
@@ -289,10 +369,12 @@ export function effectiveGroupOnline(world, groupOrId) {
 export function setServiceDependency(world, serviceId, dependentId, enabled) {
   const service = lookupGroup(world,serviceId);
   const dependent = lookupGroup(world,dependentId);
-  if (!service?.qualitative || !dependent || dependent.qualitative || typeof enabled !== 'boolean')
-    throw new Error('Выберите справочный объект обслуживания и работающую по расчётной модели установку.');
   const links = world.serviceDependencies ??= [];
   const existing = links.findIndex(link => link.serviceId === serviceId && link.dependentId === dependentId);
+  // An old project card can still appear as the provider of an existing
+  // dependency after conversion to a working unit.
+  if ((!service?.qualitative && existing < 0) || !dependent || dependent.qualitative || typeof enabled !== 'boolean')
+    throw new Error('Выберите справочный объект обслуживания и работающую по расчётной модели установку.');
   if (enabled && existing < 0) links.push({serviceId, dependentId});
   if (!enabled && existing >= 0) links.splice(existing,1);
   if (!effectiveGroupOnline(world,dependent)) isolate(world,world.nodes.filter(n => n.groupId === dependentId));
@@ -405,7 +487,13 @@ function graph(world) {
   const nodes = new Map();
   for (const node of world.nodes) {
     if (node.process === 'design' || node.online === false || groupState.get(node.groupId) === false) continue;
-    nodes.set(node.id, {node, outlets:ALL.map(() => [])});
+    const outlets=[];
+    for(const i of node.outputs) outlets[i]=[];
+    // Installed vessels handle only their own feed and product grades. Also
+    // count any other material already present in an imported inventory.
+    const grades=new Set([...node.inputs,...node.outputs]);
+    const inventoryGrades=node.stock.flatMap((mass,i)=>mass>0 || grades.has(i)?[i]:[]);
+    nodes.set(node.id, {node,outlets,inventoryGrades});
   }
   const pipes = [];
   const cokerGroups = new Map(), pendingControls = [];
@@ -429,14 +517,40 @@ function graph(world) {
     const dest = destination.node;
     const materials = edge.materials ??= transportable(source.node,dest,edge.kind);
     for (const i of materials) source.outlets[i].push(edge);
-    pipes.push({edge,dest,source:source.node,materials});
+    pipes.push({edge,dest,source:source.node,materials,inventoryGrades:destination.inventoryGrades});
   }
-  const result = {stations: [...nodes.values()], pipes, cokerGroups, pendingControls};
+  const stations=[...nodes.values()],coupled=new Map();
+  for(const node of world.nodes) if(node.recipe?.coupled) {
+    if(!coupled.has(node.groupId))coupled.set(node.groupId,[]);
+    coupled.get(node.groupId).push(node);
+  }
+  const coupledGroups=[];
+  for(const group of coupled.values()) {
+    const members=world.nodes.filter(n=>n.groupId===group[0].groupId);
+    const complete=members.length===GROUP_TYPES[group[0].type]?.units.length;
+    if(complete && members.every(n=>n.online!==false) && group.every(n=>nodes.has(n.id))) coupledGroups.push(group);
+    else for(const n of group)n.rate=0;
+  }
+  const ordinary=stations.filter(({node})=>!node.recipe?.coupled);
+  const result = {stations,ordinary,coupledGroups,pipes,cokerGroups,pendingControls};
   topology.set(world, result);
   return result;
 }
 
-function process(world, node) {
+function reactionLimit(node) {
+  let extent=node.nominalRate*node.setting;
+  for (const [i,coefficient] of node.recipe.inputs) {
+    const raw=Math.max(0,node.stock[i]-(node.finished?.[i]??0));
+    extent=Math.min(extent,raw/(coefficient*node.residence));
+  }
+  if(node.recipe.coupled) for(const [i,q] of node.recipe.outputs) {
+    const net=q-(node.recipe.inputs.find(([m])=>m===i)?.[1]??0);
+    if(net>0)extent=Math.min(extent,Math.max(0,node.compartmentLimits[i]-node.stock[i])/net);
+  }
+  return extent;
+}
+
+function process(world, node, jointExtent) {
   const limit = node.nominalRate * node.setting * (node.control ? node.controlFactor ?? 1 : 1);
   const stock = node.stock;
   node.rate = 0;
@@ -473,13 +587,13 @@ function process(world, node) {
   } else if (node.recipe) {
     const {inputs,outputs,cost=0,distillation} = node.recipe;
     if (node.drumPhase === 'unload') return;
-    let extent = Math.min(limit, cost > 0 ? world.cash / cost : Infinity);
-    for (const [i,coefficient] of inputs) {
-      const raw = Math.max(0, stock[i] - (node.finished?.[i] ?? 0));
-      extent = Math.min(extent,raw / (coefficient * node.residence));
-    }
+    const extent=jointExtent ?? Math.min(reactionLimit(node),cost>0?world.cash/cost:Infinity);
     node.rate = extent;
     if (extent <= 0) return;
+    if(node.recipe.coupled)node.reactionExtent+=extent;
+    const energy=extent*(node.recipe.energyKWhPerT??0);
+    if(energy>0)world.generatedKWh=(world.generatedKWh??0)+energy;
+    if(energy<0)world.consumedKWh=(world.consumedKWh??0)-energy;
     for (const [i,coefficient] of inputs) {
       const amount = extent * coefficient;
       stock[i] -= amount;
@@ -490,7 +604,7 @@ function process(world, node) {
       stock[i] += amount;
       if (node.overlap.includes(i)) node.finished[i] += amount;
     }
-    if (distillation) world.distilledTonnes += extent * inputs[0][1];
+    if (distillation) world.distilledTonnes += extent * (node.recipe.primaryBasis ?? inputs[0][1]);
     world.cash = Math.max(0, world.cash - extent * cost);
     world.operating += extent * cost;
   }
@@ -504,9 +618,9 @@ function streamMass(cell, materials) {
 
 // Upwind finite-volume transport with backpressure; the last cell empties first,
 // so fresh material cannot traverse multiple cells during the same tick.
-function advancePipe(edge, dest, materials, meter) {
+function advancePipe(edge, dest, materials, meter, inventoryGrades) {
   let receiver = dest.stock;
-  let room = dest.drumSlot != null && dest.drumPhase !== 'fill' ? 0 : dest.capacity - sum(receiver);
+  let room = dest.drumSlot != null && dest.drumPhase !== 'fill' ? 0 : dest.capacity - streamMass(receiver,inventoryGrades);
   const fraction = edge.cells.length / edge.transit;
   for (let j = edge.cells.length - 1; j >= 0; j--) {
     const cell = edge.cells[j];
@@ -539,9 +653,57 @@ function advancePipe(edge, dest, materials, meter) {
   edge.rate = 0;
 }
 
-function inletRoom(edge) {
+// Independently metered media have individual shares of the common line
+// capacity. A held component remains in its own cell at a saturated receiver.
+function advanceMeteredPipe(edge,dest,materials,meter,inventoryGrades) {
+  const fraction=edge.cells.length/edge.transit;
+  for(let j=edge.cells.length-1;j>=0;j--){
+    const last=j===edge.cells.length-1,source=edge.cells[j],receiver=last?dest.stock:edge.cells[j+1];
+    let room=last?Math.max(0,dest.capacity-streamMass(receiver,inventoryGrades)):Math.max(0,edge.cellCapacity-streamMass(receiver,materials));
+    if(last && dest.drumSlot!=null && dest.drumPhase!=='fill')room=0;
+    let moved=0,mass=0;
+    for(let k=0;k<materials.length;k++) {
+      const i=materials[k],available=source[i];
+      mass+=available;
+      const cap=last?dest.compartmentLimits?.[i]??dest.feedLimits?.find(([m])=>m===i)?.[1]:edge.compartmentLimits?.[i];
+      const take=Math.min(available*fraction,room,cap==null?Infinity:Math.max(0,cap-receiver[i]));
+      source[i]-=take;receiver[i]+=take;room-=take;moved+=take;
+      if(last && meter)meter[k]+=take;
+    }
+    edge.flow[j]=moved;edge.travelRate[j]=mass>0?moved/mass:0;edge.travel[j]+=edge.travelRate[j];
+  }
+  edge.rate=0;
+}
+
+function inletRoom(edge,material) {
   if (edge.gateClosed) return 0;
-  return Math.max(0, Math.min(edge.throughput - edge.rate, edge.cellCapacity - streamMass(edge.cells[0],edge.materials)));
+  const quota=edge.compartmentLimits?.[material];
+  return Math.max(0,Math.min(edge.throughput-edge.rate,edge.cellCapacity-streamMass(edge.cells[0],edge.materials),
+    quota==null?Infinity:quota-edge.cells[0][material]));
+}
+
+const priorities=['normal','branch','surplus'];
+function dispatch(targets,material,available) {
+  if(targets.length===1) {
+    const edge=targets[0],amount=Math.min(available,inletRoom(edge,material));
+    edge.cells[0][material]+=amount;
+    edge.rate+=amount;
+    return amount;
+  }
+  let sent=0;
+  for(const priority of priorities) {
+    let room=0;
+    for(const edge of targets) if((edge.priority??'normal')===priority)room+=inletRoom(edge,material);
+    if(!room)continue;
+    const fraction=Math.min(1,(available-sent)/room);
+    for(const edge of targets) {
+      if((edge.priority??'normal')!==priority)continue;
+      const amount=inletRoom(edge,material)*fraction;
+      edge.cells[0][material]+=amount;edge.rate+=amount;sent+=amount;
+    }
+    if(sent>=available*(1-1e-14))break;
+  }
+  return sent;
 }
 
 function send(node, outlets) {
@@ -558,17 +720,8 @@ function send(node, outlets) {
     const available = (separate ? node.finished[i] : node.stock[i]) * fraction;
     if (!available) continue;
     const targets = outlets[i];
-    let room = 0;
-    for (const edge of targets) room += inletRoom(edge);
-    if (!room) continue;
-    const allocation = Math.min(1, available / room);
-    let sent = 0;
-    for (const edge of targets) {
-      const amount = inletRoom(edge) * allocation;
-      edge.cells[0][i] += amount;
-      edge.rate += amount;
-      sent += amount;
-    }
+    if (!targets.length) continue;
+    const sent=dispatch(targets,i,available);
     node.stock[i] = Math.max(0, node.stock[i] - sent);
     if (separate) node.finished[i] = Math.max(0,node.finished[i] - sent);
     node.dischargeRate += sent;
@@ -582,7 +735,7 @@ export function step(world, dtSeconds) {
   const ticks = Math.floor(world.remainder + 1e-10);
   world.remainder = Math.max(0, world.remainder - ticks);
   const active = graph(world);
-  const {stations, pipes, cokerGroups, pendingControls} = active;
+  const {stations,ordinary,coupledGroups,pipes,cokerGroups,pendingControls} = active;
   for (let k = 0; k < ticks; k++) {
     for (const [group,drums] of cokerGroups) {
       const tick = group.cycleSeconds ?? 0;
@@ -594,11 +747,18 @@ export function step(world, dtSeconds) {
       const {low,high} = node.control;
       node.controlFactor = target ? Math.max(0,Math.min(1,(high - fillPercent(target)/100)/(high-low))) : 0;
     }
-    for (const {node} of stations) process(world, node);
-    for (const {edge, source, dest, materials, campaignMeter} of pipes) {
+    for (const {node} of ordinary) process(world,node);
+    for(const group of coupledGroups) {
+      let extent=Infinity,cost=0;
+      for(const node of group) {extent=Math.min(extent,reactionLimit(node));cost+=node.recipe.cost??0;}
+      if(cost>0)extent=Math.min(extent,world.cash/cost);
+      for(const node of group)process(world,node,extent);
+    }
+    for (const {edge, source, dest, materials, campaignMeter, inventoryGrades} of pipes) {
       edge.gateClosed = dest.drumSlot != null && dest.drumPhase !== 'fill'
         || edge.spillAbove != null && fillPercent(source)/100 < edge.spillAbove;
-      advancePipe(edge, dest, materials, active.measuring ? campaignMeter : null);
+      const advance=edge.compartmentLimits||dest.compartmentLimits?advanceMeteredPipe:advancePipe;
+      advance(edge,dest,materials,active.measuring?campaignMeter:null,inventoryGrades);
     }
     for (const {node, outlets} of stations) {
       send(node, outlets);
@@ -621,6 +781,7 @@ export function totals(world) {
   const output = world.sold + world.recovered + world.offsite;
   return {initial: world.initial, input: world.input, stored, output,
     sold: world.sold, offsite: world.offsite, recovered: world.recovered,
+    generatedKWh:world.generatedKWh??0,consumedKWh:world.consumedKWh??0,
     error: world.initial + world.input - stored - output, revenue: world.revenue,
     purchases: world.purchases, operating: world.operating, construction: world.construction,
     expenses: world.purchases + world.operating + world.construction};
@@ -629,7 +790,7 @@ export function totals(world) {
 export function createEmptyWorld() {
   return {groups:[], nodes:[], edges:[], serviceDependencies:[], time:0, remainder:0, cash:15000000, nextId:101,
     input:0, inputByMaterial:empty(), distilledTonnes:0, offsite:0, offsiteByMaterial:empty(), sold:0, soldByMaterial:empty(), recovered:0, initial:0,
-    revenue:0, purchases:0, operating:0, construction:0};
+    revenue:0, purchases:0, operating:0, construction:0,generatedKWh:0,consumedKWh:0};
 }
 
 export function createWorld() {

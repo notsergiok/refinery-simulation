@@ -35,3 +35,16 @@ test('thermal view mixes actual inbound flows, leaves empty transport cells unco
   assert.equal(pipeTemperature(w.edges[0],0),null);
   assert.equal(pipeTemperature(w.edges[0],1),38);
 });
+
+test('a process card without an outlet temperature keeps its known feed reading and leaves its product uncoloured',()=>{
+  const stock=MATERIALS.map((_,i)=>i===M.naphtha?1:0);
+  const node=(id,type,key,equipmentType)=>({id,type,key,equipmentType,process:'transfer',stock,outputs:[M.naphtha],rate:1});
+  const source=node('A','avt','over','cooler'),unit=node('B','card:2.01','r','reactor'),down=node('C','custom','pump','pump');
+  const line=(from,to)=>({from,to,cells:[stock],materials:[M.naphtha],flow:[1]});
+  const w={nodes:[source,unit,down],groups:[],edges:[line('A','B'),line('B','C')]};
+  updateThermalState(w);
+  assert.equal(thermalRange(unit).inlet,38);
+  assert.equal(thermalRange(unit).outlet,null);
+  assert.equal(pipeTemperature(w.edges[1]),null);
+  assert.equal(thermalRange(down).inlet,null);
+});

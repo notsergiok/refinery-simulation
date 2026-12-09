@@ -37,13 +37,18 @@ export function temperatureColor(t) {
 function weighted(stock, value, fallback) {
   let total=0, heat=0;
   for(let i=0;i<stock.length;i++) if(stock[i]>1e-10) {
-    total+=stock[i]; heat+=stock[i]*value(i);
+    const t=value(i);
+    if(!Number.isFinite(t))return null;
+    total+=stock[i]; heat+=stock[i]*t;
   }
   return total ? heat/total : fallback;
 }
-const sourceTemperature = material => material===M.hydrogen ? 35 : 20;
+const sourceTemperature = material => material===M.steam ? null : material===M.hydrogen ? 35 : 20;
 function portTemperature(record, material) {
   const {node, inlet, active, target}=record;
+  // Catalogue balances specify tonnes and yields. Only the intake carries
+  // a known upstream temperature; a reactor outlet needs an operating point.
+  if(record.massBalanceOnly)return node.equipmentType==='inlet'?inlet:null;
   if (!active && Number.isFinite(node.displayOutletC)) {
     if (target && typeof target==='object') return target[material] ?? node.displayOutletC;
     return node.displayOutletC;
@@ -62,9 +67,10 @@ export function updateThermalState(world) {
     if(node.process==='design') continue;
     const train=node.type==='at' || node.type==='elouAt' ? 'avt' : node.type;
     const target=processes[train]?.[node.key];
-    records.set(node.id,{node,target,feeds:[],
+    const massBalanceOnly=node.type?.startsWith('card:') && target===undefined;
+    records.set(node.id,{node,target,feeds:[],massBalanceOnly,
       active:node.online!==false && online.get(node.groupId)!==false && (node.rate>0 || node.dischargeRate>0),
-      inlet:node.displayInletC ?? weighted(node.stock,i=>storage.get(i) ?? sourceTemperature(i),20)});
+      inlet:node.displayInletC ?? (massBalanceOnly?null:weighted(node.stock,i=>storage.get(i) ?? sourceTemperature(i),20))});
   }
   const lines=[];
   for(const edge of world.edges) {
@@ -86,9 +92,14 @@ export function updateThermalState(world) {
     for(const r of records.values()) {
       if(!r.feeds.length)continue;
       let amount=0,heat=0;
-      for(const [up,i,rate] of r.feeds) {amount+=rate;heat+=rate*portTemperature(up,i);}
-      const inlet=heat/amount;
-      residual=Math.max(residual,Math.abs(inlet-r.inlet)); r.inlet=inlet;
+      for(const [up,i,rate] of r.feeds) {
+        const t=portTemperature(up,i);
+        if(!Number.isFinite(t)){amount=0;break;}
+        amount+=rate;heat+=rate*t;
+      }
+      const inlet=amount>0?heat/amount:null;
+      if(inlet!==r.inlet)residual=Math.max(residual,inlet==null || r.inlet==null ? Infinity : Math.abs(inlet-r.inlet));
+      r.inlet=inlet;
     }
     if(residual<.05)break;
   }
@@ -99,7 +110,7 @@ export function updateThermalState(world) {
     let outlet;
     if(n.recipe?.outputs?.length) {
       const pairs=n.recipe.outputs, total=pairs.reduce((s,[,f])=>s+f,0);
-      outlet=pairs.reduce((s,[i,f])=>s+f*get(i),0)/total;
+      outlet=pairs.every(([i])=>Number.isFinite(get(i)))?pairs.reduce((s,[i,f])=>s+f*get(i),0)/total:null;
     } else outlet=weighted(n.stock,get,get(n.outputs[0]));
     n.displayInletC=n.process==='source' ? outlet : r.inlet; n.displayOutletC=outlet;
     display.set(n,{inlet:n.displayInletC,outlet});
@@ -118,9 +129,13 @@ export function pipeTemperature(edge,index=0) {
   return edge.displayCellC?.[index] ?? null;
 }
 export function thermalReadout(object) {
+  if(object.type?.startsWith('card:') && !Number.isFinite(thermalRange(object).outlet)){
+    const inlet=thermalRange(object).inlet;
+    return Number.isFinite(inlet)?'Вход '+Math.round(inlet)+' °C · выход не рассчитан':'Тепловой режим не задан';
+  }
   const values=object.cells ? (object.displayCellC || []).filter(Number.isFinite) :
     Object.values(thermalRange(object)).filter(Number.isFinite);
-  if(!values.length)return 'Нет данных о потоке';
+  if(!values.length)return 'Нет данных о температуре';
   const first=Math.round(values[0]), last=Math.round(values[values.length-1]);
   return (first===last ? first : first+' → '+last)+' °C';
 }

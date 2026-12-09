@@ -1,0 +1,77 @@
+// Named segments that can carry the actual external feed/product in the
+// engineering drawing. Paths run downstream. Unmeasured intermediates (raw
+// syngas, circulating catalyst, absorbed gas, FT wax, steam/solvent recycle)
+// keep their document names and topology without an invented component duty.
+// A missing entry uses the actual receiving or dispatch apparatus of that port.
+const network=(inputs,outputs)=>({inputs,outputs});
+const gasOilColumn=['r','s','f'], upperFCC=['r','s','f','g'];
+const hydroLiquid=['r','s','f'];
+export const CARD_STREAM_PATHS={
+  '4.01':network({fccFeed:['in','r'],air:['reg'],steam:['s']},
+    {lightGasOil:gasOilColumn,fccHeavyOil:gasOilColumn,fccSlurry:['f'],fuelGas:upperFCC,
+      c3OlefinCut:upperFCC,c4OlefinCut:upperFCC,fccNaphtha:upperFCC,flueGas:['reg'],sourWater:['g'],loss:['f']}),
+  '4.02':network({atmosphericResidue:['in','r'],vgo:['in','r'],air:['reg']},
+    {lightGasOil:gasOilColumn,fccHeavyOil:gasOilColumn,fccSlurry:['f'],fuelGas:upperFCC,
+      c3OlefinCut:upperFCC,c4OlefinCut:upperFCC,fccNaphtha:upperFCC,flueGas:['reg']}),
+  '4.03':network({vgo:['in','r'],air:['reg'],steam:['in','r']},
+    {lightGasOil:['bed','s','f'],fccHeavyOil:['bed','s','f'],fccSlurry:['f'],
+      fuelGas:['bed','s','f','g'],c3OlefinCut:['bed','s','f','g'],c4OlefinCut:['bed','s','f','g'],
+      fccNaphtha:['bed','s','f','g'],flueGas:['reg'],sourWater:['g'],loss:['f']}),
+  '4.04':network({vgo:['m','h','c'],hydrogen:['m','h','c'],leanAmine:['a'],water:['s']},
+    {sourWater:['s'],richAmine:['a'],fuelGas:['f'],lpg:['f'],lightNaphtha:hydroLiquid,
+      heavyNaphtha:hydroLiquid,sweetKerosene:hydroLiquid,hydroDiesel:hydroLiquid}),
+  '4.05':network({vgo:['m','h','c'],hydrogen:['m','h','c'],leanAmine:['a'],water:['s']},
+    {sourWater:['s'],richAmine:['a'],fuelGas:['f'],lpg:['f'],naphtha:hydroLiquid,sweetKerosene:hydroLiquid,
+      hydroDiesel:hydroLiquid,fccFeed:hydroLiquid,richGas:['a']}),
+  '4.06':network({vacuumResidue:['m','r'],hydrogen:['m','r'],catalystMakeup:['r'],water:['c']},
+    {spentCatalyst:['r'],sourWater:['c'],naphtha:['f'],hydroDiesel:hydroLiquid,vgo:hydroLiquid,
+      vacuumResidue:hydroLiquid,acidGas:['r','s','c'],fuelGas:['r','s','c']}),
+  // The documented A/B manifold alternates. The net feed stops at the common
+  // heater and the solids product starts at the common dewatering stage.
+  '4.07':network({vacuumResidue:['f','h'],water:['w','b'],steam:['b']},
+    {lightGasOil:['f'],cokerHeavy:['f'],fuelGas:['f','g'],lpg:['f','g'],naphtha:['f','g'],sourWater:['g'],wetCoke:['d']}),
+  '4.08':network({vacuumResidue:['m','r'],steam:['r'],air:['b']},
+    {fuelGas:gasOilColumn,naphtha:gasOilColumn,lightGasOil:gasOilColumn,cokerHeavy:gasOilColumn,flueGas:['b'],coke:['b','c'],sourWater:['f']}),
+  '4.09':network({atmosphericResidue:['x','h','r']},
+    {lightGasOil:['f'],fuelGas:['f','st'],lpg:['f','st'],naphtha:['f','st'],visResidue:['s','x']}),
+  '4.10':network({vacuumResidue:['x','h','r'],distillate:['t']},
+    {lightGasOil:['f'],fuelGas:['f'],naphtha:['f'],visResidue:['t']}),
+  '5.01':network({vacuumResidue:['a','b'],steam:['c'],propane:['e','b']},
+    {deasphaltedOil:['c'],sdaPitch:['d'],steamCondensate:['e']}),
+  '5.02':network({vacuumResidue:['a','b'],air:['b'],visResidue:['d']},
+    {bitumen:['d','e'],sourWater:['g'],distillate:['g'],flueGas:['b','f','g']}),
+  '5.03':network({oilDistillate:['a'],hydrogen:['e']},
+    {aromaticExtract:['a'],baseOil:['e'],fuelGas:['e'],slackWax:['c','f']}),
+  '5.04':network({vacuumResidue:['a','b'],oxygen:['b'],steam:['b'],deminWater:['c'],water:['d']},
+    {steam:['c'],sootSlurry:['d'],acidGas:['f'],syngas:['f'],sourWater:['d']}),
+  '5.05':network({fuelGas:['a','c'],air:['b','c'],steamCondensate:['g','e'],deminWater:['g','e']},
+    {flueGas:['c','d','e'],hpSteam:['e'],steam:['f'],saltConcentrate:['e']}),
+  // Separation of air and the turbine combustor have distinct documented
+  // intake lines. Only the aggregate air demand is quantified in the balance.
+  '5.06':network({vacuumResidue:['b'],air:['a'],deminWater:['e']},
+    {acidGas:['c'],flueGas:['d','e'],steam:['f'],nitrogen:['a'],ashSlag:['b'],saltConcentrate:['e']}),
+  '5.07':network({coal:['a'],water:['a'],oxygen:['b'],hydrogen:['f']},
+    {ashSlag:['b'],co2:['c'],acidGas:['c'],reactionWater:['d','e'],fuelGas:['d','e'],naphtha:['f','g'],syntheticGasOil:['f','g']}),
+  '5.08':network({coal:['a'],coalCatalyst:['a'],hydrogen:['b']},
+    {sourWater:['c'],acidGas:['f'],richGas:['f'],ashSlag:['d'],syncrude:['e'],fuelGas:['e']}),
+  '5.09':network({methane:['a','b'],oxygen:['b'],steam:['b'],hydrogen:['e']},
+    {reactionWater:['c','d'],fuelGas:['c','d'],naphtha:['e','f'],ftKerosene:['e','f'],syntheticGasOil:['e','f'],co2:['b']}),
+  '5.10':network({coal:['a'],water:['a'],oxygen:['b'],steam:['d']},
+    {ashSlag:['b'],sourWater:['c'],acidGas:['e'],co2:['e'],hydrogen:['f'],fuelGas:['f']}),
+  '6.01':network({lipidFeed:['f'],hydrogen:['r']},
+    {filterDust:['f'],reactionWater:['s'],propane:['s','g'],co2:['s','g'],fuelGas:['d'],naphtha:['i','d'],paraffinicDiesel:['i','d']}),
+  '6.02':network({distillate:['m','r'],lipidFeed:['f','m','r'],hydrogen:['r'],leanAmine:['a']},
+    {sourWater:['s'],fuelGas:['d'],sweetDiesel:['r','s','d'],richAmine:['a'],richGas:['a']}),
+  '6.03':network({ethanol:['v','d'],hydrogen:['h']},
+    {reactionWater:['s'],fuelGas:['c'],naphtha:['h','c'],atjJet:['h','c'],syntheticGasOil:['h','c']}),
+  '6.04':network({lipidFeed:['f','r'],hydrogen:['r']},
+    {reactionWater:['s'],propane:['s','g'],co2:['s','g'],fuelGas:['d'],naphtha:['i','d'],hefaJet:['i','d'],paraffinicDiesel:['i','d']}),
+  '6.05':network({polyolefinWaste:['f']},
+    {sortingReject:['f'],polymerChar:['r'],filterDust:['p'],heavyWax:['h'],pyroOil:['s'],fuelGas:['s']}),
+  '6.06':network({pyroOil:['f'],hydrogen:['r'],water:['m']},
+    {filterDust:['f'],polymerPitch:['d'],chlorideWastewater:['s'],richGas:['s'],fuelGas:['c'],treatedPyroOil:['c']}),
+  '6.07':network({water:['f'],caustic:['e']},
+    {saltConcentrate:['f'],spentElectrolyte:['e'],hydrogen:['e','h','p','c'],oxygen:['e','o']}),
+  '6.08':network({flueGas:['f','a'],leanAmine:['a'],steam:['r']},
+    {offGas:['a'],steamCondensate:['r'],reactionWater:['c'],capturedCO2:['c'],spentAmine:['r']}),
+};

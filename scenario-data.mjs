@@ -1,3 +1,6 @@
+import { PROCESS_MATERIALS, TAIL_GAS_MATERIALS } from './process-materials.mjs';
+import { HEAVY_MATERIALS, HEAVY_PROCESS_GRADES } from './process-heavy-materials.mjs';
+
 // Stable indices 0–6 also serve the stand-alone CDU and visbreaker reference blocks.
 const materials = [
   ['crude','Нефть Urals','liquid','#ffab55',28000],
@@ -26,6 +29,11 @@ const materials = [
   ['loss','Учитываемые потери','liquid','#8a9ab1',0],
   ['water','Промывная вода','liquid','#4f97ff',70],
   ['brine','Дренаж ЭЛОУ','liquid','#7fa7cd',0],
+  ...PROCESS_MATERIALS,
+  ...HEAVY_MATERIALS,
+  ...TAIL_GAS_MATERIALS,
+  ...HEAVY_PROCESS_GRADES,
+  // Append subsequent additions here to preserve all indices in saved worlds.
 ];
 
 export const M = Object.fromEntries(materials.map(([key], i) => [key, i]));

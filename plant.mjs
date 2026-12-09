@@ -2,6 +2,9 @@
 // inventory, with an inlet material mask, a rate limit and outgoing pipes.
 // Coordinates are schematic. Inventories and transport times are game scales.
 import { SCENARIO_GROUPS, START_GROUPS, START_LINKS } from './scenario-plant.mjs';
+import { PROCESS_TYPES } from './process-catalog.mjs';
+import { physicalCardGroups } from './process-plant.mjs';
+import { processBoundaries } from './process-boundaries.mjs';
 
 const crude = [0];
 const naphtha = [2];
@@ -72,6 +75,7 @@ function link(from, to, kind = 'liquid', throughput, label) { return {from, to, 
 
 const legacy = {
   column: {label:'Атмосферная перегонка',cost:1400000,width:1040,height:500,nominalRate:cduRate,reference:'1.02 · R01',
+    ports:{inputs:['feed'],outputs:['drum','cool','bottom']},
     units:[
       unit('feed','Сырьевой теплообменник','exchanger',-400,0,crude),
       unit('heater','Трубчатая печь','heater',-245,0,crude),
@@ -86,6 +90,7 @@ const legacy = {
       link('drum','reflux','liquid',0.08,'Нафта на орошение'),link('reflux','tower','liquid',0.08,'Возврат орошения'),
       link('tower','strip'),link('strip','cool'),link('tower','bottom')]},
   cracker: {label:'Висбрекинг мазута',cost:1900000,width:1060,height:460,nominalRate:visRate,reference:'4.10 · R11',
+    ports:{inputs:['feed'],outputs:['over','side','bottom']},
     units:[
       unit('feed','Рекуператор сырья','exchanger',-425,0,fuelOil),
       unit('heater','Печь висбрекинга','heater',-275,0,fuelOil),
@@ -105,6 +110,8 @@ export const GROUP_TYPES = {
   ...SCENARIO_GROUPS,
   column: legacy.column,
   cracker: legacy.cracker,
+  ...processBoundaries,
+  ...physicalCardGroups(PROCESS_TYPES),
 };
 export const INITIAL_GROUPS = START_GROUPS;
 export const INITIAL_LINKS = START_LINKS;

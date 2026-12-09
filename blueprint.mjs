@@ -104,6 +104,9 @@ export function designGroupSpec(type) {
   return spec;
 }
 
+// Offsite reference objects still use this representation. It also reproduces
+// a saved version-4 process drawing for migration. New process cards are
+// commissioned through buildGroup with the quantitative specification.
 export function insertBlueprint(world, type, x, y, materialCount = 7) {
   const spec = designGroupSpec(type);
   const reference = spec.offsiteId ? {offsiteId: spec.offsiteId, online: true} : {cardId: spec.id};

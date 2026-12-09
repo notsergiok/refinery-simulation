@@ -40,11 +40,16 @@ test('placing an invalid card or non-finite position leaves the world untouched'
   assert.deepEqual(world, initial);
 });
 
-test('all placed diagrams survive a save and have no effect on a running plant ledger', async () => {
-  const { buildGroup, createWorld, removeGroup, step, totals } = await import('./engine.mjs');
+test('all placed process units survive a save and only incur construction costs before connecting feed', async () => {
+  const { buildGroup, createWorld, removeGroup, step, totals,GROUP_TYPES } = await import('./engine.mjs');
   const controls = createWorld();
+  controls.cash=1e9;
   const expanded = structuredClone(controls);
   const added = cards.map((card, i) => buildGroup(expanded, 'card:' + card.id, 100000 + i * 3000, 0).id);
+  const cost=cards.reduce((s,c)=>s+GROUP_TYPES['card:'+c.id].cost,0);
+  assert.equal(expanded.construction,cost);
+  controls.cash-=cost;
+  controls.construction+=cost;
   const restored = JSON.parse(JSON.stringify(expanded));
   step(controls, 200);
   step(restored, 200);

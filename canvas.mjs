@@ -745,7 +745,7 @@ export function createScene(canvas,world,handlers={}) {
     select(id) {if(selected!==id) {selected=id;invalidate();}},
     setMode(next) {
       mode=next || 'select';invalidate();
-      placement=isBlueprintType(mode) ? designGroupSpec(mode) : GROUP_TYPES[mode] || null;
+      placement=GROUP_TYPES[mode] || (isBlueprintType(mode) ? designGroupSpec(mode) : null);
       placementSprites=(placement?.nodes || placement?.units || []).map(unit=>({x:unit.x,y:unit.y,
         art:equipmentArtKey({...unit,type:mode,offsiteId:placement.offsiteId})}));
       canvas.style.cursor=mode==='select' || mode==='pan'?'grab':'crosshair';}
