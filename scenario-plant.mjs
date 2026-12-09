@@ -133,7 +133,40 @@ const outgoing=[
   ['cokerHeavy','РВС газойля коксования','heatedTank',115,'rackHot','Налив газойля коксования'],
   ['coke','Крытый склад кокса','cokeSilo',150,'rackSolid','Погрузка кокса в полувагоны'],
 ];
+function dieselSections(grade,y) {
+  const keys=[grade],description='Проба каждой партии определяет приём в отдельный РВС. Дозирование допускает смесь в пределах 10 ppm серы и ЦЧ 51.';
+  const equipment=[
+    apparatus('diesel','Анализатор и распределитель ДТ','meter',-280,y,keys,keys,{capacity:180,residence:1,description}),
+    tank('dieselA','РВС-А · дорожный компонент','productTank',-102,y-68,keys,180),
+    tank('dieselB','РВС-Б · промышленная партия','productTank',-102,y+68,keys,180),
+    apparatus('dieselMix','Дозаторы и смеситель партий ДТ','mixer',65,y,keys,keys,{residence:3}),
+    apparatus('dieselOut','Насос дорожного ДТ / смеси','pump',249,y-68,keys),
+    apparatus('dieselIndustrialOut','Насос промышленного дистиллята','pump',249,y+68,keys)
+  ];
+  const paths=[
+    ['diesel','dieselA','По анализу · дорожное'],['diesel','dieselB','По анализу · промышленное'],
+    ['dieselA','dieselMix','Доза компонента А'],['dieselB','dieselMix','Доза компонента Б'],
+    ['dieselA','dieselOut','Раздельная отгрузка А'],['dieselB','dieselIndustrialOut','Раздельная отгрузка Б'],
+    ['dieselMix','dieselOut','Смесь после дозаторов']
+  ];
+  return {units:equipment,links:paths.map(([a,b,label])=>pipe(a,b,'liquid',keys,label))};
+}
 const products=tankPark('Товарный парк и склад кокса',650000,outgoing,420);
+const dieselPark=dieselSections('diesel',-172);
+products.width=700;products.height=855;
+products.units=products.units.filter(n=>!['diesel','dieselOut'].includes(n.key));
+for(const n of products.units){if(n.key.startsWith('gasoline'))n.y-=95;else n.y+=40;}
+products.units.push(...dieselPark.units);
+products.links=products.links.filter(l=>l.from!=='diesel').concat(dieselPark.links);
+products.ports.outputs.push('dieselIndustrialOut');
+
+const finishedSections=dieselSections('finishedDiesel',0);
+const finishedDieselPark=block('Товарный парк смесевого ДТ с ж/д наливом','1.07 · лабораторный контроль и партионная отгрузка',650000,280,860,340,[
+  ...finishedSections.units,
+  apparatus('roadRail','Ж/д налив · дорожный канал','rackLight',370,-68,['finishedDiesel'],[],{process:'sale'}),
+  apparatus('industrialRail','Ж/д налив · промышленный канал','rackLight',370,68,['finishedDiesel'],[],{process:'sale'})
+],[...finishedSections.links,pipe('dieselOut','roadRail','liquid',['finishedDiesel']),pipe('dieselIndustrialOut','industrialRail','liquid',['finishedDiesel'])],
+['diesel'],['dieselOut','dieselIndustrialOut']);
 function railTerminal(label, cost, grades, tph) {
   return block(label,'L05 · L07 · железнодорожная отгрузка',cost,tph,475,grades.length*112+74,
     grades.flatMap(([key,,,,shape,rack],i)=>{
@@ -144,6 +177,12 @@ function railTerminal(label, cost, grades, tph) {
     grades.map(([key])=>key+'In'),[]);
 }
 const rail=railTerminal('Железнодорожная отгрузка',650000,outgoing,400);
+const secondRailY=outgoing.length*56+55;
+rail.units.push(apparatus('dieselIndustrialIn','Расходомер · отдельная партия ДТ','meter',-100,secondRailY,['diesel']),
+  apparatus('dieselIndustrial','Налив промышленного дистиллята','rackLight',100,secondRailY,['diesel'],[],{process:'sale',capacity:20}));
+rail.links.push(pipe('dieselIndustrialIn','dieselIndustrial','liquid',['diesel'],'ДТ · отдельная эстакада'));
+rail.ports.inputs.push('dieselIndustrialIn');
+rail.height=2*(secondRailY+68);
 
 // Primary products can be shipped even before investment in secondary processing.
 // A separate heated oil residue route serves an atmospheric-only train.
@@ -193,12 +232,12 @@ const hydrogenSupply=block('Закупка водорода','P03 · внешн�
 ],[pipe('h2in','header','gas',hydrogen)],[],['header']);
 
 export const SCENARIO_GROUPS = {source:receipt,at:atmosphericTrain(false),elouAt:atmosphericTrain(true),avt,
-  primaryStorage,primaryRail,waterSupply,wastewater,hydrogenSupply,
+  primaryStorage,primaryRail,finishedDieselPark,waterSupply,wastewater,hydrogenSupply,
   intermediate,gasoline,blend:blending,coker,diesel,utility:utilities,offsites,tank:products,market:rail};
 export const START_GROUPS=[
   ['source',-2300,-40], ['avt',-1370,-285,'avt1','ЭЛОУ-АВТ № 1'],['avt',-1370,255,'avt2','ЭЛОУ-АВТ № 2'],
   ['intermediate',-490,-135],['coker',-215,620],['gasoline',535,-520],['diesel',650,125],['blend',1535,-490],
-  ['utility',-1200,-890],['offsites',1040,750],['tank',2130,10],['market',2760,10]
+  ['utility',-1200,-890],['offsites',1040,750],['tank',2320,10],['market',3120,10]
 ];
 
 export const START_LINKS=[];
@@ -242,6 +281,7 @@ for(const [unit,node] of [['gasoline','strip'],['gasoline','isoSep'],['gasoline'
 }
 for(const unit of ['diesel','gasoline']) route(unit,'strip','offsites','acidGas','gas',['acidGas']);
 for(const [unit,node] of [['diesel','strip'],['gasoline','strip'],['gasoline','refSep']]) route(unit,node,'offsites','loss','liquid',['loss']);
+route('tank','dieselIndustrialOut','market','dieselIndustrialIn','liquid',['diesel']);
 for(const [key] of outgoing) route('tank',key+'Out','market',key+'In',key==='coke'?'solid':'liquid',[key]);
 
 // Limit public connections at mixed vessels to the media that actually leave

@@ -1,4 +1,5 @@
-import { TYPES, GROUP_TYPES, MATERIALS, COLORS, createEmptyWorld, createWorld, buildGroup, connect, removeGroup, removeNode, removeEdge, setLoad, setGroupOnline, setNodeOnline, isNodeOnline, effectiveGroupOnline, serviceBlockers, setServiceDependency, fillPercent, advanceTime, totals } from './engine.mjs';
+import './browser-compat.mjs';
+import { TYPES, GROUP_TYPES, MATERIALS, COLORS, createEmptyWorld, createWorld, buildGroup, connect, removeGroup, removeNode, removeEdge, setLoad, setGroupOnline, setNodeOnline, isNodeOnline, effectiveGroupOnline, serviceBlockers, setServiceDependency, fillPercent, advancePlaybackSlice, totals, setProcessMode, setSourceQuality, inventoryQuality } from './engine.mjs';
 import { apparatusDescription } from './plant.mjs';
 import { scenarioOperation } from './scenario-operations.mjs';
 import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
@@ -19,6 +20,10 @@ import { updateThermalState, thermalReadout, thermalLegendHTML } from './thermal
 import { M } from './scenario-data.mjs';
 import { URALS_ASSAY, URALS_CUTS, URALS_QUALITY_REFERENCE } from './urals-assay.mjs';
 
+import { operatingControls, operatingReadout, sourceControl, bindSourceControl, qualityPanel, qualityReadout } from './game-inspection.mjs';
+import { mountGameAdvisor } from './game-advisor-view.mjs';
+import { renderLedger } from './game-ledger-view.mjs';
+import { parkControls, parkReadout, changeParkStrategy } from './game-park-view.mjs';
 import {SAVE_VERSION, readSavedWorld} from './saved-world.mjs';
 
 const $ = id => document.getElementById(id);
@@ -45,6 +50,7 @@ const sum = numbers => numbers.reduce((a,b) => a+b, 0);
 const amount = (n, unit) => (unit === '₽' ? money : fmt).format(n) + ' ' + unit;
 const pipeNames = {all:'Универсальная линия',gas:'Газопровод',liquid:'Жидкостная линия',heavy:'Линия тяжёлого продукта',solid:'Транспорт твёрдого продукта'};
 const iconPaths = {
+  branch:'M4 19v-7q0-3 3-3h10 M12 4l5 5-5 5 M4 17h15',
   map:'M3 4h6v5H3z M15 15h6v5h-6z M6 9v8h9 M9 6h9v9',
   chart:'M3 4v16h18 M7 15l4-5 3 2 6-7',
   arrange:'M2 4h6v5H2z M16 4h6v5h-6z M9 15h6v5H9z M5 9v3h14V9 M12 12v3',
@@ -100,7 +106,7 @@ let selected=selectionFor(saved);
 let view='scheme', removeId=null, toastTimer;
 let initialized=false, frameId=null, backgroundTimer=null, mapDirty=true;
 let needsSave=false, autosaveTimer=null, idleSave=null;
-let lastReadoutTick=-1, lastHUD=0, lastClock=0, lastPhysics=0, lastThermal=0, animationClock=0;
+let lastReadoutTick=-1, lastHUD=0, lastClock=0, lastThermal=0, animationClock=0;
 let modelDebt=Number.isFinite(saved?.modelDebt) && saved.modelDebt>0 ? saved.modelDebt : 0;
 updateThermalState(world);
 const demoDescription=$('scenario-description').textContent;
@@ -119,7 +125,7 @@ function requestFrame(){
 }
 function invalidateMap(){mapDirty=true;requestFrame();}
 function changedScene(){arrangement.topologyChanged();updateThermalState(world);scene.invalidate?.();mapDirty=true;preview.invalidate();requestFrame();}
-let wizard=null, inspectorOpen=false;
+let wizard=null, inspectorOpen=false, periodView=null, periodRenderedAt=0;
 const buildMenu=createBuildMenu();
 const smallScreen=matchMedia('(max-width:740px)');
 function showInspector(show){
@@ -201,6 +207,7 @@ function build(on){
 function setView(next){
   if(next!=='scheme')arrangement.cancel();
   view=next;
+  if(next==='balance')periodRenderedAt=-Infinity;
   for(const name of ['scheme','balance']){
     $(name==='scheme'?'workspace':name).hidden=name!==next;
     const tab=$(name+'-tab');
@@ -404,7 +411,7 @@ function uralsAssayPanel() {
     ['360–540 °C · вакуумный газойль', URALS_CUTS.vgo],
     ['Выше 540 °C · вакуумный остаток', URALS_CUTS.residue],
   ];
-  return '<details class="recipe"><summary>Urals · состав сырья и разгонка</summary>'+
+  return '<details class="recipe"><summary>Справочный assay Urals</summary>'+
     kv('Плотность при 15 °C',amount(URALS_ASSAY.densityAt15C_kgM3,'кг/м³'))+
     heading('Выход на 100 т образца')+cuts.map(([label,share])=>kv(label,amount(share*100,'т'))).join('')+
     '<a class="ref-link" href="'+URALS_ASSAY.source+'" target="_blank" rel="noopener">Лабораторная разгонка TBP · таблица 1 ↗</a>'+
@@ -419,7 +426,7 @@ function renderGroup(group) {
   const specification=GROUP_TYPES[group.type];
   const model=PROCESS_TYPES[group.type];
   return '<div class="identity"><div class="object-icon">'+icon('map')+'</div><div><h3>'+escapeText(group.label)+'</h3><div class="item-code">'+escapeText(group.id)+' · '+label+'</div></div></div>'+
-    serviceControl(group)+'<div class="group-actions"><button data-focus>Приблизить</button>'+connectionControls(group)+'</div>'+
+    serviceControl(group)+operatingControls(group,members)+sourceControl(members)+parkControls(world,group)+'<div class="group-actions"><button data-focus>Приблизить</button>'+connectionControls(group)+'</div>'+
     (!group.qualitative?renderProcessUses(group,members):'')+offsiteDetails(offsite)+serviceLinks(group)+(group.type==='source'?uralsAssayPanel():'')+
     chargePassport(model)+(group.cardId && specification?.recipe?stageRecipe(specification.recipe,'Баланс установки',model):'')+
     (specification?.modelNote?'<p class="quiet">'+escapeText(specification.modelNote)+'</p>':'')+
@@ -452,9 +459,40 @@ function renderObject(node,edge,group) {
   const caption=node?.offsiteId?'Внешний вид объекта ОЗХ':node?'Разрез аппарата':'Продольный разрез линии';
   const cutaway=node||!edge.schematic?'<figure class="cutaway-panel"><canvas id="specimen" width="420" height="320" aria-label="'+caption+'"></canvas><figcaption>'+caption+'</figcaption></figure>':'';
   const offsite=node?.offsiteId && offsiteById(node.offsiteId);
-  return back+title+nav+cutaway+(node && group && !schematic?'<div class="group-actions">'+connectionControls(group)+'</div>':'')+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
+  const calculation=schematic?'':(node&&group?operatingControls(group,[node])+sourceControl([node]):'')+qualityPanel();
+  return back+title+nav+cutaway+calculation+(node && group && !schematic?'<div class="group-actions">'+connectionControls(group)+'</div>':'')+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
     (node?.type==='source'?uralsAssayPanel():'')+
     (lineList?'<details class="recipe" '+(schematic?'open':'')+'><summary>'+(node?'Подключённые потоки':'Концы линии')+'</summary><div class="apparatus-list">'+lineList+'</div></details>':'');
+}
+function chooseBuild(type) {
+  const spec=GROUP_TYPES[type] || (isBlueprintType(type)?designGroupSpec(type):null);
+  if(!spec)return;
+  if(world.cash<spec.cost){toast('Недостаточно средств на строительство');return;}
+  buildMenu.selectProcess(type);build(true);setTool(type);
+}
+function changeMode(groupId,mode) {
+  guard(()=>{
+    setProcessMode(world,groupId,mode);
+    renderAside();
+    toast('Технологический режим изменён');
+  });
+}
+function attachAdvisor(panel,group=null) {
+  const host=document.createElement('section');
+  host.className='advisor-section';host.id='game-advisor';
+  const anchor=panel.querySelector('#connection-title,.build-global,.group-actions,.identity');
+  if(anchor)anchor.after(host);else panel.prepend(host);
+  mountGameAdvisor(host,world,{
+    groupId:group?.id??null,
+    onBuild:chooseBuild,
+    onInspect(id){if(construction)build(false);showInspector(true);focusObject(id);},
+    onMode:changeMode,
+    onConnect({groupId,from,to,kind,material}) {
+      const sender=objectById(from),receiver=objectById(to),group=objectById(groupId);
+      if(!sender||!receiver||!group)return;
+      startConnections(group,{from:sender,to:receiver,kind,material});
+    },
+  });
 }
 function renderAside(){
   boundariesNav();
@@ -470,7 +508,7 @@ function renderAside(){
       $('aside-title').textContent='Подключение потоков';$('aside-tag').textContent='ЛИНИИ';
       renderConnections(panel,world,group,wizard,finishConnections,(edge,verb='Подключено')=>{
         changedScene();save();toast(verb+' · '+edge.label);updateReadouts();
-      },toast,settleClock);
+      },toast,settleClock,attachAdvisor);
       return;
     }
     wizard=null;
@@ -540,12 +578,17 @@ function renderAside(){
   }
   for(const button of panel.querySelectorAll('[data-object]'))button.onclick=()=>focusObject(button.dataset.object);
   for(const button of panel.querySelectorAll('[data-build-process]'))button.onclick=()=>{
-    const key=button.dataset.buildProcess;
-    const type=GROUP_TYPES[key]?key:'card:'+key;
-    if(!GROUP_TYPES[type])return;
-    if(world.cash<GROUP_TYPES[type].cost){toast('Недостаточно средств на строительство');return;}
-    buildMenu.selectProcess(type);build(true);setTool(type);
+    const key=button.dataset.buildProcess;chooseBuild(GROUP_TYPES[key]?key:'card:'+key);
   };
+  if(construction || g || !n&&!e)attachAdvisor(panel,construction?null:g);
+  const selector=$('process-mode');
+  if(selector && selectedGroup)selector.onchange=()=>changeMode(selectedGroup.id,selector.value);
+  bindSourceControl(panel,world,(node,assay,props)=>guard(()=>{
+    setSourceQuality(world,node.id,props);node.assayName=assay;
+    renderAside();toast('Новый паспорт применяется к следующим поставкам');
+  }));
+  const park=$('park-strategy');
+  if(park && g)park.onchange=()=>guard(()=>{changeParkStrategy(world,g,park.value);renderAside();});
   if(!construction && (g || n))appendTechnicalNotes(panel,selectedGroup);
   paintIcons(panel);updateReadouts();
 }
@@ -584,6 +627,8 @@ function updateReadouts(){
   setText($('map-count'),'Установки '+world.groups.length+'  /  Аппараты '+world.nodes.length);
   if(view==='scheme')updateMapRates();
   if(view==='balance'){
+  if(!periodView){periodView=renderLedger($('period-ledger'),world);periodRenderedAt=performance.now();}
+  else if(performance.now()-periodRenderedAt>=800){periodView.refresh(world);periodRenderedAt=performance.now();}
   const a=totals(world);
   setMetric('metric-input',world.inputByMaterial[M.crude],'т');setMetric('metric-sold',a.sold,'т');
   setMetric('metric-stock',a.stored,'т');setMetric('metric-cash',world.cash,'₽');
@@ -591,7 +636,7 @@ function updateReadouts(){
     const inboundParts=world.inputByMaterial.map((value,i)=>i!==M.crude && value>0?kv(MATERIALS[i],amount(value,'т')):'').join('');
     const otherInputs=kv('Прочие поступления',amount(a.input-world.inputByMaterial[M.crude],'т'))+
       (inboundParts?'<div class="ledger-parts" aria-label="Состав прочих поступлений">'+inboundParts+'</div>':'');
-    setMarkup($('mass-ledger'),kv('Начальный запас',amount(a.initial,'т'))+kv('Нефть Urals',amount(world.inputByMaterial[M.crude],'т'))+otherInputs+kv('Запас в установках и линиях',amount(a.stored,'т'))+kv('Отгружено продукции',amount(a.sold,'т'))+kv('Выведено при демонтаже',amount(a.recovered,'т'))+kv('Собственные нужды и вывод',amount(a.offsite,'т'))+kv('Невязка баланса',amount(Math.abs(a.error),'т')));
+    setMarkup($('mass-ledger'),kv('Начальный запас',amount(a.initial,'т'))+kv('Поступило нефти',amount(world.inputByMaterial[M.crude],'т'))+otherInputs+kv('Запас в установках и линиях',amount(a.stored,'т'))+kv('Отгружено продукции',amount(a.sold,'т'))+kv('Выведено при демонтаже',amount(a.recovered,'т'))+kv('Собственные нужды и вывод',amount(a.offsite,'т'))+kv('Невязка баланса',amount(Math.abs(a.error),'т')));
     setMarkup($('cash-ledger'),kv('Начальный капитал',amount(world.cash-a.revenue+a.expenses,'₽'))+kv('Выручка',amount(a.revenue,'₽'))+kv('Закупка сырья и ресурсов',amount(a.purchases,'₽'))+kv('Эксплуатационные затраты',amount(a.operating,'₽'))+kv('Капитальные затраты',amount(a.construction,'₽'))+kv('Денежный остаток',amount(world.cash,'₽')));
     const materialRows=amounts=>MATERIALS.map((name,i)=>amounts[i]>0?kv(name,amount(amounts[i],'т'),COLORS[i]):'').join('') || '<p class="quiet">С начала моделирования поток ещё не поступал.</p>';
     const totalShipped=sum(world.soldByMaterial);
@@ -628,6 +673,8 @@ function updateReadouts(){
     const members=world.nodes.filter(n=>n.groupId===group.id);
     const ids=new Set(members.map(n=>n.id));
     const internal=world.edges.filter(e=>e.groupId===group.id);
+    if($('operating-readout'))setMarkup($('operating-readout'),operatingReadout(world,group,members));
+    if($('park-readout'))setMarkup($('park-readout'),parkReadout(world,group,inventoryQuality));
     const nodeMass=members.reduce((total,n)=>total+sum(n.stock),0);
     const pipeMass=internal.reduce((total,e)=>total+e.cells.reduce((m,cell)=>m+sum(cell),0),0);
     const outbound=world.edges.filter(e=>ids.has(e.from)&&!ids.has(e.to));
@@ -646,6 +693,11 @@ function updateReadouts(){
     (n?.drumPhase?kv('Фаза камеры',{fill:'Подача сырья',finish:'Завершение партии',unload:'Выгрузка кокса'}[n.drumPhase]):'')+
     kv('Температура · оценка',thermalReadout(n||e))+kv('Масса внутри',amount(stockMass,'т'))+
     (n?kv('Заполнение',amount(fillPercent(n),'%'))+'<div class="fill-gauge"><i style="width:'+fillPercent(n)+'%"></i></div>':'')+(n?.process==='sale'?kv('Отгружено всего',amount(n.soldTonnes,'т')):''));
+  if($('stream-quality'))setMarkup($('stream-quality'),qualityReadout(n,e));
+  if(n && $('operating-readout')){
+    const train=world.groups.find(g=>g.id===n.groupId);
+    if(train)setMarkup($('operating-readout'),operatingReadout(world,train,[n]));
+  }
   if(n)setText($('load-value'),Math.round(n.setting*100)+' %');
   if(componentUI)componentUI.forEach((entry,i)=>{
     const width=stockMass ? (stock[i]*100/stockMass).toFixed(2) : '0';
@@ -712,6 +764,7 @@ function openSite(site){
   const record=restore(site);
   activeSite=site;
   try{localStorage.setItem(activeSiteKey,site);}catch{ /* Private sessions keep both worlds in memory. */ }
+  periodView?.destroy();periodView=null;periodRenderedAt=0;
   world=record?.world || initialWorld(site);
   paused=record?record.paused===true:site==='empty';
   timing=timeMode(record?.timing);
@@ -727,7 +780,7 @@ function openSite(site){
   scene.setWorld(world);scene.select(selected);arrangement.topologyChanged();
   updateSiteControls();updateTransport();showInspector(record?.inspectorOpen===true);
   setView('scheme');renderAside();
-  lastClock=lastPhysics=lastThermal=performance.now();
+  lastClock=lastThermal=performance.now();
   // Persist the initial empty layout too, including a deliberate paused start.
   save();invalidateMap();
 }
@@ -750,6 +803,11 @@ $('workspace-dialog').addEventListener('close',()=>openSite($('workspace-dialog'
 $('empty-build').onclick=()=>{buildMenu.selectCategory('storage');build(true);};
 $('inspect-toggle').onclick=()=>{showInspector($('workspace').classList.contains('inspector-hidden'));save();};
 $('close-inspector').onclick=()=>{showInspector(false);save();};
+$('open-advisor').onclick=()=>{
+  build(true);
+  const details=$('game-advisor')?.querySelector('details');
+  if(details){details.open=true;details.scrollIntoView({block:'nearest'});}
+};
 $('scheme-tab').onclick=()=>setView('scheme');
 $('balance-tab').onclick=()=>setView('balance');
 $('pause').onclick=()=>{
@@ -830,7 +888,7 @@ $('show-fps').onchange=()=>{
   fpsEnabled=$('show-fps').checked;resetFps();markForSave();
 };
 
-let suspended=document.hidden;
+let suspended=document.hidden, exactBatch=8, catchingUp=false;
 function settleClock(){advanceClock(performance.now(),true);}
 function advanceClock(now,flush=false){
   const elapsed=Math.max(0,now-lastClock)/1000;
@@ -839,14 +897,27 @@ function advanceClock(now,flush=false){
     animationClock+=elapsed;
     modelDebt+=elapsed*modelRate(timing);
   }else if(!flush)return;
-  // Batch physical integration separately from the map's display clock. All
-  // elapsed time is settled at the old rate before changing any model input.
-  if(modelDebt>0 && (flush || now-lastPhysics>=120)){
-    advanceTime(world,modelDebt);
-    modelDebt=0;
-    lastPhysics=now;
-    markForSave();
+  // Keep the map and its controls available while an assay or mode change
+  // propagates through the plant. Only completed physical time is displayed.
+  catchingUp=false;
+  if(modelDebt>0) {
+    const deadline=performance.now()+(flush || view==='balance'?12:9);
+    do {
+      const started=performance.now();
+      const {seconds,exactSeconds}=advancePlaybackSlice(world,modelDebt,exactBatch,flush);
+      if(!seconds)break;
+      modelDebt=Math.max(0,modelDebt-seconds);
+      if(exactSeconds>0) {
+        const measured=4*exactSeconds/Math.max(.25,performance.now()-started);
+        exactBatch=Math.max(1,Math.min(96,Math.round(.5*exactBatch+.5*measured)));
+      }
+      markForSave();
+    }while(modelDebt>0 && performance.now()<deadline);
+    catchingUp=modelDebt>=1 && performance.now()>=deadline;
   }
+  // An operator action takes effect at the indicated model time. A backlog
+  // of wall-clock time cannot be applied retrospectively after that action.
+  if(flush)modelDebt=0;
 }
 function resetSamples(){
   lastSample=samples=sampleMs=workMs=slowWindows=fastWindows=fastFrames=rapidFrames=0;
@@ -862,7 +933,7 @@ function suspendClock(){
 }
 function resumeClock(){
   if(document.hidden)return;
-  suspended=false;lastClock=lastPhysics=performance.now();
+  suspended=false;lastClock=performance.now();
   resetSamples();resetFps();preview.invalidate();invalidateMap();
 }
 window.addEventListener('pagehide',()=>{arrangement.cancel();suspendClock();});
@@ -889,11 +960,11 @@ function frame(now){
     updateReadouts();
   }
   if(!paused){
-    if(view==='scheme')requestFrame();
+    if(view==='scheme' || catchingUp)requestFrame();
     else if(backgroundTimer===null)backgroundTimer=setTimeout(()=>{backgroundTimer=null;requestFrame();},240);
   }
 }
 renderAside();updateTransport();updateSiteControls();paintIcons();scene.fit();resetFps();
-initialized=true;lastClock=lastPhysics=performance.now();
+initialized=true;lastClock=performance.now();
 if(!saved)markForSave();
 requestFrame();

@@ -1,10 +1,7 @@
+import { crudeAssays as qualities } from './assays.mjs';
 // Explicit hourly deliveries. Separate physical trains and pipes may be
 // inspected in the returned scheme before passing it to solveFlowsheet.
 export function exampleSite({ assay = 'urals', hdsMode = 'normal', hydrogenTph = 8, utilities } = {}) {
-  const qualities = {
-    urals: {}, light: { densityKgM3: 830, sulfurWtPct: 0.6, tbpFractions: [.13,.17,.12,.25,.20,.13] },
-    heavy: { densityKgM3: 920, sulfurWtPct: 2.8, tbpFractions: [.045,.075,.08,.19,.31,.30] },
-  };
   if (!Object.hasOwn(qualities, assay)) throw new Error('Неизвестный сценарный assay ' + assay);
   const feeds = {
     pipeline: { material: 'crude', tph: 625, quality: qualities[assay] },

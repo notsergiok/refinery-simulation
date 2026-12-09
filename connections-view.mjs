@@ -28,6 +28,7 @@ export function possibleRoutes(world,group,incoming,direct) {
       const from=incoming?b:a, to=incoming?a:b;
       const shared=from.outputs.filter(i=>to.inputs.includes(i));
       for(const i of shared){
+        if(direct?.material!=null && direct.material!==i)continue;
         const kind=direct?.kind && direct.kind!=='all' ? direct.kind : MATERIAL_PHASES[i];
         const used=world.edges.some(edge=>edge.from===from.id && edge.to===to.id && edge.materials?.includes(i));
         if(!used && connectionOptions(world,from.id,to.id,kind).includes(i))options.push({a,b,from,to,i,kind});
@@ -57,8 +58,8 @@ function populate(select,pairs) {
 
 // Keep the editor open for successive feeds. Options are rebuilt only when the
 // direction or topology changes; normal simulation ticks don't touch its fields.
-export function renderConnections(panel,world,group,editor,onClose,onConnected,onError,beforeChange=()=>{}) {
-  const redraw=()=>renderConnections(panel,world,group,editor,onClose,onConnected,onError,beforeChange);
+export function renderConnections(panel,world,group,editor,onClose,onConnected,onError,beforeChange=()=>{},mountAdvisor=()=>{}) {
+  const redraw=()=>renderConnections(panel,world,group,editor,onClose,onConnected,onError,beforeChange,mountAdvisor);
   const direct=editor.direct;
   let incoming=!direct && editor.direction==='in';
   let options=possibleRoutes(world,group,incoming,direct);
@@ -75,6 +76,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     (direct?'':'<div class="build-subtabs"><button id="incoming-routes">Входы</button><button id="outgoing-routes">Выходы</button></div>')+
     '<div class="wizard-form"><label>Аппарат установки<select id="local-port"></select></label><label>Среда<select id="pipe-material"></select></label><label id="remote-group-label"><span></span><select id="remote-group"></select></label><label>Аппарат подключения<select id="remote-port"></select></label></div>'+
     '<div id="port-status"></div><p class="quiet" id="path-description"></p><div class="wizard-actions"><button class="action" id="connect-route">Соединить</button><button id="finish-connections">Готово</button></div><div id="connection-batch"></div><div id="connected-paths"></div>';
+  mountAdvisor(panel,group);
   byId('connection-title').textContent=group.label+' · '+group.id;
   byId('close-connections').onclick=onClose;byId('finish-connections').onclick=onClose;
   if(!direct && !previousLine){

@@ -5,6 +5,8 @@
 import {cardById} from './catalog.mjs';
 import {designGroupSpec} from './blueprint.mjs';
 import {M,MATERIAL_PHASES} from './scenario-data.mjs';
+import {processes} from './model/catalog.mjs';
+import {makeStream,transform} from './model/quality.mjs';
 import {CARD_LIGHT_PATHS} from './process-light-stages.mjs';
 import {CARD_STREAM_PATHS} from './process-heavy-stages.mjs';
 const cardPaths={...CARD_LIGHT_PATHS,...CARD_STREAM_PATHS};
@@ -44,7 +46,17 @@ function resolvePorts(plan,side,mapping,rows) {
   return result;
 }
 
-export function physicalCardSpec(card,model) {
+export function physicalCardSpec(card,model,processType='card:'+model.id+(model.variantId?':'+model.variantId:'')) {
+  // Size the new hardware for both the reported balance and the reference
+  // feed at normal conditions. Richer sulfur feeds can subsequently exceed
+  // the installed off-gas capacity; the transport layer retains that limit.
+  const outletDesign=new Map(model.outputs);
+  const passport=processes[processType];
+  if(passport){
+    const charge=Object.fromEntries(Object.entries(passport.inputs).map(([m,q])=>[m,makeStream(m,q)]));
+    const predicted=transform(passport,charge).outputs;
+    for(const [m,q] of model.outputs)outletDesign.set(m,Math.max(q,predicted[materialKeys[m]].tph));
+  }
   const drawing=designGroupSpec(card.id);
   const plan={id:card.id,width:drawing.width,height:drawing.height,points:new Map(drawing.nodes.map(p=>[p.key,{...p}])),
     links:drawing.links.map(link=>({...link})),out:new Map()};
@@ -73,7 +85,7 @@ export function physicalCardSpec(card,model) {
       for(let i=1;i<keys.length;i++){
         const edge=plan.out.get(keys[i-1])?.find(l=>l.to===keys[i]);
         if(!edge)throw new Error('Нет связи '+card.id+': '+keys[i-1]+' → '+keys[i]);
-        add(edge.flows,m,q);
+        add(edge.flows,m,incoming?q:outletDesign.get(m));
       }
       add(site(incoming?path.at(-1):path[0])[side],m,q);
     }
@@ -91,7 +103,7 @@ export function physicalCardSpec(card,model) {
     offered.set(key,new Map());
   }
   for(const [m,q] of model.inputs)add(received.get(inputs.get(m)),m,q);
-  for(const [m,q] of model.outputs)add(offered.get(outputs.get(m)),m,q);
+  for(const [m,q] of outletDesign)add(offered.get(outputs.get(m)),m,q);
   for(const l of plan.links) {
     if(!l.flows.size) {
       links.push({from:l.from,to:l.to,label:l.label,streamType:l.streamType,schematic:true,kind:'design'});
@@ -141,5 +153,5 @@ export function physicalCardSpec(card,model) {
 }
 
 export function physicalCardGroups(models) {
-  return Object.fromEntries(Object.entries(models).map(([type,model])=>[type,physicalCardSpec(cardById(model.id),model)]));
+  return Object.fromEntries(Object.entries(models).map(([type,model])=>[type,physicalCardSpec(cardById(model.id),model,type)]));
 }

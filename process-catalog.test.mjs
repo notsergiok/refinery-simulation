@@ -4,6 +4,8 @@ import {cards} from './catalog.mjs';
 import {M,MATERIALS,MATERIAL_PHASES,COLORS,PRICES} from './scenario-data.mjs';
 import {PROCESS_MODELS,PROCESS_VARIANTS,PROCESS_TYPES,PROCESS_FEED_CLASSES,BUILTIN_BUILD_CLASSES} from './process-catalog.mjs';
 import {EXAMPLES} from './balance-examples.mjs';
+import {processes} from './model/catalog.mjs';
+import {makeStream,transform} from './model/quality.mjs';
 import {buildGroup,connect,createEmptyWorld,portMaterials,step,totals} from './engine.mjs';
 import {CARD_LIGHT_PATHS} from './process-light-stages.mjs';
 
@@ -126,6 +128,9 @@ test('coker gas oil requires an 80/20 hydrocarbon charge upstream of FCC',()=>{
 test('all installations and feed variants sustain their rated outlets with physical supplies after running in',()=>{
   const keys=Object.keys(M);
   for(const [type,model] of Object.entries(PROCESS_TYPES)) {
+    const passport=processes[type];
+    const laboratory=transform(passport,Object.fromEntries(Object.entries(passport.inputs).map(([m,q])=>[m,makeStream(m,q)])));
+    const expected={inputs:model.inputs,outputs:model.outputs.map(([m])=>[m,laboratory.outputs[keys[m]].tph])};
     const world=createEmptyWorld();
     world.cash=1e10;
     const plant=buildGroup(world,type,0,0);
@@ -134,7 +139,7 @@ test('all installations and feed variants sustain their rated outlets with physi
     let cokerFeedMeter;
     for(const side of ['inputs','outputs']) {
       const importing=side==='inputs';
-      for(const [index,[material,duty]] of model[side].entries()) {
+      for(const [index,[material,duty]] of expected[side].entries()) {
         const type=(importing?'import:':'dispatch:')+keys[material];
         const terminal=buildGroup(world,type,(importing?-1:1)*(plant.width/2+270),index*210);
         const stages=world.nodes.filter(n=>n.groupId===terminal.id);
@@ -157,10 +162,11 @@ test('all installations and feed variants sustain their rated outlets with physi
       cokerFeedMeter.setting=setting;
     }
     step(world,4500);
-    const before=model.outputs.map(([m])=>discharged(m));
+    const before=expected.outputs.map(([m])=>discharged(m));
     step(world,1200);
-    for(const [i,[material,duty]] of model.outputs.entries()) {
+    for(const [i,[material,duty]] of expected.outputs.entries()) {
       const rate=(discharged(material)-before[i])*3600/1200;
+      if(duty===0){near(rate,0);continue;}
       assert.ok(rate>.97*target*duty && rate<1.03*target*duty,`${type} · ${keys[material]}: ${rate} т/ч, расчётно ${target*duty}`);
     }
     near(totals(world).error,0);

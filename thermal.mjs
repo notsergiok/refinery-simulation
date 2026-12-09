@@ -1,5 +1,6 @@
 import { M } from './scenario-data.mjs';
-import { effectiveGroupOnline } from './engine.mjs';
+import { gameProcessSpec } from './game-process.mjs';
+import { effectiveGroupOnline, inventoryQuality } from './engine.mjs';
 
 // Scenario operating temperatures (°C). Insulated lines carry the temperature
 // of their source stream. This display calculation is separate from mass flow.
@@ -63,11 +64,19 @@ function portTemperature(record, material) {
 
 export function updateThermalState(world) {
   const online=new Map(world.groups.map(g=>[g.id,effectiveGroupOnline(world,g)]));
+  const groups=new Map(world.groups.map(g=>[g.id,g]));
   const records=new Map();
   for(const node of world.nodes) {
     if(node.process==='design') continue;
     const train=node.type==='at' || node.type==='elouAt' ? 'avt' : node.type;
-    const target=processes[train]?.[node.key];
+    let target=processes[train]?.[node.key];
+    const spec=node.recipe && gameProcessSpec(node.type,node.key);
+    if(spec){
+      const mode=spec.modes[groups.get(node.groupId)?.operatingMode??'normal'];
+      if(mode && (target===undefined || typeof target==='number'))target=mode.temperatureC;
+      else if(mode && target && typeof target==='object')target=Object.fromEntries(Object.entries(target)
+        .map(([i,t])=>[i,t+mode.temperatureC-spec.modes.normal.temperatureC]));
+    }
     const massBalanceOnly=node.type?.startsWith('card:') && target===undefined;
     records.set(node.id,{node,target,feeds:[],massBalanceOnly,
       active:node.online!==false && online.get(node.groupId)!==false && (node.rate>0 || node.dischargeRate>0),
@@ -118,7 +127,10 @@ export function updateThermalState(world) {
   }
   for(const {edge,source} of lines) {
     const previous=edge.displayCellC ?? [];
-    edge.displayCellC=edge.cells.map((cell,j)=>weighted(cell,i=>portTemperature(source,i),null));
+    edge.displayCellC=edge.cells.map((cell,j)=>weighted(cell,i=>{
+      if(!edge.groupId && edge.cellQuality?.[j]?.[i])return inventoryQuality(edge,i,j).temperatureC;
+      return portTemperature(source,i);
+    },null));
     for(let i=0;i<edge.cells.length;i++) if(edge.displayCellC[i]!==null && !edge.flow?.[i] && Number.isFinite(previous[i])) edge.displayCellC[i]=previous[i];
   }
 }

@@ -246,16 +246,37 @@ function routeState(net,planned,diverted){
   return {free,reclaimable,needed,salesLines,outlets,graph,commercialOrigins,receipts};
 }
 
+// Reserve a physical dispatch header for one quality lane. The material ID
+// alone is identical for ordinary and off-spec batches leaving a diesel park.
+function dieselDispatchLanes(world){
+  const splitParks=new Set(world.nodes.filter(n=>n.key==='dieselIndustrialOut').map(n=>n.groupId));
+  const splitRacks=new Set(world.nodes.filter(n=>n.key==='dieselIndustrialIn').map(n=>n.groupId));
+  const lane=n=>!splitParks.has(n.groupId)?null:n.key==='dieselOut'?'road':n.key==='dieselIndustrialOut'?'industrial':null;
+  const fixed=n=>!splitRacks.has(n.groupId)?null:n.key==='dieselIn'?'road':n.key==='dieselIndustrialIn'?'industrial':null;
+  const assigned=new Map(),nodes=new Map(world.nodes.map(n=>[n.id,n]));
+  function claim(a,b){
+    const l=lane(a);
+    if(l && GROUP_TYPES[b.type]?.boundaryMode==='dispatch'){
+      const old=assigned.get(b.id);
+      assigned.set(b.id,!old||old===l?l:'mixed');
+    }
+  }
+  for(const e of world.edges)if(!e.groupId && nodes.has(e.from)&&nodes.has(e.to))claim(nodes.get(e.from),nodes.get(e.to));
+  return {claim,compatible(a,b){
+    const despatch=fixed(b)??assigned.get(b.id);
+    return !despatch || lane(a)===despatch;
+  }};
+}
 export function planProcessRoutes(world,groupOrId=null){
   const selected=lookup(world,groupOrId);
   const routes=[],diverted=new Set(),missingInputs=[];
   const result=status=>({routes,missingInputs,diversions:[...diverted],cost:routes.reduce((s,r)=>s+r.cost,0),status});
   if(groupOrId!=null && (!selected||selected.qualitative||!effectiveGroupOnline(world,selected)))return result('offline');
-  const net=makeNetwork(world),inputs=new Map(),candidates=[];
+  const net=makeNetwork(world),lanes=dieselDispatchLanes(world),inputs=new Map(),candidates=[];
   for(const p of net.ports.inputs.values())append(inputs,p.m,p);
   for(const a of net.ports.outputs.values())for(const b of inputs.get(a.m)||[]){
     const from=a.node,to=b.node,m=a.m,s=from.groupId,d=to.groupId;
-    if(s===d || selected && selected.id!==s && selected.id!==d)continue;
+    if(s===d || selected && selected.id!==s && selected.id!==d || !lanes.compatible(from,to))continue;
     const fromRole=net.sourceRole(from,m),toRole=net.role.get(d);
     if(fromRole==='buffer'&&toRole==='buffer'||fromRole==='import'&&toRole!=='process')continue;
     if(net.used.has(pairKey(from.id,to.id,m)))continue;
@@ -278,7 +299,7 @@ export function planProcessRoutes(world,groupOrId=null){
       const {from,to,material:m,src,dst,fromRole,toRole}=r;
       const pk=pairKey(from.id,to.id,m);
       const prior=plannedPairs.get(pk);
-      if(net.used.has(pk)&&!prior)continue;
+      if(net.used.has(pk)&&!prior || !lanes.compatible(from,to))continue;
       if(fromRole==='import'&&possibleLocal.has(dst)&&!allowAlternativePurchases)continue;
       if(fromRole==='buffer'&&toRole==='dispatch'&&!state.commercialOrigins.has(key(from.groupId,m)))continue;
       // Reject a circuit only for this medium. Recovered hydrogen flowing
@@ -306,7 +327,7 @@ export function planProcessRoutes(world,groupOrId=null){
       if(prior)prior.rate+=rate;
       else{
         const line={...r,rate,priority};
-        routes.push(line);plannedPairs.set(pk,line);
+        routes.push(line);plannedPairs.set(pk,line);lanes.claim(from,to);
       }
       net.used.add(pk);state.outlets.add(src);
       append(state.graph,key(from.groupId,m),to.groupId);

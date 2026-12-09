@@ -11,7 +11,7 @@
 <body>
   <header class="masthead control-bar">
     <h1 class="brand" title="Фракция · симулятор НПЗ"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Фракция</strong></h1>
-    <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active" aria-current="page" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button><button id="balance-tab" class="nav-tab" title="Баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button></nav>
+    <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active" aria-current="page" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button><button id="balance-tab" class="nav-tab" title="Баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button><button id="open-advisor" class="nav-tab" title="Рекомендации по строительству" aria-label="Рекомендации по строительству"><i data-icon="branch"></i><span>Рекомендации</span></button></nav>
     <div class="commands">
       <div class="transport"><div class="clock" title="Модельное время"><i data-icon="clock"></i><time id="clock"><span id="elapsed-days">0 д</span> <span id="elapsed-time">00:00:00</span></time></div>
       <div class="time-controls"><button id="pause" aria-label="Приостановить моделирование" title="Пауза · Пробел"><i data-icon="pause"></i></button><button id="speed" aria-haspopup="dialog" title="Настроить модельное время">1д/60с</button></div></div>
@@ -51,8 +51,10 @@
     </section>
     <section class="data-screen" id="balance" hidden>
       <header class="screen-heading"><h2><i data-icon="chart" aria-hidden="true"></i>Баланс завода</h2></header>
+      <section id="period-ledger" aria-label="Баланс за выбранный период"></section>
+      <h3 class="lifetime-heading">С начала моделирования</h3>
       <section class="metrics" aria-label="Показатели завода">
-        <div class="metric"><label><i data-icon="input"></i>Приём нефти Urals</label><strong id="metric-input">0 <small>т</small></strong></div>
+        <div class="metric"><label><i data-icon="input"></i>Приём нефти</label><strong id="metric-input">0 <small>т</small></strong></div>
         <div class="metric"><label><i data-icon="output"></i>Отгружено</label><strong id="metric-sold">0 <small>т</small></strong></div>
         <div class="metric"><label><i data-icon="tank"></i>Запас на заводе</label><strong id="metric-stock">0 <small>т</small></strong></div>
         <div class="metric"><label><i data-icon="finance"></i>Денежный остаток</label><strong id="metric-cash">0 <small>₽</small></strong></div>
@@ -60,7 +62,7 @@
       <div class="balance-grid">
         <section><h3>Материальный баланс</h3><div id="mass-ledger"></div></section>
         <section><h3>Экономика</h3><div id="cash-ledger"></div></section>
-        <section><h3>Ресурсы атмосферной перегонки</h3><p class="ledger-note">С начала моделирования</p><div id="utility-ledger"></div></section>
+        <section><h3>Справочный расход АТ</h3><p class="ledger-note">Удельные нормы ReCAP на объём перегонки</p><div id="utility-ledger"></div></section>
         <section id="process-energy" hidden><h3>Энергобаланс установок</h3><p class="ledger-note">С начала моделирования</p><div id="energy-ledger"></div></section>
         <section><h3>Отгрузка по продуктам</h3><div id="shipment-mix" aria-hidden="true"></div><div id="products-ledger"></div></section>
         <section><h3>Собственные нужды и вывод</h3><div id="offsite-ledger"></div></section>
@@ -73,11 +75,11 @@
   <div id="toast" role="status" hidden></div>
   <dialog id="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><h2 id="help-title">Сценарий завода</h2>
     <p id="scenario-description">НПЗ принимает 625 т Urals в час, или 5 млн т за 8 000 часов в год. Сценарий включает две ЭЛОУ-АВТ, замедленное коксование, подготовку бензиновых компонентов, смешение и производство дизельного топлива. ОЗХ снабжает завод, хранит и отгружает продукцию.</p>
-    <p>В инспекторе можно изменить нагрузку или вывести оборудование из работы. В разделе «Баланс» сравниваются показатели до и после последнего переключения. Цены оборудования, сырья и продукции заданы для игрового сценария.</p>
+    <p>В инспекторе выберите режим установки или откройте трубопровод для анализа партии. Товарный парк позволяет разделять партии ДТ и смешивать их до требований покупателя. В разделе «Баланс» доступны отчёты за игровой месяц и год. В разделе «Баланс» сравниваются показатели до и после последнего переключения. Цены оборудования, сырья и продукции заданы для игрового сценария.</p>
     <p id="save-status" class="quiet"></p>
     <div id="prior-save" hidden><button id="download-prior">Скачать сохранение предыдущей версии</button></div>
     <label class="fps-setting"><input type="checkbox" id="show-fps">Показывать частоту кадров</label>
-    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом, жестом двумя пальцами или кнопками + и −. При приближении видны названия установок и потоки у труб.</dd><dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Вторичные установки сгруппированы по основному сырью. Команда «Соединить площадку» строит совместимые линии на всём заводе. «Автоподключение» в инспекторе и мастере строит линии выбранной установки. Через «Настроить линии» можно указать источник и получатель вручную.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Нажмите кнопку рядом с паузой, чтобы выбрать модельные сутки, неделю или месяц и их длительность на экране. Месяц равен 30 суткам.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
+    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом, жестом двумя пальцами или кнопками + и −. При приближении видны названия установок и потоки у труб.</dd><dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Вторичные установки сгруппированы по основному сырью. Команда «Соединить площадку» строит совместимые линии на всём заводе. «Автоподключение» в инспекторе и мастере строит линии выбранной установки. Через «Настроить линии» можно указать источник и получатель вручную.</dd><dt>Качество и сбыт</dt><dd>Откройте аппарат или трубу, чтобы увидеть анализ партии. В товарном парке выберите раздельную отгрузку ДТ или смешение до спецификации. В «Балансе» можно посмотреть качество, покупателей и выручку за месяц или год.</dd><dt>Рекомендации</dt><dd>Кнопка «Рекомендации» показывает варианты строительства для площадки. В инспекторе новой установки можно выбрать совместимый поток и подтвердить соединение.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Нажмите кнопку рядом с паузой, чтобы выбрать модельные сутки, неделю или месяц и их длительность на экране. Месяц равен 30 суткам.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
   <dialog id="time-dialog" role="dialog" aria-modal="true" aria-labelledby="time-title">
     <h2 id="time-title">Модельное время</h2>
     <div class="time-fields"><label for="time-period">Модельный период<select id="time-period"><option value="day">Сутки</option><option value="week">Неделя</option><option value="month">Месяц · 30 суток</option></select></label>

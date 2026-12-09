@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createWorld, createEmptyWorld, addNode, step, totals, MATERIALS} from './engine.mjs';
+import {M} from './scenario-data.mjs';
+import {createWorld, createEmptyWorld, addNode, buildGroup, connect, step, totals, MATERIALS} from './engine.mjs';
 import {insertBlueprint} from './blueprint.mjs';
 import {readSavedWorld, SAVE_VERSION} from './saved-world.mjs';
 
@@ -72,4 +73,29 @@ test('old universal detached terminals accept the expanded catalogue while a ded
   assert.equal(loaded.nodes[0].inputs.length,MATERIALS.length);
   assert.equal(loaded.nodes[0].outputs.length,MATERIALS.length);
   assert.deepEqual(loaded.nodes[1].inputs,[2]);
+});
+
+test('version 5 keeps the in-transit diesel and wires its segregated industrial outlet to the existing rail terminal',()=>{
+  const w=createEmptyWorld();w.cash=1e9;
+  const park=buildGroup(w,'tank',0,0),rail=buildGroup(w,'market',1500,0);
+  const part=(group,key)=>w.nodes.find(n=>n.groupId===group.id && n.key===key);
+  const meter=part(park,'diesel'),pump=part(park,'dieselOut');
+  const removed=new Set(['dieselA','dieselB','dieselMix','dieselIndustrialOut','dieselIndustrialIn','dieselIndustrial']);
+  const oldBranch=w.edges.find(e=>e.from===part(park,'dieselA').id && e.to===pump.id);
+  oldBranch.from=meter.id;oldBranch.cells[0][M.diesel]=.002;
+  meter.stock[M.diesel]=.5;
+  w.nodes=w.nodes.filter(n=>!removed.has(n.key));
+  const ids=new Set(w.nodes.map(n=>n.id));
+  w.edges=w.edges.filter(e=>ids.has(e.from)&&ids.has(e.to));
+  connect(w,pump.id,part(rail,'dieselIn').id,'liquid',[M.diesel]);
+  const before=totals(w),cash=w.cash;
+  const record=readSavedWorld({version:5,scenario,world:w},scenario);
+  assert.equal(record.version,SAVE_VERSION);
+  assert.deepEqual(totals(w),before);
+  assert.equal(w.cash,cash);
+  assert.equal(oldBranch.cells[0][M.diesel],.002);
+  assert.equal(oldBranch.from,part(park,'dieselA').id);
+  assert.ok(w.edges.some(e=>e.from===part(park,'dieselIndustrialOut').id && e.to===part(rail,'dieselIndustrialIn').id));
+  const saved=JSON.parse(JSON.stringify(record));
+  assert.deepEqual(readSavedWorld(structuredClone(saved),scenario),saved);
 });

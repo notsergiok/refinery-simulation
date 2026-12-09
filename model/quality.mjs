@@ -156,6 +156,9 @@ function distil(id,feed,severity) {
     split[keys[nominal]][i]+=m*(1-moved);
     if(moved>0)split[keys[adjacent]][i]+=m*moved;
   }
+  return cutProperties(feed,split);
+}
+function cutProperties(feed,split){
   const specificVolume=fractions=>sum(fractions.map((f,i)=>f/cutDensities[i]));
   const densityScale=feed.densityKgM3*specificVolume(feed.tbpFractions);
   const output={};
@@ -167,6 +170,24 @@ function distil(id,feed,severity) {
     output[key]={tph,densityKgM3:densityScale/specificVolume(tbpFractions),tbpFractions,tbpSulfurWtPct,sulfurWtPct:sum(tbpFractions.map((f,i)=>f*tbpSulfurWtPct[i]))};
   }
   return output;
+}
+// A cut near 100 °C recovers the first measured TBP interval. The reference
+// mixture at the normal point gives the passport split; other supplies carry
+// their own bin masses and sulfur. Resolving individual C5/C6 isomers would
+// require a composition analysis beyond these six intervals.
+function splitNaphtha(process,feed,mode){
+  const reference=materialQuality('sweetNaphtha','liquid');
+  const deltaC=(mode.temperatureC??process.modes.normal.temperatureC)-process.modes.normal.temperatureC;
+  const recovery=clamp(process.outputs.lightNaphtha/reference.tbpFractions[0]+deltaC*.0008,0,1);
+  const fractions=[recovery,clamp(deltaC*.0005,0,.03),0,0,0,0];
+  const light=feed.tbpFractions.map((f,i)=>feed.tph*f*fractions[i]);
+  const heavy=feed.tbpFractions.map((f,i)=>Math.max(0,feed.tph*f-light[i]));
+  const cuts=cutProperties(feed,{lightNaphtha:light,heavyNaphtha:heavy});
+  return Object.fromEntries(Object.entries(cuts).map(([m,cut])=>{
+    const base=materialQuality(m,'liquid');
+    const ron=feed.ron===null?null:clamp(base.ron+.75*(feed.ron-reference.ron),0,150);
+    return [m,makeStream(m,cut.tph,{...outletState(m,mode,false),...cut,ron})];
+  }));
 }
 const hydroRemoval={
   '2.01':.985,'2.02':.96,'2.03':.985,'2.04':.995,'2.05':.992,'2.06':.975,'2.07':.91,'2.08':.72,
@@ -317,6 +338,8 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
       const tph=cut?.tph??yields[k];
       result[k]=makeStream(k,tph,{...outletState(k,mode,true),sulfurWtPct:0,...cut});
     }
+  }else if(id==='1.04'&&consumed[process.primary].tbpFractions){
+    Object.assign(result,splitNaphtha(process,consumed[process.primary],mode));
   }else if(['1.06','1.07','1.08'].includes(id)) {
     const k=outputs[0],mixed=blendQuality(consumed,k);
     result[k]=makeStream(k,mixed.tph,{...mixed,temperatureC:mode.outletTemperaturesC?.[k]??mixed.temperatureC,
@@ -330,9 +353,24 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
       if(own(hydroRemoval,id)&&['sweetDiesel','sweetKerosene','sweetFccNaphtha','sweetNaphtha'].includes(k)) {
         const feed=consumed[process.primary],feedRef=materialQuality(feed.material,materials[feed.material].phase);
         const productRef=materialQuality(k,materials[k].phase);
+        if(id==='2.01'&&feed.tbpFractions){
+          q.densityKgM3=feed.densityKgM3*productRef.densityKgM3/feedRef.densityKgM3;
+          q.tbpFractions=feed.tbpFractions;
+          if(feed.sulfurWtPct>0){
+            const scaled=feed.tbpSulfurWtPct.map(x=>x*s/feed.sulfurWtPct);
+            if(scaled.every(x=>x<=100))q.tbpSulfurWtPct=scaled;
+          }
+        }
         for(const [key,sensitivity] of [['ron',-1.6],['cetane',1.8]])
           if(productRef[key]!=null && feed[key]!=null && feedRef[key]!=null)
             q[key]=clamp(productRef[key]+(feed[key]-feedRef[key])*.8+sensitivity*(severity-1),0,key==='ron'?150:120);
+      }
+      if(((id==='3.01'||id==='3.02')&&k==='reformate')||(id==='3.03'&&k==='isomerate')){
+        const feed=consumed[process.primary],feedRef=materialQuality(feed.material,'liquid');
+        const base=materialQuality(k,'liquid');
+        // Illustrative local response around the published mass-balance point.
+        const slope=k==='isomerate'?12:20;
+        q.ron=feed.ron===null?null:clamp(base.ron+.55*(feed.ron-feedRef.ron)+slope*(severity-1),0,150);
       }
       if(id==='1.01'&&k==='desalted'){
         q.densityKgM3=consumed.crude.densityKgM3;

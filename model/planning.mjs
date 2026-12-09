@@ -70,15 +70,18 @@ function makeContext(state,options){
   const permitted=quantities(options.imports ?? ALTERNATIVE_IMPORTS,materials,'imports');
   const quality={...state.quality}, specCache=new Map();
   function makeUnit(raw,overrideQuality){
-    const key=raw.process, process=processes[key], modeName=raw.mode ?? 'normal';
-    if(!Object.hasOwn(processes,key) || !Object.hasOwn(process.modes,modeName))throw new Error(`Неизвестный процесс или режим: ${key}/${modeName}`);
+    const key=raw.process, modeName=raw.mode ?? 'normal';
+    const registry=options.installedProcesses && Object.hasOwn(options.installedProcesses,key)?options.installedProcesses:processes;
+    const process=Object.hasOwn(registry,key)?registry[key]:null;
+    if(!process || !Object.hasOwn(process.modes,modeName))throw new Error(`Неизвестный процесс или режим: ${key}/${modeName}`);
     const mode=process.modes[modeName], capacity=nonnegative(raw.capacityTph ?? process.nominalTph, 'capacityTph');
     const load=nonnegative(raw.load ?? Math.min(1,mode.maxLoad),'load');
     if(load>mode.maxLoad+EPS || load>EPS && load+EPS<mode.minLoad)throw new RangeError(`Недопустимая нагрузка ${key}/${modeName}: ${load}`);
     const token=key+'/'+modeName+'/'+(raw.feedQuality?raw.id:'');
     let basis=overrideQuality?null:specCache.get(token);
     if(!basis){
-      basis=processBasis(process,mode,{...quality,...raw.feedQuality,...overrideQuality});
+      const qualities={...quality,...raw.feedQuality,...overrideQuality};
+      basis=options.installedBasis?.(raw,modeName,qualities) ?? processBasis(process,mode,qualities);
       if(!overrideQuality)specCache.set(token,basis);
     }
     const rules=state.qualityLimits?.[key] ?? {};
@@ -88,7 +91,7 @@ function makeContext(state,options){
     return {id:raw.id ?? null,key,process,capacity,desired:capacity*load,modeName,minimum:capacity*mode.minLoad,
       online:raw.online!==false,basis,issues,rate:0,produced:{},raw};
   }
-  const units=(state.units ?? []).map(makeUnit);
+  const units=(state.units ?? []).map(raw=>makeUnit(raw));
   if(units.some(u=>typeof u.id!=='string' || !u.id) || new Set(units.map(u=>u.id)).size!==units.length)throw new Error('Для каждой установки нужен уникальный идентификатор');
   let pool={...supply};
   const reserved={...commitments};

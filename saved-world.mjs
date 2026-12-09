@@ -1,6 +1,8 @@
 import {MATERIALS, upgradeCardGroup} from './engine.mjs';
 
-export const SAVE_VERSION = 5;
+import {upgradeProductParks} from './park-upgrade.mjs';
+
+export const SAVE_VERSION = 6;
 const previousMaterialCount = 26;
 const nonnegative = value => Number.isFinite(value) && value >= 0;
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9._:-]+$/.test(id);
@@ -11,7 +13,7 @@ const counters = ['time','remainder','distilledTonnes','cash','nextId','input','
 // Decode only a newly parsed record. The original browser storage is kept until
 // the game saves a complete upgraded world through its normal save path.
 export function readSavedWorld(record, scenario){
-  if(!record || record.scenario !== scenario || ![4,SAVE_VERSION].includes(record.version))return null;
+  if(!record || record.scenario !== scenario || ![4,5,SAVE_VERSION].includes(record.version))return null;
   const legacy = record.version === 4;
   const count = legacy ? previousMaterialCount : MATERIALS.length;
   const stock = a => Array.isArray(a) && a.length === count && a.every(nonnegative);
@@ -53,6 +55,9 @@ export function readSavedWorld(record, scenario){
       }
     }
     for(const g of [...w.groups])if(g.type==='design' && g.cardId)upgradeCardGroup(w,g);
+  }
+  if(record.version < SAVE_VERSION) {
+    upgradeProductParks(w);
     record.version=SAVE_VERSION;
   }
   return record;

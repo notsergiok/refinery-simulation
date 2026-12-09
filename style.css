@@ -317,3 +317,25 @@ select,#installation-select {
 @media (max-height:430px) and (max-width:740px) {
   #workspace .inspector { height: 85%; width: min(50%,365px) }
 }
+
+.model-section,.advisor-section { margin:12px 0; padding:11px 0; border-top:1px solid var(--line) }
+.model-section h3,.model-field { font-size:12px; color:var(--ink); font-weight:650 }
+.model-field { display:grid; gap:7px }
+.model-field select { width:100%; min-height:32px; font-size:12px }
+.model-section .kv { font-size:11px }
+.duty-strip { display:flex; flex-wrap:wrap; gap:3px 12px; margin:4px 0 9px; color:var(--muted); font-size:10px }
+.duty-strip b { color:var(--body); font:inherit }
+.assay-readout,.park-tank { margin:8px 0; padding:8px 10px; background:var(--field); border:1px solid var(--line); border-radius:6px }
+.assay-readout h4,.park-tank h4 { font-size:12px; margin:0 0 5px; color:var(--accent) }
+.assay-readout .quiet,.park-tank p { margin:4px 0 0; font-size:10px; color:var(--muted) }
+.park-tank strong { font:12px var(--mono) }
+.feed-analysis form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0 0 }
+.feed-analysis label { display:grid; gap:3px; font-size:11px; color:var(--muted) }
+.feed-analysis input { width:100%; min-width:0; border:1px solid var(--line); padding:5px; border-radius:4px; background:var(--field); color:var(--ink); font-family:var(--mono) }
+.feed-analysis .assay-bins,.feed-analysis button { grid-column:1 / -1 }
+.assay-bins span { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px }
+.lifetime-heading { margin:24px 0 10px; font-size:15px }
+#period-ledger { min-width:0 }
+#period-ledger table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums }
+#period-ledger td,#period-ledger th { padding:7px 8px; border-bottom:1px solid var(--line); text-align:left }
+#period-ledger th { color:var(--muted); font-size:11px }

@@ -216,7 +216,7 @@ const primary={section:'primary'}, storage={section:'storage'}, offsite={section
 export const BUILTIN_BUILD_CLASSES = {
   at:primary,elouAt:primary,avt:primary,column:primary,
   gasoline:secondary('naphtha'),coker:secondary('residue'),diesel:secondary('distillate'),cracker:secondary('residue'),
-  blend:{section:'blending'},source:storage,primaryStorage:storage,intermediate:storage,tank:storage,
+  blend:{section:'blending'},source:storage,primaryStorage:storage,intermediate:storage,tank:storage,finishedDieselPark:storage,
   primaryRail:offsite,market:offsite,waterSupply:offsite,wastewater:offsite,hydrogenSupply:offsite,
   utility:offsite,offsites:offsite,
 };

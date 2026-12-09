@@ -134,3 +134,20 @@ test('a live secondary inlet can be connected before the missing main feed comes
   assert.ok(plan.routes.some(r=>r.from.groupId===tower.id&&r.material===M.unstableNaphtha));
   assert.deepEqual(plan.missingInputs,[M.lpg]);
 });
+
+test('automatic routing keeps the two diesel quality lanes separate even with an empty rail rack',()=>{
+  const {world,groups:[park,rack]}=plant(['tank','market']);
+  for(const name of ['dieselA','dieselB'])port(world,park,name).stock[M.diesel]=25;
+  const result=applyProcessRoutes(world,rack);
+  assert.deepEqual(result.routes.filter(r=>r.material===M.diesel).map(r=>[r.from.key,r.to.key]).sort(),
+    [['dieselIndustrialOut','dieselIndustrialIn'],['dieselOut','dieselIn']]);
+  assert.equal(applyProcessRoutes(world).added.length,0);
+});
+test('a single new outside terminal cannot merge the two separate diesel lots automatically',()=>{
+  const {world,groups:[park,dock]}=plant(['tank','dispatch:diesel']);
+  for(const name of ['dieselA','dieselB'])port(world,park,name).stock[M.diesel]=25;
+  const result=applyProcessRoutes(world,dock);
+  assert.equal(result.routes.length,1);
+  assert.ok(['dieselOut','dieselIndustrialOut'].includes(result.routes[0].from.key));
+  assert.equal(applyProcessRoutes(world,dock).added.length,0);
+});
