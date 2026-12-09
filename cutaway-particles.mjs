@@ -8,6 +8,9 @@ const MAX_PARCELS = 36;
 const DT = 1 / 12;
 const TAU = Math.PI * 2;
 const HALF_PI = Math.PI / 2;
+const mix = (a,b,t) => a+(b-a)*t;
+const BANDS = [[.18,.43],[.52,.77]];
+const inCatalyst = y => y>=BANDS[0][0] && y<BANDS[0][1] || y>=BANDS[1][0] && y<BANDS[1][1];
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const frac = v => v - Math.floor(v);
 const massOf = stock => stock?.reduce((a,b) => a + b, 0) || 0;
@@ -71,12 +74,17 @@ function makeStore(n) {
   // Structure of arrays, allocated once on first inspection of this apparatus.
   const s = {x:new Float32Array(MAX_PARCELS), y:new Float32Array(MAX_PARCELS),
     vx:new Float32Array(MAX_PARCELS), vy:new Float32Array(MAX_PARCELS),
-    life:new Float32Array(MAX_PARCELS), tick:null, seed:seedFor(n.id),
+    life:new Float32Array(MAX_PARCELS), contact:new Float32Array(MAX_PARCELS),
+    previousX:new Float32Array(MAX_PARCELS), previousY:new Float32Array(MAX_PARCELS),
+    fraction:0, tick:null, seed:seedFor(n.id),
     feed:[], product:[], family:familyOf(n), count:0, mass:0, level:0};
   for(let i=0;i<MAX_PARCELS;i++) {
     s.x[i]=.05+.9*frac((i+.5)*.618034+s.seed);
     s.y[i]=.05+.9*frac((i+.5)*.754878+s.seed);
     s.life[i]=frac((i+.5)*.381966+s.seed);
+    // Initial mobile material is distributed through an already operating vessel.
+    s.contact[i]=(clamp(s.y[i]-.18,0,.25)+clamp(s.y[i]-.52,0,.25))*1.9;
+    s.previousX[i]=s.x[i]; s.previousY[i]=s.y[i];
   }
   return s;
 }
@@ -115,10 +123,11 @@ function drawOffHeight(m) {
   return levels.get(m) ?? (layer==='heavy' || layer==='solid' ? .92 : .66);
 }
 
-function advect(s) {
+function advect(s, remember) {
   const f=s.family;
   for(let i=0;i<s.count;i++) {
     let x=s.x[i], y=s.y[i], age=s.life[i];
+    if(remember) { s.previousX[i]=x; s.previousY[i]=y; }
     const seed=frac(i*.618034+s.seed);
     const kind=phase(s.product[i]);
     let u=0,v=0;
@@ -147,8 +156,11 @@ function advect(s) {
       u=f==='coker' && (kind==='solid'||kind==='heavy') ? .015 : .15;
     } else if(f==='bed') {
       // Drag in packed catalyst; deterministic lateral dispersion in successive pores.
-      u=.095*Math.sin((y*3+seed)*TAU);
-      v=.13*(.7+.3*Math.cos((x*4+y*2)*TAU));
+      const packed=inCatalyst(y);
+      const pore=(x*3.1+y*2+seed*.8)*TAU;
+      u=(packed ? .09 : .025)*Math.sin(pore);
+      v=packed ? .105+.055*Math.cos(pore) : .24;
+      if(packed) s.contact[i]=Math.min(1,s.contact[i]+DT*(.17+.065*seed));
     } else if(f==='tank' || f==='sphere' || f==='mixer' || f==='pump') {
       const speed=(f==='mixer'||f==='pump')?.85:.22;
       u=(.5-y)*speed+.025; v=(x-.5)*speed + (kind==='gas'?-.065:.012);
@@ -162,10 +174,12 @@ function advect(s) {
     const escaped = f==='tower' ? atOutlet : f==='bed' ? y>=.965 :
       (f==='pipe'||f==='coil'||f==='settler'||f==='coker') && x>=.97;
     if(escaped || age>=1) {
-      age=0;
+      age=0; s.contact[i]=0;
       if(f==='tower') {x=.12+.76*seed;y=.52+.19*seed;}
       else if(f==='bed') {x=.11+.78*seed;y=.035;}
       else {x=.035; y=.12+.76*seed;}
+      // Do not interpolate a discharged parcel through the wall to its inlet.
+      if(remember) {s.previousX[i]=x; s.previousY[i]=y;}
     }
     if(bound(x,s.vx[i])) s.vx[i]*=-.45;
     if(bound(y,s.vy[i])) s.vy[i]*=-.45;
@@ -193,7 +207,9 @@ export function sampleCutaway(n,subtick=0,options={}) {
   // Returning after a hidden period only needs a small motion transition. All
   // physical stock was advanced separately by the fixed-step material solver.
   const steps=options.offline ? 0 : Math.min(12,Math.max(0,tick-(s.tick ?? tick)));
-  for(let i=0;i<steps;i++) advect(s);
+  if(s.tick===null && !options.offline && (demo || n.travelRate>0)) advect(s,true);
+  for(let i=0;i<steps;i++) advect(s,i===steps-1);
+  if(!options.offline) s.fraction=clamp(t/DT-tick,0,1);
   s.tick=tick;
   return s;
 }
@@ -308,20 +324,85 @@ function massLayer(c,level,n,box) {
   line(c,x,by,x+w,by,'#b9d1c6',1.1);
 }
 
-// Particle families have different shapes and optical densities: free gas is
-// hollow, dispersed liquid has a filled nucleus and suspended solids are grainy.
-function glyph(c,kind,x,y,r,color) {
-  c.fillStyle=color || '#acbdba';
-  if(kind==='solid') {c.fillRect(x-r,y-r,2*r,2*r);return;}
-  c.beginPath();c.arc(x,y,r,0,TAU);
-  if(kind==='gas'){c.strokeStyle=color || '#a5bcbc';c.lineWidth=.85;c.stroke();}
-  else c.fill();
+// A packet is one advected mass cohort. Its ink combines a translucent body,
+// entrained fines and a few larger droplets/bubbles/grains. Rasterize each
+// material and orientation once, so a moving packet still costs one image blit.
+const SPRITE = 40, VARIANTS = 5, HEADINGS = 12;
+const packetAtlases = new Map();
+function noise(sequence) {
+  let bits=sequence|0;
+  bits=Math.imul(bits^(bits>>>16),0x45d9f3b);
+  bits=Math.imul(bits^(bits>>>16),0x45d9f3b);
+  return ((bits^(bits>>>16))>>>0)/4294967296;
+}
+function texturePacket(ctx,material,variant) {
+  const kind=phase(material), tint=colorOf(material) || '#c3c9b8';
+  const gas=kind==='gas', solid=kind==='solid', viscous=kind==='heavy';
+  const ry=gas ? 9.2 : solid ? 7.3 : viscous ? 6.3 : 5.2;
+  if(!solid && !gas) {
+    // The carrier remains visible between the dense core and the fine droplets.
+    ctx.save();ctx.scale(1,ry/14);
+    const body=ctx.createRadialGradient(0,0,1.5,0,0,14.4);
+    body.addColorStop(0,tint);body.addColorStop(.55,tint);body.addColorStop(1,'transparent');
+    ctx.fillStyle=body;ctx.globalAlpha=viscous ? .32 : .22;
+    ctx.fillRect(-15,-15,30,30);ctx.restore();
+  }
+  const total=gas ? 16 : solid ? 24 : 30;
+  for(let i=0;i<total;i++) {
+    const salt=variant*179+i*11+23;
+    const offset=Math.sqrt(noise(salt+1)), theta=noise(salt+2)*TAU;
+    const large=i>=total-3;
+    const x=Math.cos(theta)*(large ? 9 : 15)*offset;
+    const y=Math.sin(theta)*ry*(large ? .64 : 1)*offset;
+    const r=large ? 2.1+2*noise(salt+3) : (.5+(gas ? 2 : 1.6)*noise(salt+3))*(1.2-.45*offset);
+    ctx.fillStyle=tint;ctx.strokeStyle=tint;ctx.globalAlpha=.52+.43*noise(salt+5);
+    ctx.beginPath();
+    if(gas) {
+      ctx.arc(x,y,r,0,TAU);ctx.lineWidth=.85;ctx.stroke();
+      ctx.beginPath();ctx.arc(x-.25,y-.25,r*.73,Math.PI,Math.PI*1.52);
+      ctx.strokeStyle='#e7f2eb';ctx.lineWidth=.65;ctx.stroke();
+    } else if(solid) {
+      ctx.moveTo(x-r,y+.3*r);ctx.lineTo(x-r*.35,y-r);
+      ctx.lineTo(x+r*.86,y-r*.55);ctx.lineTo(x+r,y+r*.7);ctx.lineTo(x-r*.35,y+r);ctx.fill();
+    } else {
+      ctx.ellipse(x,y,r*(1.04+.26*noise(salt+4)),r*.88,0,0,TAU);
+      if(large) {ctx.strokeStyle='#282e2d';ctx.lineWidth=1.2;ctx.stroke();}
+      ctx.fill();
+      if(large || i%4===0) {
+        ctx.fillStyle='#f8efd2';ctx.globalAlpha=large ? .83 : .55;
+        ctx.beginPath();ctx.ellipse(x-r*.16,y-r*.38,r*.41,r*.18,-.34,0,TAU);ctx.fill();
+      }
+    }
+  }
+  ctx.globalAlpha=1;
+}
+function atlasFor(material) {
+  let atlas=packetAtlases.get(material);
+  if(atlas) return atlas;
+  const sheet=document.createElement('canvas'), strip=document.createElement('canvas');
+  sheet.width=strip.width=SPRITE*VARIANTS;sheet.height=SPRITE*HEADINGS;strip.height=SPRITE;
+  const source=strip.getContext('2d'), ctx=sheet.getContext('2d');
+  for(let v=0;v<VARIANTS;v++) {
+    source.save();source.translate((v+.5)*SPRITE,SPRITE/2);
+    texturePacket(source,material,v);source.restore();
+  }
+  for(let d=0;d<HEADINGS;d++) for(let v=0;v<VARIANTS;v++) {
+    ctx.save();ctx.translate((v+.5)*SPRITE,(d+.5)*SPRITE);ctx.rotate(d*TAU/HEADINGS);
+    ctx.drawImage(strip,v*SPRITE,0,SPRITE,SPRITE,-SPRITE/2,-SPRITE/2,SPRITE,SPRITE);ctx.restore();
+  }
+  packetAtlases.set(material,sheet);
+  return sheet;
+}
+function drawPacket(ctx,material,variant,heading,x,y,size,stretch=1) {
+  const dir=(Math.round(heading*HEADINGS/TAU)+HEADINGS)%HEADINGS;
+  const w=size*stretch,h=size/stretch;
+  ctx.drawImage(atlasFor(material),variant*SPRITE,dir*SPRITE,SPRITE,SPRITE,x-w/2,y-h/2,w,h);
 }
 
-export function drawCutaway(c,node,subtick=0,allowance=24,options={}) {
-  const f=familyOf(node),box=boxes[f];
+export function drawCutawayStatic(c,node) {
+  const f=familyOf(node), [x,y,w,h]=boxes[f];
   const hot=/heater|furnace|desalter/i.test(node.equipmentType || '');
-  const art=staticArt(f,hot), [x,y,w,h]=box;
+  const art=staticArt(f,hot);
   c.drawImage(art.tile,-48,-81,96,96);
   if(f==='tower' && node.recipe) {
     for(const [material] of node.recipe.outputs) {
@@ -330,7 +411,12 @@ export function drawCutaway(c,node,subtick=0,allowance=24,options={}) {
       line(c,x+w+4,elevation-1.6,x+w+4,elevation+1.6,COLORS[material],1);
     }
   }
-  c.save();c.clip(art.shape);
+}
+
+export function drawCutawayOverlay(c,node,subtick=0,allowance=24,options={}) {
+  const f=familyOf(node),box=boxes[f], [x,y,w,h]=box;
+  const hot=/heater|furnace|desalter/i.test(node.equipmentType || '');
+  c.save();c.clip(staticArt(f,hot).shape);
   const s=allowance>0 ? sampleCutaway(node,subtick,options) : null;
   if(f==='tank'||f==='sphere'||f==='silo') {
     const level=s?.level ?? (node.capacity>0 ? clamp(massOf(node.stock)/node.capacity,0,1) : 0);
@@ -345,16 +431,21 @@ export function drawCutaway(c,node,subtick=0,allowance=24,options={}) {
     for(let cy=top+3;cy<y+h;cy+=5)
       for(let cx=x+2;cx<x+w;cx+=6) c.fillRect(cx+(Math.floor(cy)%3),cy,1.8,1.2);
   }
-  if(options.offline)c.globalAlpha=.5;
+  if((f==='tank' || f==='sphere' || f==='silo') && node.process!=='design' && s) {
+    c.beginPath();c.rect(x,y+h*(1-s.level),w,h*s.level);c.clip();
+  }
+  if(options.offline)c.globalAlpha*=.5;
   const count=Math.max(0,Math.min(s?.count || 0,Math.floor(allowance)));
   for(let j=0;j<count;j++){
     const i=Math.floor((j+.5)*s.count/count);
-    let u=s.x[i],v=s.y[i],progress=s.life[i];
-    if(f==='bed')progress=v;
+    let u=mix(s.previousX[i],s.x[i],s.fraction), v=mix(s.previousY[i],s.y[i],s.fraction);
+    let progress=s.life[i];
+    if(f==='bed')progress=s.contact[i];
     if(f==='coker')progress=Math.min(1,.4*v+.8*progress);
-    let material=progress> .25+.48*frac(i*.618034+s.seed) ? s.product[i]:s.feed[i];
+    const seed=frac(i*.618034+s.seed), front=.20+.6*seed;
+    let material=progress>front ? s.product[i]:s.feed[i];
     if(f==='tower') material=progress<.075 ? s.feed[i] : s.product[i];
-    const kind=phase(material);
+    let heading=Math.atan2(s.vy[i]*h,s.vx[i]*w);
     if(f==='tank'||f==='sphere'||f==='silo') {
       if(node.process!=='design')v=1-s.level+v*s.level;
     } else if(f==='coil') {
@@ -362,49 +453,203 @@ export function drawCutaway(c,node,subtick=0,allowance=24,options={}) {
       const distance=u*4, row=Math.min(3,Math.floor(distance));
       u=.1+.8*(row%2 ? 1-frac(distance):frac(distance));
       v=.2+row*.21+(v-.5)*.045;
+      heading=row%2 ? Math.PI : 0;
     }
-    const size = kind==='gas' ? 1.65:kind==='solid'?1.2:1.45;
-    glyph(c,kind,x+w*u,y+h*v,size,colorOf(material));
+    const px=x+w*u, py=y+h*v, size=(f==='coil' ? 7.5 : 10.5)*(1+.70*seed);
+    const variant=i%VARIANTS, strain=1+.09*Math.sin((u+2*v+seed)*TAU);
+    drawPacket(c,material,variant,heading,px,py,size,strain);
+    // While contacting the catalyst, part of the cohort detaches as product.
+    // Its color comes from this recipe's product distribution.
+    const distance=progress-front;
+    if(f==='bed' && s.feed[i]!==s.product[i] && distance>-.12 && distance<.1) {
+      const bud=(distance+.12)/.22;
+      const other=material===s.feed[i] ? s.product[i] : s.feed[i];
+      drawPacket(c,other,(variant+2)%VARIANTS,heading,px+2*Math.sin(i),py+2.6,size*(.28+.32*(1-Math.abs(2*bud-1))));
+    }
   }
   c.restore();
   return count;
 }
 
-// Sample stratified mass cohorts in each finite volume. Analytic advection in
-// three streamlines resolves a faster core and slower wall layer without collision
-// pairs. Phase and longitudinal travel come from the simulation, not wall time.
-export function drawPipeParcels(c,route,edge,subtick,allowance,radius=1.8) {
-  if(!edge.cells?.length || !route.spans.length || !route.length) return 0;
-  const cells=edge.cells.length;
-  const slots=Math.floor(Math.min(allowance,20)/cells);
-  if(slots<1)return 0;
-  let drawn=0;
-  for(let j=0;j<cells;j++) {
-    const stock=edge.cells[j],mass=massOf(stock);
-    if(mass<=1e-10)continue;
-    const count=Math.max(1,Math.min(slots,Math.ceil(slots*Math.sqrt(Math.min(1,mass/Math.max(edge.cellCapacity,1e-9))))));
-    const travel=Math.max(0,(edge.travel[j] || 0)-(1-clamp(subtick,0,1))*(edge.travelRate[j] || 0));
-    for(let i=0;i<count;i++) {
-      const q=(i+.5)/count;
-      const mat=weightedIndex(stock,q),kind=phase(mat);
-      const depth=kind==='gas'?-.5:kind==='solid'?.65:2*frac(i*.618034+j*.381966)-1;
-      const phaseSpeed=1.22-.61*depth*depth;
-      const along=frac(q+travel*phaseSpeed);
-      const distance=(j+along)*route.length/cells;
+export function drawCutaway(c,node,subtick=0,allowance=24,options={}) {
+  drawCutawayStatic(c,node);
+  return drawCutawayOverlay(c,node,subtick,allowance,options);
+}
+
+// Positions use the previous completed mass transfer and one interpolated local
+// displacement. Slower near-wall bands shear apart packets in the fast core.
+const PIPE_LIMIT=80;
+const pipeSamples={count:0, x:new Float32Array(PIPE_LIMIT),y:new Float32Array(PIPE_LIMIT),
+  size:new Float32Array(PIPE_LIMIT),angle:new Float32Array(PIPE_LIMIT),stretch:new Float32Array(PIPE_LIMIT),
+  cell:new Uint8Array(PIPE_LIMIT),material:new Uint8Array(PIPE_LIMIT),variant:new Uint8Array(PIPE_LIMIT)};
+const pipeInventory=new WeakMap();
+function pipeMass(stock,materials) {
+  if(!materials) return massOf(stock);
+  let mass=0;
+  for(const material of materials) mass+=stock[material];
+  return mass;
+}
+function pipeMaterial(stock,materials,total,q) {
+  if(!materials) return weightedIndex(stock,q);
+  if(materials.length===1) return materials[0];
+  let target=total*q;
+  for(const material of materials) if((target-=stock[material])<=0 && stock[material]>0) return material;
+  return materials[materials.length-1];
+}
+function inventoryFor(edge) {
+  let inventory=pipeInventory.get(edge);
+  if(!inventory || inventory.weight.length!==edge.cells.length) {
+    inventory={weight:new Float64Array(edge.cells.length),fill:new Float64Array(edge.cells.length),mass:new Float64Array(edge.cells.length),
+      total:0,occupied:0,seed:noise(Math.floor(seedFor(edge.id)*2**31))};
+    pipeInventory.set(edge,inventory);
+  }
+  inventory.total=0;inventory.occupied=0;
+  for(let j=0;j<edge.cells.length;j++) {
+    const mass=pipeMass(edge.cells[j],edge.materials);
+    inventory.mass[j]=mass;
+    const fill=clamp(mass/Math.max(1e-9,edge.cellCapacity),0,1);
+    inventory.fill[j]=fill;
+    const weight=mass>1e-10 ? Math.sqrt(fill) : 0;
+    inventory.weight[j]=weight;
+    inventory.total+=weight;
+    if(weight>0) inventory.occupied++;
+  }
+  return inventory;
+}
+
+// Borrowed scratch arrays are consumed immediately. The next pipe can reuse
+// them, independent of plant size and the number of segments outside the map.
+export function samplePipePackets(route,edge,subtick,allowance,radius=1.8,options={}) {
+  const result=pipeSamples;
+  result.count=0;
+  if(allowance<1 || !edge.cells?.length || !route.spans.length || !route.length) return result;
+  const inv=inventoryFor(edge);
+  if(inv.total<=0) return result;
+  const detailed=options.detailed===true, halfWidth=options.halfWidth ?? radius;
+  const density=detailed ? 21 : 5;
+  const count=Math.floor(Math.min(allowance,detailed ? PIPE_LIMIT : 20,Math.ceil(inv.total*density)));
+  const cellLength=route.length/edge.cells.length;
+  const tick=clamp(subtick,0,1);
+  let quota=0,assigned=0;
+  // At overview scales a line may receive fewer cohorts than it has occupied
+  // volumes. Shift systematic sampling through those volumes with real travel.
+  const activity=(edge.travel[0] || 0)-(1-tick)*(edge.travelRate[0] || 0);
+  const start=count<inv.occupied ? frac(.5+inv.seed+activity*.43) : .5;
+  for(let j=0;j<edge.cells.length;j++) {
+    if(inv.weight[j]===0) continue;
+    quota+=count*inv.weight[j]/inv.total;
+    const end=Math.min(count,Math.floor(quota+1-start+1e-9));
+    const inCell=end-assigned;
+    const travel=Math.max(0,(edge.travel[j] || 0)-(1-tick)*(edge.travelRate[j] || 0));
+    for(let i=0;i<inCell;i++) {
+      const p=assigned+i, seed=i*67+j*139+Math.floor(inv.seed*1000);
+      // A low-discrepancy sequence samples genuinely rare feed components
+      // without systematically associating one component with the pipe wall.
+      const material=pipeMaterial(edge.cells[j],edge.materials,inv.mass[j],frac((i+.5)/inCell+inv.seed));
+      const kind=phase(material);
+      const random=noise(seed+7);
+      const band=(i+.5)/inCell, shuffled=frac(i*.618034+inv.seed+j*.19);
+      let depth=clamp((shuffled*2-1)*.86+.13*Math.sin((travel*.26+random)*TAU),-.96,.96);
+      if(kind==='gas') depth=-.42+depth*.52;
+      if(kind==='solid') depth=.56+depth*.35;
+      const speed=(kind==='solid' ? .79 : 1.22)-.57*depth*depth;
+      // Irregular injections form compact packets separated by clear carrier.
+      const along=frac(band+inv.seed+(noise(seed+11)-.5)*.8/inCell+travel*speed);
+      const distance=(j+along)*cellLength;
       let k=0;
-      while(k<route.spans.length-1 && distance>route.spans[k].end)k++;
+      while(k<route.spans.length-1 && distance>route.spans[k].end) k++;
       const span=route.spans[k], d=distance-span.end+span.length;
-      const offset=depth*radius*.7;
-      const px=span.x+span.ux*d-span.uy*offset,py=span.y+span.uy*d+span.ux*offset;
-      c.strokeStyle=COLORS[mat];c.fillStyle=COLORS[mat];
-      if(kind==='gas' || kind==='solid')glyph(c,kind,px,py,radius*.7,COLORS[mat]);
-      else {
-        const extent=radius*(.75+Math.min(1,mass/(edge.cellCapacity || 1))*.9);
-        c.beginPath();c.moveTo(px-span.ux*extent,py-span.uy*extent);c.lineTo(px+span.ux*extent,py+span.uy*extent);
-        c.lineWidth=radius*1.35;c.lineCap='round';c.stroke();
+      const size=Math.min(cellLength*.65, (detailed ? 12 : 3.8)*radius*(.72+.65*random)*(.68+.32*inv.fill[j]));
+      const offset=depth*Math.max(0,halfWidth-size*.25);
+      result.x[p]=span.x+span.ux*d-span.uy*offset;
+      result.y[p]=span.y+span.uy*d+span.ux*offset;
+      result.angle[p]=Math.atan2(span.uy,span.ux);
+      result.size[p]=size;
+      result.stretch[p]=1+.13*Math.abs(span.ux)*(1-Math.abs(depth));
+      result.material[p]=material;result.variant[p]=seed%VARIANTS;result.cell[p]=j;
+    }
+    assigned=end;
+  }
+  result.count=assigned;
+  return result;
+}
+
+const channelRGB=COLORS.map(hex=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)]);
+function mixtureColor(stock,total) {
+  let r=0,g=0,b=0;
+  for(let i=0;i<stock.length;i++) if(stock[i]>0) {
+    const share=stock[i]/total, rgb=channelRGB[i];
+    r+=rgb[0]*share;g+=rgb[1]*share;b+=rgb[2]*share;
+  }
+  return `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
+}
+function channelStroke(c,s,from,to,offset,width) {
+  const x=s.x-s.uy*offset,y=s.y+s.ux*offset;
+  c.beginPath();c.moveTo(x+s.ux*from,y+s.uy*from);c.lineTo(x+s.ux*to,y+s.uy*to);
+  c.lineWidth=width;c.stroke();
+}
+// Enlarged pipe samples expose carrier and striations. In a filled liquid
+// section the carrier is continuous across the bore. Local mass and composition
+// set optical density and tint; gas occupies its own lighter, translucent band.
+function drawChannel(c,route,edge,subtick,halfWidth) {
+  c.save();c.lineCap='butt';
+  const opacity=c.globalAlpha,cellLength=route.length/edge.cells.length;
+  for(let j=0;j<edge.cells.length;j++) {
+    const stock=edge.cells[j], mass=massOf(stock);
+    if(mass<=1e-10) continue;
+    const fill=clamp(mass/edge.cellCapacity,0,1), tint=mixtureColor(stock,mass);
+    const kind=phase(weightedIndex(stock,.5)), gas=kind==='gas', solid=kind==='solid';
+    const travel=Math.max(0,(edge.travel[j] || 0)-(1-clamp(subtick,0,1))*(edge.travelRate[j] || 0));
+    const start=j*cellLength, end=start+cellLength;
+    for(const span of route.spans) {
+      const base=span.end-span.length, a=Math.max(0,start-base), b=Math.min(span.length,end-base);
+      if(b<=a) continue;
+      c.strokeStyle=tint;
+      c.globalAlpha=opacity*(gas ? .22 : solid ? .44 : .57)*(.58+.42*Math.sqrt(fill));
+      channelStroke(c,span,a,b,solid ? .52*halfWidth : 0,(solid ? .88 : 2)*halfWidth);
+      const bands=9;
+      for(let lane=0;lane<bands;lane++) {
+        const depth=(lane+.5)*2/bands-1;
+        if(solid && depth<.12) continue;
+        // Axial filaments shear at different velocities across the bore.
+        const velocity=1.25-.71*depth*depth;
+        const pulse=frac(j*.19+lane*.618034+travel*velocity);
+        const center=start+pulse*cellLength-base;
+        const tail=cellLength*(.12+.09*noise(lane*13+2));
+        const lead=cellLength*(.09+.05*noise(lane*13+3));
+        const left=Math.max(a,center-tail), right=Math.min(b,center+lead);
+        if(left>=right) continue;
+        const offset=depth*halfWidth;
+        const g=c.createLinearGradient(span.x+span.ux*(center-tail),span.y+span.uy*(center-tail),
+          span.x+span.ux*(center+lead),span.y+span.uy*(center+lead));
+        g.addColorStop(0,'transparent');g.addColorStop(.58,tint);g.addColorStop(1,'transparent');
+        c.strokeStyle=g;c.globalAlpha=opacity*(gas ? .36 : .63);
+        channelStroke(c,span,left,right,offset,halfWidth*(.11+.10*noise(j+lane*11)));
       }
-      drawn++;
     }
   }
-  return drawn;
+  c.restore();
+}
+
+export function drawPipeParcels(c,route,edge,subtick,allowance,radius=1.8,options={}) {
+  const packets=samplePipePackets(route,edge,subtick,allowance,radius,options);
+  if(options.detailed && packets.count) drawChannel(c,route,edge,subtick,options.halfWidth ?? radius);
+  const onDraw=typeof options==='function' ? options : options.onDraw;
+  const {x,y,angle,size,stretch,variant,material}=packets;
+  const bounds=options.bounds;
+  let visible=0;
+  for(let i=0;i<packets.count;i++) {
+    const margin=options.overview ? 1.65*radius : size[i]*.72*stretch[i];
+    if(bounds && (x[i]+margin<bounds.x0 || x[i]-margin>bounds.x1 || y[i]+margin<bounds.y0 || y[i]-margin>bounds.y1)) continue;
+    if(options.overview) {
+      const cross=radius*(phase(material[i])==='gas' ? 1 : 1.24);
+      const along=phase(material[i])==='solid' ? cross : cross*2.35;
+      const horizontal=Math.abs(Math.cos(angle[i]))>.7;
+      const w=horizontal ? along : cross,h=horizontal ? cross : along;
+      c.fillStyle=COLORS[material[i]];c.fillRect(x[i]-w/2,y[i]-h/2,w,h);
+    } else drawPacket(c,material[i],variant[i],angle[i],x[i],y[i],size[i],stretch[i]);
+    if(onDraw) onDraw(x[i],y[i],margin);
+    visible++;
+  }
+  return visible;
 }

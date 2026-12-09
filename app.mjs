@@ -6,7 +6,7 @@ import { createLibrary, escapeText } from './library-view.mjs';
 import { cards, offsites, cardById, offsiteById, streamLegend } from './catalog.mjs';
 import { createScene } from './canvas.mjs';
 import { utilityDemand } from './utility.mjs';
-import { drawCutaway } from './cutaway-particles.mjs';
+import { createInspectorPreview } from './inspector-preview.mjs';
 import { renderConnections } from './connections-view.mjs';
 import { beginProductionComparison, renderProductionComparison } from './production-monitor.mjs';
 import { M } from './scenario-data.mjs';
@@ -81,16 +81,39 @@ let speed=speeds.includes(saved?.speed)?saved.speed:1;
 let paused=saved?.paused===true, construction=false, tool='select', pipeKind='all', origin=null;
 const initialSelection=world.groups.find(g=>g.type==='avt')?.id || world.groups[0]?.id || world.nodes[0]?.id || null;
 let selected=objectById(saved?.selected) ? saved.selected : initialSelection;
-let view='scheme', removeId=null, lastSave=0, toastTimer;
-let wizard=null, category='process', referenceCategory='', specimenNode=null;
+let view='scheme', removeId=null, toastTimer;
+let initialized=false, frameId=null, backgroundTimer=null, mapDirty=true;
+let needsSave=false, autosaveTimer=null, idleSave=null;
+let lastReadoutTick=-1, lastHUD=0, lastClock=0;
+let modelDebt=Number.isFinite(saved?.modelDebt) && saved.modelDebt>0 ? saved.modelDebt : 0;
+const preview=createInspectorPreview(requestFrame);
+const markupCache=new WeakMap();
+function setText(element,value){if(element.textContent!==value)element.textContent=value;}
+function setMarkup(element,value){
+  if(markupCache.get(element)===value)return;
+  element.innerHTML=value;
+  markupCache.set(element,value);
+}
+function requestFrame(){
+  if(!initialized || document.hidden)return;
+  if(backgroundTimer!==null){clearTimeout(backgroundTimer);backgroundTimer=null;}
+  if(frameId===null)frameId=requestAnimationFrame(frame);
+}
+function invalidateMap(){mapDirty=true;requestFrame();}
+function changedScene(){scene.invalidate?.();mapDirty=true;preview.invalidate();requestFrame();}
+let wizard=null, category='process', referenceCategory='', inspectorOpen=false;
 const smallScreen=matchMedia('(max-width:740px)');
 function showInspector(show){
+  inspectorOpen=show;
   $('workspace').classList.toggle('inspector-hidden',!show);
   $('inspect-toggle').setAttribute('aria-expanded',String(show));
+  preview.invalidate();invalidateMap();
+  if(show && initialized)updateReadouts();
 }
 showInspector(saved?.inspectorOpen===true);
 const scene=createScene($('plant'),world,{onNode:clickNode,onGroup:clickGroup,onEdge:clickEdge,onGround:clickGround,
-  onZoom(scale){$('zoom-value').textContent=Math.round(scale*100)+'%';}
+  onInvalidate:invalidateMap,
+  onZoom(scale){setText($('zoom-value'),Math.round(scale*100)+'%');}
 });
 scene.select(selected);
 const library=createLibrary((id,live)=>{
@@ -123,15 +146,30 @@ function clickGroup(id){
   else {if(construction)build(false);inspectPicked(id);}
 }
 function save(){
-  try{localStorage.setItem(storageKey,JSON.stringify({version:saveVersion,scenario:scenarioId,world,speed,paused,selected,inspectorOpen:!$('workspace').classList.contains('inspector-hidden')}));
-    $('save-status').textContent='Сохранено в этом браузере';}
-  catch{$('save-status').textContent='Сохранение в браузере недоступно';}
+  if(autosaveTimer!==null){clearTimeout(autosaveTimer);autosaveTimer=null;}
+  if(idleSave!==null){window.cancelIdleCallback(idleSave);idleSave=null;}
+  try{
+    localStorage.setItem(storageKey,JSON.stringify({version:saveVersion,scenario:scenarioId,world,speed,paused,selected,inspectorOpen,modelDebt,fpsEnabled}));
+    needsSave=false;
+    setText($('save-status'),'Сохранено в этом браузере');
+  }catch{setText($('save-status'),'Сохранение в браузере недоступно');}
+}
+function saveIfNeeded(){if(needsSave)save();}
+function markForSave(){
+  needsSave=true;
+  if(autosaveTimer!==null || idleSave!==null || document.hidden)return;
+  autosaveTimer=setTimeout(()=>{
+    autosaveTimer=null;
+    if(window.requestIdleCallback){
+      idleSave=window.requestIdleCallback(()=>{idleSave=null;saveIfNeeded();},{timeout:2000});
+    }else saveIfNeeded();
+  },10000);
 }
 function toast(message){
   $('toast').textContent=message;$('toast').hidden=false;
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').hidden=true;},3100);
 }
-function pick(id){wizard=null;selected=id;scene.select(id);renderAside();$('inspector').scrollTop=0;}
+function pick(id){wizard=null;selected=id;markForSave();scene.select(id);renderAside();$('inspector').scrollTop=0;}
 function setTool(next){
   wizard=null;tool=next;origin=null;scene.setMode(next);
   $('select-tool').classList.toggle('selected',next==='select');
@@ -159,10 +197,11 @@ function setView(next){
   }
   if(next!=='scheme'&&construction)build(false);
   if(next==='library')library.render();
+  invalidateMap();preview.invalidate();resetSamples();resetFps();
   updateReadouts();
 }
 function guard(fn){
-  try{fn();save();updateReadouts();}catch(e){toast(e.message);}
+  try{fn();changedScene();save();updateReadouts();}catch(e){toast(e.message);}
 }
 function clickNode(id){
   if(tool==='delete'){requestRemoval(id);return;}
@@ -198,7 +237,7 @@ function openDialog(dialog) {
   }
   const trigger = document.activeElement;
   const form = dialog.querySelector('form[method="dialog"]');
-  const controls = () => Array.from(dialog.querySelectorAll('button:not(:disabled)')).filter(button => button.offsetWidth > 0);
+  const controls = () => Array.from(dialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')).filter(button => button.offsetWidth > 0);
   function close(value) {
     dialog.returnValue = value;
     dialog.removeAttribute('open');
@@ -382,7 +421,8 @@ function renderObject(node,edge,group) {
   const load=node&&!schematic?'<div class="group">'+heading('Задание нагрузки','<span id="load-value"></span>')+'<input type="range" id="load" min="0" max="100" step="1" value="'+Math.round(node.setting*100)+'" aria-label="Задание нагрузки аппарата в процентах"></div>':'';
   const products=node&&!schematic?'<details class="recipe"><summary>Допустимые потоки</summary><p class="quiet">Вход · '+escapeText(node.inputs.map(i=>MATERIALS[i]).join(', ') || 'Поставка извне')+'</p><p class="quiet">Выход · '+escapeText(node.outputs.map(i=>MATERIALS[i]).join(', ') || 'Отгрузка за границы завода')+'</p></details>':'';
   const recipe=node?.recipe ? stageRecipe(node.recipe) : node&&['column','visbreak'].includes(node.process)?recipeDetails(node.type):'';
-  const cutaway=node?'<figure class="cutaway-panel"><canvas id="specimen" width="420" height="320" aria-label="Анимированный разрез аппарата"></canvas><figcaption>Разрез аппарата</figcaption></figure>':'';
+  const caption=node?'Разрез аппарата':'Продольный разрез линии';
+  const cutaway=node||!edge.schematic?'<figure class="cutaway-panel"><canvas id="specimen" width="420" height="320" aria-label="'+caption+'"></canvas><figcaption>'+caption+'</figcaption></figure>':'';
   const offsite=node?.offsiteId && offsiteById(node.offsiteId);
   return back+title+nav+cutaway+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
     (node?.type==='source'?uralsAssayPanel():'')+
@@ -394,13 +434,14 @@ function renderAside(){
   $('aside-title').textContent=construction?'Строительство':'Инспектор';
   const n=world.nodes.find(o=>o.id===selected),e=world.edges.find(o=>o.id===selected);
   const g=world.groups.find(o=>o.id===selected);
-  specimenNode=null;
+  preview.clear();
+  componentUI=null;
   if(wizard){
     const group=world.groups.find(g=>g.id===wizard.groupId);
     if(group){
       $('aside-title').textContent='Подключение потоков';$('aside-tag').textContent='ЛИНИИ';
       renderConnections(panel,world,group,wizard,finishConnections,edge=>{
-        save();toast('Подключено: '+edge.label);updateReadouts();
+        changedScene();save();toast('Подключено: '+edge.label);updateReadouts();
       },toast);
       return;
     }
@@ -441,10 +482,14 @@ function renderAside(){
   }else if(n||e){
     const group=world.groups.find(o=>o.id===(n||e).groupId);
     $('aside-tag').textContent=n?'АППАРАТ':'ЛИНИЯ';panel.innerHTML=renderObject(n,e,group);
+    if(n || !e.schematic){
+      const offline=n ? !isNodeOnline(world,n) : !isNodeOnline(world,e.from) || !isNodeOnline(world,e.to);
+      preview.set($('specimen'),n||e,!n,offline,Boolean(group?.qualitative&&group.showProcess));
+    }
+    if($('component-list'))installComponents(n,e);
     if(n){
-      specimenNode=n;drawSpecimen();
       if($('load')){
-        $('load').oninput=()=>{setLoad(world,n.id,Number($('load').value)/100);updateReadouts();};
+        $('load').oninput=()=>{setLoad(world,n.id,Number($('load').value)/100);changedScene();markForSave();updateReadouts();};
         $('load').onchange=save;
       }
     }
@@ -461,7 +506,7 @@ function renderAside(){
       const affectsProduction=!schematic || (ownerGroup && world.serviceDependencies?.some(d=>d.serviceId===ownerGroup.id));
       if(affectsProduction)beginProductionComparison(world,(online?'Ввод в работу · ':'Остановка · ')+obj.label+' · '+obj.id);
       if(ownerGroup)setGroupOnline(world,ownerGroup.id,online);else setNodeOnline(world,n.id,online);
-      renderAside();scene.draw(world.remainder);
+      renderAside();changedScene();
     });
   }
   for(const checkbox of panel.querySelectorAll('[data-dependency]'))checkbox.onchange=()=>guard(()=>{
@@ -470,61 +515,67 @@ function renderAside(){
     setServiceDependency(world,ownerGroup.id,target.id,checkbox.checked);
     renderAside();
     panel.querySelector('.service-links').open=true;
-    scene.draw(world.remainder);
+    changedScene();
   });
   const route=panel.querySelector('[data-connections]');
   if(route)route.onclick=()=>startConnections(g);
   const animation=panel.querySelector('[data-animation]');
   if(animation){
     const group=g || world.groups.find(item=>item.id===(n||e)?.groupId);
-    animation.onclick=()=>{group.showProcess=!group.showProcess;renderAside();scene.draw(world.remainder);save();};
+    animation.onclick=()=>{group.showProcess=!group.showProcess;renderAside();changedScene();save();};
   }
   for(const button of panel.querySelectorAll('[data-object]'))button.onclick=()=>focusObject(button.dataset.object);
   for(const button of panel.querySelectorAll('[data-card]'))button.onclick=()=>browseCard(button.dataset.card);
   paintIcons(panel);updateReadouts();
 }
-function drawSpecimen(){
-  if(!specimenNode || $('workspace').classList.contains('inspector-hidden'))return;
-  const canvas=$('specimen');if(!canvas || !canvas.clientWidth)return;
-  const rect=canvas.getBoundingClientRect();
-  if(rect.bottom<0 || rect.top>innerHeight)return;
-  const ratio=Math.min(window.devicePixelRatio || 1,2);
-  const w=Math.round(rect.width*ratio), h=Math.round(rect.height*ratio);
-  if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
-  const ctx=canvas.getContext('2d');
-  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);
-  const scale=Math.min(w/104,h/104);
-  ctx.setTransform(scale,0,0,scale,w/2,h/2+34*scale);
-  const group=world.groups.find(g=>g.id===specimenNode.groupId);
-  drawCutaway(ctx,specimenNode,world.remainder,24,{offline:!isNodeOnline(world,specimenNode),time:world.time+world.remainder,teaching:group?.qualitative&&group?.showProcess});
+function installComponents(node,edge){
+  const strip=$('component-strip'), list=$('component-list');
+  const relevant=new Set(node ? [...node.inputs,...node.outputs] : edge.materials);
+  componentUI=MATERIALS.map((name,i)=>{
+    const segment=document.createElement('i');
+    segment.style.background=COLORS[i];strip.append(segment);
+    const row=document.createElement('div');row.className='stock-row';
+    const dot=document.createElement('i');dot.className='dot';dot.style.background=COLORS[i];
+    const label=document.createElement('span');label.textContent=name;
+    const value=document.createElement('b');
+    row.append(dot,label,value);list.append(row);
+    return {segment,row,value,relevant:relevant.has(i),width:null};
+  });
 }
+let componentUI=null;
 function setMetric(id,value,unit){
   const html=(unit==='₽'?money:fmt).format(value)+' <small>'+unit+'</small>';
-  if($(id).innerHTML!==html)$(id).innerHTML=html;
+  setMarkup($(id),html);
 }
 function updateReadouts(){
+  lastReadoutTick=world.time;
+  const h=Math.floor(world.time/3600),m=Math.floor(world.time/60)%60,s=world.time%60;
+  setText($('clock'),[h,m,s].map(v=>String(v).padStart(2,'0')).join(':'));
+  setText($('map-count'),'Установки '+world.groups.length+'  /  Аппараты '+world.nodes.length);
+  if(view==='library')return;
+  if(view==='balance'){
   const a=totals(world);
   setMetric('metric-input',world.inputByMaterial[M.crude],'т');setMetric('metric-sold',a.sold,'т');
   setMetric('metric-stock',a.stored,'т');setMetric('metric-cash',world.cash,'₽');
-  const h=Math.floor(world.time/3600),m=Math.floor(world.time/60)%60,s=world.time%60;
-  $('clock').textContent=[h,m,s].map(v=>String(v).padStart(2,'0')).join(':');
-  $('map-count').textContent='Установки '+world.groups.length+'  /  Аппараты '+world.nodes.length;
-  if(view==='library')return;
-  if(view==='balance'){
-    $('mass-ledger').innerHTML=kv('Начальный запас',amount(a.initial,'т'))+kv('Нефть Urals',amount(world.inputByMaterial[M.crude],'т'))+kv('Прочие поступления',amount(a.input-world.inputByMaterial[M.crude],'т'))+kv('Запас в установках и линиях',amount(a.stored,'т'))+kv('Отгружено продукции',amount(a.sold,'т'))+kv('Выведено при демонтаже',amount(a.recovered,'т'))+kv('Собственные нужды и вывод',amount(a.offsite,'т'))+kv('Невязка баланса',amount(Math.abs(a.error),'т'));
-    $('cash-ledger').innerHTML=kv('Начальный капитал',amount(world.cash-a.revenue+a.expenses,'₽'))+kv('Выручка',amount(a.revenue,'₽'))+kv('Закупка сырья и ресурсов',amount(a.purchases,'₽'))+kv('Эксплуатационные затраты',amount(a.operating,'₽'))+kv('Капитальные затраты',amount(a.construction,'₽'))+kv('Денежный остаток',amount(world.cash,'₽'));
+
+    setMarkup($('mass-ledger'),kv('Начальный запас',amount(a.initial,'т'))+kv('Нефть Urals',amount(world.inputByMaterial[M.crude],'т'))+kv('Прочие поступления',amount(a.input-world.inputByMaterial[M.crude],'т'))+kv('Запас в установках и линиях',amount(a.stored,'т'))+kv('Отгружено продукции',amount(a.sold,'т'))+kv('Выведено при демонтаже',amount(a.recovered,'т'))+kv('Собственные нужды и вывод',amount(a.offsite,'т'))+kv('Невязка баланса',amount(Math.abs(a.error),'т')));
+    setMarkup($('cash-ledger'),kv('Начальный капитал',amount(world.cash-a.revenue+a.expenses,'₽'))+kv('Выручка',amount(a.revenue,'₽'))+kv('Закупка сырья и ресурсов',amount(a.purchases,'₽'))+kv('Эксплуатационные затраты',amount(a.operating,'₽'))+kv('Капитальные затраты',amount(a.construction,'₽'))+kv('Денежный остаток',amount(world.cash,'₽')));
     const materialRows=amounts=>MATERIALS.map((name,i)=>amounts[i]>0?kv(name,amount(amounts[i],'т')):'').join('') || '<p class="quiet">С начала моделирования поток ещё не поступал.</p>';
-    $('products-ledger').innerHTML=materialRows(world.soldByMaterial);
-    $('offsite-ledger').innerHTML=materialRows(world.offsiteByMaterial);
+    setMarkup($('products-ledger'),materialRows(world.soldByMaterial));
+    setMarkup($('offsite-ledger'),materialRows(world.offsiteByMaterial));
     renderProductionComparison($('production-impact'),world);
     const u=utilityDemand(world.distilledTonnes);
-    $('utility-ledger').innerHTML=kv('Переработано нефти',amount(world.distilledTonnes,'т'))+
+    setMarkup($('utility-ledger'),kv('Переработано нефти',amount(world.distilledTonnes,'т'))+
       kv('Электроэнергия',amount(u.electricKWh,'кВт·ч'))+kv('Топливо',amount(u.fuelGJ,'ГДж'))+
-      kv('Пар',amount(u.steamTonnes,'т'))+kv('Циркуляция охлаждающей воды',amount(u.coolingM3,'м³'));
+      kv('Пар',amount(u.steamTonnes,'т'))+kv('Циркуляция охлаждающей воды',amount(u.coolingM3,'м³')));
     return;
   }
+  if(!inspectorOpen || wizard)return;
   if(construction){
-    for(const button of $('inspector').querySelectorAll('[data-build]'))button.disabled=world.cash<GROUP_TYPES[button.dataset.build].cost;
+    for(const button of $('inspector').querySelectorAll('[data-build]')){
+      const disabled=world.cash<GROUP_TYPES[button.dataset.build].cost;
+      if(button.disabled!==disabled)button.disabled=disabled;
+    }
     return;
   }
   const group=world.groups.find(g=>g.id===selected);
@@ -538,22 +589,27 @@ function updateReadouts(){
     const outbound=world.edges.filter(e=>ids.has(e.from)&&!ids.has(e.to));
     const inbound=world.edges.filter(e=>ids.has(e.to)&&!ids.has(e.from));
     const flow=edges=>amount(edges.reduce((total,e)=>total+e.rate*3600,0),'т/ч');
-    $('group-stats').innerHTML=kv('Запас в аппаратах и линиях',amount(nodeMass+pipeMass,'т'))+
-      kv('Подача во входные линии',flow(inbound))+kv('Подача в выходные линии',flow(outbound));
+    setMarkup($('group-stats'),kv('Запас в аппаратах и линиях',amount(nodeMass+pipeMass,'т'))+
+      kv('Подача во входные линии',flow(inbound))+kv('Подача в выходные линии',flow(outbound)));
     return;
   }
   const n=world.nodes.find(o=>o.id===selected),e=world.edges.find(o=>o.id===selected);
   if(!n&&!e || !$('object-stats'))return;
   const stock=n?n.stock:MATERIALS.map((_,i)=>e.cells.reduce((acc,c)=>acc+c[i],0));
   const stockMass=sum(stock);
-  $('object-stats').innerHTML=kv(n?'Фактическая нагрузка':'Расход на входе',amount((n||e).rate*3600,'т/ч'))+
+  setMarkup($('object-stats'),kv(n?'Фактическая нагрузка':'Расход на входе',amount((n||e).rate*3600,'т/ч'))+
     (n?kv('Номинальная нагрузка',amount(n.nominalRate*3600,'т/ч'))+kv('Вместимость',amount(n.capacity,'т')):kv('Направление',e.from+' → '+e.to))+
     (n?.drumPhase?kv('Фаза камеры',{fill:'Подача сырья',finish:'Завершение партии',unload:'Выгрузка кокса'}[n.drumPhase]):'')+
     kv('Масса внутри',amount(stockMass,'т'))+
-    (n?kv('Заполнение',amount(fillPercent(n),'%'))+'<div class="fill-gauge"><i style="width:'+fillPercent(n)+'%"></i></div>':'')+(n?.process==='sale'?kv('Отгружено всего',amount(n.soldTonnes,'т')):'');
-  if(n)$('load-value').textContent=Math.round(n.setting*100)+' %';
-  $('component-strip').innerHTML=stock.map((v,i)=>'<i style="width:'+(stockMass?100*v/stockMass:0)+'%;background:'+COLORS[i]+'"></i>').join('');
-  $('component-list').innerHTML=stock.map((v,i)=>v>0 || n?.inputs.includes(i) || n?.outputs.includes(i) || e?.materials?.includes(i)?'<div class="stock-row"><i class="dot" style="background:'+COLORS[i]+'"></i><span>'+MATERIALS[i]+'</span><b>'+fmt.format(v)+'</b></div>':'').join('');
+    (n?kv('Заполнение',amount(fillPercent(n),'%'))+'<div class="fill-gauge"><i style="width:'+fillPercent(n)+'%"></i></div>':'')+(n?.process==='sale'?kv('Отгружено всего',amount(n.soldTonnes,'т')):''));
+  if(n)setText($('load-value'),Math.round(n.setting*100)+' %');
+  if(componentUI)componentUI.forEach((entry,i)=>{
+    const width=stockMass ? (stock[i]*100/stockMass).toFixed(2) : '0';
+    if(width!==entry.width){entry.segment.style.width=width+'%';entry.width=width;}
+    const hidden=stock[i]===0 && !entry.relevant;
+    if(entry.row.hidden!==hidden)entry.row.hidden=hidden;
+    if(!hidden)setText(entry.value,fmt.format(stock[i]));
+  });
 }
 function updateTransport(){
   $('clock').title=paused?'Модель на паузе':'Модельное время';
@@ -592,8 +648,11 @@ $('inspect-toggle').onclick=()=>{showInspector($('workspace').classList.contains
 $('close-inspector').onclick=()=>{showInspector(false);save();};
 $('scheme-tab').onclick=()=>setView('scheme');
 $('balance-tab').onclick=()=>setView('balance');
-$('pause').onclick=()=>{paused=!paused;updateTransport();save();};
-$('speed').onclick=()=>{speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];updateTransport();save();};
+$('pause').onclick=()=>{
+  advanceClock(performance.now());paused=!paused;
+  resetSamples();resetFps();updateTransport();updateReadouts();preview.invalidate();invalidateMap();save();
+};
+$('speed').onclick=()=>{advanceClock(performance.now());speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];updateTransport();save();};
 $('help').onclick=()=>openDialog($('help-dialog'));
 $('select-tool').onclick=()=>setTool('select');
 $('pan-tool').onclick=()=>setTool('pan');
@@ -606,21 +665,120 @@ window.addEventListener('keydown',e=>{
   if(e.code==='Space'&&!e.repeat&&!e.target.closest('button')){e.preventDefault();$('pause').click();}
   if(e.key==='Escape'){build(false);}
 });
-window.addEventListener('pagehide',save);
-let lastFrame=performance.now(),lastHUD=0,lastPaint=0;
+const qualityLevels=[
+  {pipeParticles:440,unitParticles:240,referenceParticles:180,maxPixelRatio:2,previewPipe:120,previewUnit:36},
+  {pipeParticles:280,unitParticles:150,referenceParticles:90,maxPixelRatio:1.5,previewPipe:84,previewUnit:30},
+  {pipeParticles:180,unitParticles:96,referenceParticles:54,maxPixelRatio:1,previewPipe:48,previewUnit:24}
+];
+let quality=0, baselineMs=1000/60, lastSample=0;
+let samples=0, sampleMs=0, workMs=0, fastFrames=0, rapidFrames=0;
+let slowWindows=0, fastWindows=0;
+// Infer high refresh only after a run of fast frames. A browser limiting rAF
+// to 30 Hz can still have ample time to draw; cadence alone is not overload.
+function samplePerformance(now,cost){
+  const gap=now-lastSample;
+  const first=lastSample===0;
+  lastSample=now;
+  if(first || gap<3)return;
+  samples++; sampleMs+=Math.min(250,gap); workMs+=Math.min(250,cost);
+  if(gap<14)fastFrames++;
+  if(gap<10)rapidFrames++;
+  if(sampleMs<1100 || samples<5)return;
+  if(rapidFrames>samples*.6)baselineMs=Math.min(baselineMs,1000/120);
+  else if(fastFrames>samples*.6)baselineMs=Math.min(baselineMs,1000/90);
+  const interval=sampleMs/samples, work=workMs/samples;
+  // Long compositing stalls are visible in cadence even when WebKit's
+  // Canvas calls return promptly after queuing work for the GPU.
+  const late=interval>50 || (interval>baselineMs*1.3 && work>baselineMs*.6);
+  slowWindows=late?slowWindows+1:0;
+  fastWindows=interval<36 && work<baselineMs*.45 ? fastWindows+1:0;
+  const next=slowWindows>=2?Math.min(qualityLevels.length-1,quality+1):fastWindows>=10?Math.max(0,quality-1):quality;
+  samples=0;sampleMs=0;workMs=0;fastFrames=0;rapidFrames=0;
+  if(next!==quality){
+    quality=next;
+    scene.setRenderBudget(qualityLevels[quality]);
+    preview.invalidate();
+    slowWindows=fastWindows=0;
+  }
+}
+let fpsEnabled=saved?.fpsEnabled===true, fpsFrames=0, fpsSince=0;
+function resetFps(){
+  fpsFrames=0;fpsSince=performance.now();
+  $('fps-readout').hidden=!fpsEnabled;
+  setText($('fps-readout'),paused?'Пауза':'… FPS');
+}
+function sampleFps(now,painted){
+  if(!fpsEnabled || paused)return;
+  if(painted)fpsFrames++;
+  if(now-fpsSince>=1000){
+    setText($('fps-readout'),Math.round(1000*fpsFrames/(now-fpsSince))+' FPS');
+    fpsSince=now;fpsFrames=0;
+  }
+}
+$('show-fps').checked=fpsEnabled;
+$('show-fps').onchange=()=>{
+  fpsEnabled=$('show-fps').checked;resetFps();markForSave();
+};
+
+let suspended=document.hidden;
+function advanceClock(now){
+  const elapsed=Math.max(0,now-lastClock)/1000;
+  lastClock=Math.max(lastClock,now);
+  if(paused || suspended)return;
+  modelDebt+=elapsed*speed;
+  // Bound catch-up work after a long visible frame without throwing away
+  // simulated seconds. Background tabs keep their previous pause semantics.
+  const due=Math.min(modelDebt,90);
+  if(due>0){
+    step(world,due);
+    modelDebt-=due;
+    markForSave();
+  }
+}
+function resetSamples(){
+  lastSample=samples=sampleMs=workMs=slowWindows=fastWindows=fastFrames=rapidFrames=0;
+  baselineMs=1000/60;
+}
+function stopScheduling(){
+  if(frameId!==null){cancelAnimationFrame(frameId);frameId=null;}
+  if(backgroundTimer!==null){clearTimeout(backgroundTimer);backgroundTimer=null;}
+}
+window.addEventListener('pagehide',saveIfNeeded);
 document.addEventListener('visibilitychange',()=>{
-  lastFrame=performance.now();
-  if(document.hidden)save();
+  const now=performance.now();
+  if(document.hidden){
+    advanceClock(now);
+    suspended=true;stopScheduling();saveIfNeeded();
+  }else{
+    suspended=false;lastClock=now;
+    resetSamples();resetFps();preview.invalidate();invalidateMap();
+  }
 });
 function frame(now){
-  const elapsed=Math.max(0,Math.min((now-lastFrame)/1000,.25));lastFrame=now;
-  if(!document.hidden){
-    if(!paused)step(world,speed*elapsed);
-    if(view==='scheme'&&now-lastPaint>=1000/32){scene.draw(world.remainder);drawSpecimen();lastPaint=now;}
-    if(now-lastHUD>350){updateReadouts();lastHUD=now;}
-    if(now-lastSave>10000){save();lastSave=now;}
+  frameId=null;
+  if(document.hidden)return;
+  const begin=performance.now();
+  advanceClock(now);
+  if(view==='scheme'){
+    let painted=false;
+    if(!paused || mapDirty){
+      mapDirty=false;
+      painted=scene.draw(world.remainder);
+      sampleFps(now,painted);
+    }
+    if(inspectorOpen)preview.draw(world,!paused,qualityLevels[quality]);
+    if(!paused && painted)samplePerformance(now,performance.now()-begin);
   }
-  requestAnimationFrame(frame);
+  if(world.time!==lastReadoutTick && now-lastHUD>=250){
+    lastHUD=now;
+    updateReadouts();
+  }
+  if(!paused){
+    if(view==='scheme' || modelDebt>=1)requestFrame();
+    else if(backgroundTimer===null)backgroundTimer=setTimeout(()=>{backgroundTimer=null;requestFrame();},240);
+  }
 }
-renderAside();updateTransport();paintIcons();scene.fit();scene.draw(world.remainder);save();
-requestAnimationFrame(frame);
+renderAside();updateTransport();paintIcons();scene.fit();resetFps();
+initialized=true;lastClock=performance.now();
+if(!saved)markForSave();
+requestFrame();

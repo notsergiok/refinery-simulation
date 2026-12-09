@@ -262,3 +262,7 @@ main{width:100%;max-width:none;flex:1;min-height:0;padding:0;display:flex;flex-d
 .service-reason{margin:5px 0}
 #connected-paths .quiet{padding:5px 0;border-bottom:1px solid var(--line)}
 @media(max-width:350px){.control-bar .brand{display:none}.control-bar .commands{gap:3px}}
+
+#fps-readout{position:absolute;bottom:51px;right:12px;padding:3px 6px;border-radius:4px;background:#1c272bed;color:#b9c9c4;font:10px var(--mono);pointer-events:none}
+.fps-setting{display:flex;align-items:center;gap:7px;margin:12px 0;font-size:13px}
+.fps-setting input{accent-color:var(--accent)}

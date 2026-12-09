@@ -3,7 +3,8 @@ import { drawEquipment } from './sprites.mjs';
 import { GROUP_TYPES } from './plant.mjs';
 import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
 import { layoutPipes } from './pipe-routing.mjs';
-import { drawCutaway, drawPipeParcels } from './cutaway-particles.mjs';
+import { createMapLayers, MapDamage, assignQuotas } from './map-layers.mjs';
+import { drawCutawayStatic, drawCutawayOverlay, drawPipeParcels } from './cutaway-particles.mjs';
 import { drawReferenceStream, streamColor } from './qualitative-animation.mjs';
 
 const WIDTH = 124;
@@ -82,9 +83,33 @@ function brackets(ctx,color='#eed096') {
 }
 
 export function createScene(canvas,world,handlers={}) {
-  const ctx = canvas.getContext('2d',{alpha:false});
+  // Apple browsers (including iOS browsers using WebKit) have a different
+  // layer compositing cost from desktop Chromium and Gecko.
+  const webkit=/AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Android/.test(navigator.userAgent);
+  const layers=createMapLayers(canvas,webkit);
+  const [base,flow,art,overlay]=layers.contexts;
+  let ctx=base;
+  const budget={pipeParticles:440,unitParticles:240,referenceParticles:180,maxPixelRatio:2};
+  const stats={frames:0,staticRedraws:0,visiblePipes:0,drawnPipes:0,pipeParticles:0,unitParticles:0,referenceParticles:0};
+  const flowDamage=new MapDamage(), overlayDamage=new MapDamage();
+  let sceneDirty=true, overlayDirty=true, sizeDirty=true, dynamicRatio=1, wantedRatio=0, lastDrawTime=-1;
+  let cached=null;
+  function invalidate() {
+    sceneDirty=true;overlayDirty=true;handlers.onInvalidate?.();
+  }
+  function invalidateOverlay() {overlayDirty=true;handlers.onInvalidate?.();}
+  function setRenderBudget(values={}) {
+    let changed=false;
+    for(const key of Object.keys(budget)) {
+      if(!Number.isFinite(values[key])) continue;
+      const value=key==='maxPixelRatio' ? clamp(values[key],.65,2) : clamp(Math.floor(values[key]),0,1600);
+      if(value!==budget[key]) {budget[key]=value;changed=true;}
+    }
+    if(changed) {sizeDirty=true;invalidate();}
+  }
   const sprites = new Map(), byId = new Map();
   let routes=new Map(), lastEdges=[], lastNodes=[], previousGroups=[], fitScale=1, placement=null;
+  let locations=[], endpoints=[], lotBounds=[];
   let width = 0, height = 0, ratio = 1;
   let cx=0, cy=0, scale=1, autoFit=true, mode='select', selected=null;
   let hover=null, lastPointer=null, press=null, pinch=null, focusId=null;
@@ -92,12 +117,22 @@ export function createScene(canvas,world,handlers={}) {
   const screenToWorld = (x,y) => ({x:cx+(x-width/2)/scale,y:cy+(y-height/2)/scale});
 
   function updateSize() {
+    const requested=Math.min(window.devicePixelRatio || 1,budget.maxPixelRatio);
+    if(!sizeDirty && wantedRatio===requested) return;
+    sizeDirty=false;wantedRatio=requested;
     const box=canvas.getBoundingClientRect();
-    const dpr=clamp(window.devicePixelRatio || 1,1,2);
+    const area=Math.max(1,box.width*box.height);
+    // Bound the four backing stores even on external high-DPI displays.
+    const dpr=Math.min(requested,layers.compact?1.25:2,Math.sqrt(4_000_000/area),8192/Math.max(1,box.width,box.height));
     if (box.width===width && box.height===height && dpr===ratio) return;
     width=box.width; height=box.height; ratio=dpr;
-    canvas.width=Math.max(1,Math.round(width*ratio));
-    canvas.height=Math.max(1,Math.round(height*ratio));
+    dynamicRatio=layers.compact ? ratio : Math.min(ratio,1.5,Math.sqrt(1_800_000/area));
+    layers.resize(width,height,ratio,dynamicRatio);
+    for(const c of [flow,overlay]) {
+      c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,c.canvas.width,c.canvas.height);
+    }
+    flowDamage.resize(width,height);overlayDamage.resize(width,height);
+    sceneDirty=true;overlayDirty=true;
     if (autoFit) frameAll(focusId);
   }
 
@@ -130,7 +165,7 @@ export function createScene(canvas,world,handlers={}) {
     cx=(x0+x1)/2; cy=(y0+y1)/2;
     scale=Math.min(Math.max(1,width-28)/(x1-x0),Math.max(1,height-64)/(y1-y0),node?2.45:1.55);
     if (!id) fitScale=scale;
-    handlers.onZoom?.(scale);
+    invalidate();handlers.onZoom?.(scale);
     return true;
   }
 
@@ -146,15 +181,18 @@ export function createScene(canvas,world,handlers={}) {
     cx=anchor.x-(x-width/2)/scale;
     cy=anchor.y-(y-height/2)/scale;
     autoFit=false;
-    handlers.onZoom?.(scale);
+    invalidate();handlers.onZoom?.(scale);
   }
 
   function updateRoutes() {
     const groups=world.groups || [];
-    if(lastEdges.length===world.edges.length && lastEdges.every((e,i)=>e===world.edges[i]) &&
-       lastNodes.length===world.nodes.length && lastNodes.every((n,i)=>n===world.nodes[i]) &&
-       previousGroups.length===groups.length && previousGroups.every((g,i)=>g===groups[i])) return;
+    if(lastEdges.length===world.edges.length && lastEdges.every((e,i)=>e===world.edges[i] && endpoints[2*i]===e.from && endpoints[2*i+1]===e.to) &&
+       lastNodes.length===world.nodes.length && lastNodes.every((n,i)=>n===world.nodes[i] && locations[2*i]===n.x && locations[2*i+1]===n.y) &&
+       previousGroups.length===groups.length && previousGroups.every((g,i)=>g===groups[i] &&
+       lotBounds[4*i]===g.x && lotBounds[4*i+1]===g.y && lotBounds[4*i+2]===g.width && lotBounds[4*i+3]===g.height)) return;
     lastEdges=world.edges.slice();lastNodes=world.nodes.slice();previousGroups=groups.slice();
+    locations=lastNodes.flatMap(n=>[n.x,n.y]);endpoints=lastEdges.flatMap(e=>[e.from,e.to]);
+    lotBounds=groups.flatMap(g=>[g.x,g.y,g.width,g.height]);
     byId.clear();
     for(const n of world.nodes) byId.set(n.id,n);
     routes=layoutPipes(world);
@@ -162,6 +200,7 @@ export function createScene(canvas,world,handlers={}) {
       route.path=new Path2D();
       route.points.forEach(([x,y],i)=>i ? route.path.lineTo(x,y) : route.path.moveTo(x,y));
     }
+    sceneDirty=true;
   }
 
   function pick(p) {
@@ -187,6 +226,7 @@ export function createScene(canvas,world,handlers={}) {
   }
 
   function grid() {
+    ctx.lineCap='butt';ctx.lineJoin='miter';
     ctx.fillStyle='#111c23'; ctx.fillRect(0,0,width,height);
     let pitch=GRID*scale;
     while (pitch<13) pitch*=2;
@@ -258,6 +298,7 @@ export function createScene(canvas,world,handlers={}) {
     ctx.textAlign='left';ctx.textBaseline='top';
     ctx.fillStyle=offline?'#e7ab95':colors[2];ctx.fillText(title,tx+6,3);
     ctx.restore();
+    return [left+tx/scale,top,left+(tx+tw+4)/scale,top+(size+11)/scale];
   }
 
   function tile(type) {
@@ -268,96 +309,37 @@ export function createScene(canvas,world,handlers={}) {
     return sprites.get(key);
   }
 
-  function draw(interpolationSeconds=world.remainder ?? 0) {
-    updateSize();
-    if (!width || !height) return;
-    ctx.setTransform(ratio,0,0,ratio,0,0);
-    grid();
-    ctx.translate(width/2,height/2); ctx.scale(scale,scale); ctx.translate(-cx,-cy);
-    const x0=cx-width/(2*scale), x1=2*cx-x0, y0=cy-height/(2*scale), y1=2*cy-y0;
-    const subtick=clamp(Number.isFinite(interpolationSeconds)?interpolationSeconds:0,0,1);
-    const far=scale<.3, grouped=Boolean(world.groups?.length);
-    const visibleGroups=(world.groups || []).filter(g=>g.x+g.width/2>=x0 && g.x-g.width/2<=x1 && g.y+g.height/2>=y0 && g.y-g.height/2<=y1);
-    const offGroups=new Set((world.groups || []).filter(g=>!effectiveGroupOnline(world,g)).map(g=>g.id));
-    for (const g of visibleGroups) drawLot(g,offGroups.has(g.id));
-    const animatedDesigns=new Set(visibleGroups.filter(g=>g.showProcess && !offGroups.has(g.id) && !far).map(g=>g.id));
-    const offNodes=new Set(world.nodes.filter(n=>n.online===false || offGroups.has(n.groupId)).map(n=>n.id));
-    const processTime=world.time+subtick;
-    let referenceBudget=180;
-    updateRoutes();
-    const pickedPipe=world.edges.find(e=>e.id===selected);
-    const calloutPipe=pickedPipe || world.edges.find(e=>e.id===hover?.edge);
+  function worldTransform(c,dpr) {
+    c.setTransform(dpr*scale,0,0,dpr*scale,(width/2-cx*scale)*dpr,(height/2-cy*scale)*dpr);
+  }
+  function markWorld(damage,x0,y0,x1,y1) {
+    damage.mark((x0-cx)*scale+width/2-2,(y0-cy)*scale+height/2-2,
+      (x1-cx)*scale+width/2+2,(y1-cy)*scale+height/2+2);
+  }
+  function markParcel(x,y,r) {markWorld(flowDamage,x-r,y-r,x+r,y+r);}
 
-    // Independent of world mass. A selection gets priority in a dense view.
-    let pipeBudget=far?96:440, unitBudget=240;
-    function paintLine(edge,highlight) {
-      const r=routes.get(edge.id);
-      if(!r || r.minX>x1+10 || r.maxX<x0-10 || r.minY>y1+10 || r.maxY<y0-10) return;
-      const idle=offNodes.has(edge.from) || offNodes.has(edge.to);
-      ctx.globalAlpha=idle && !highlight ? .45 : 1;
-      if(far || edge.schematic) {
-        ctx.lineWidth=(highlight?3.5:edge.groupId?1:1.5)/scale;
-        ctx.strokeStyle=highlight?'#ffe399':pipeInk(edge);
-        if(edge.schematic) ctx.setLineDash([6/scale,3/scale]);
-        ctx.stroke(r.path);
-        ctx.setLineDash([]);
-        if(referenceBudget && edge.schematic && !idle && animatedDesigns.has(edge.groupId))
-          referenceBudget-=drawReferenceStream(ctx,r,edge,processTime,referenceBudget);
-      } else {
-        drawPipe(ctx,r,edge,highlight,scale);
-      }
-      if(!edge.schematic && pipeBudget && (!far || (!edge.groupId && scale>.1 && r.length*scale>24))) {
-        const used=drawPipeParcels(ctx,r,edge,subtick,far?Math.min(pipeBudget,4):pipeBudget,Math.max(1.6,1.05/scale));
-        pipeBudget-=used;
-      }
-      if(highlight) {
-        // Indicate the source and outlet even in the plant overview.
-        const first=r.spans[0],end=r.spans[r.spans.length-1];
-        if(first && end) {
-          ctx.lineWidth=1.5/scale;ctx.strokeStyle='#ffe399';ctx.fillStyle='#13222b';
-          ctx.beginPath();ctx.arc(first.x,first.y,3.8/scale,0,Math.PI*2);ctx.fill();ctx.stroke();
-          const x=end.x+end.ux*end.length,y=end.y+end.uy*end.length;
-          ctx.save();ctx.translate(x,y);ctx.transform(end.ux,end.uy,-end.uy,end.ux,0,0);
-          ctx.fillStyle='#ffe399';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-8/scale,-4/scale);
-          ctx.lineTo(-8/scale,4/scale);ctx.closePath();ctx.fill();ctx.restore();
-        }
-      }
-      ctx.globalAlpha=1;
+  function paintPipeSurface(item) {
+    const {edge,r,highlight,idle}=item;
+    ctx.globalAlpha=idle && !highlight ? .45 : 1;
+    if(scale<.3 || edge.schematic) {
+      ctx.lineWidth=(highlight?3.5:edge.groupId?1:1.5)/scale;
+      ctx.strokeStyle=highlight?'#ffe399':pipeInk(edge);
+      if(edge.schematic) ctx.setLineDash([6/scale,3/scale]);
+      ctx.stroke(r.path);ctx.setLineDash([]);
+    } else drawPipe(ctx,r,edge,highlight,scale);
+    if(highlight && r.spans.length) {
+      const first=r.spans[0],end=r.spans[r.spans.length-1];
+      ctx.lineWidth=1.5/scale;ctx.strokeStyle='#ffe399';ctx.fillStyle='#13222b';
+      ctx.beginPath();ctx.arc(first.x,first.y,3.8/scale,0,Math.PI*2);ctx.fill();ctx.stroke();
+      const x=end.x+end.ux*end.length,y=end.y+end.uy*end.length;
+      ctx.save();ctx.translate(x,y);ctx.transform(end.ux,end.uy,-end.uy,end.ux,0,0);
+      ctx.fillStyle='#ffe399';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-8/scale,-4/scale);
+      ctx.lineTo(-8/scale,4/scale);ctx.closePath();ctx.fill();ctx.restore();
     }
-    for (const e of world.edges) if(e!==calloutPipe) paintLine(e,false);
-    if(calloutPipe) paintLine(calloutPipe,true);
+    ctx.globalAlpha=1;
+  }
 
-    for (const n of world.nodes) {
-      if (n.x-65>x1 || n.x+65<x0 || n.y-95>y1 || n.y+55<y0) continue;
-      const chosen=n.id===selected, idle=offNodes.has(n.id),kind=n.equipmentType || n.type;
-      ctx.save();ctx.translate(n.x,n.y);
-      if (far && (!grouped || scale<.07) && !chosen) {
-        ctx.fillStyle=idle?'#726765':n.type==='source'?'#bc8b5a':n.type==='market'?'#d8b576':'#9cb9b3';
-        ctx.fillRect(-18,-16,36,22);
-      } else if(!isPort(n) && kind!=='offsite' && (chosen || scale>=.62 || (n.groupId===selected && scale>.26))) {
-        const teaching=animatedDesigns.has(n.groupId) && !idle;
-        const budget=n.type==='design' ? Math.min(referenceBudget,teaching?16:0) :
-          chosen ? 26 : Math.min(unitBudget,scale>1?20:8);
-        const used=drawCutaway(ctx,n,subtick,budget,{offline:idle,time:processTime,teaching});
-        if(n.type==='design') referenceBudget=Math.max(0,referenceBudget-used);
-        else unitBudget=Math.max(0,unitBudget-used);
-      } else {
-        ctx.globalAlpha=idle ? .45 : 1;
-        ctx.drawImage(tile(kind),LEFT,TOP,WIDTH,HEIGHT);
-        ctx.globalAlpha=1;
-      }
-      if(storesMaterial(n) && n.capacity>0 && scale>.18) {
-        const percent=fillPercent(n), color=COLORS[n.inputs?.[0]] || '#accebb';
-        // Physical fill in tonnes/capacity, visible even for isolated tanks.
-        ctx.fillStyle='#122128';ctx.fillRect(-27,9,54,4);
-        ctx.fillStyle=color;ctx.fillRect(-27,9,54*percent/100,4);
-        ctx.lineWidth=.8;ctx.strokeStyle='#859e9b';ctx.strokeRect(-27,9,54,4);
-        if(scale>.48 || chosen) {
-          ctx.fillStyle='#d5e0dc';ctx.strokeStyle='#132025';ctx.lineWidth=2.8;
-          ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='600 10px ui-monospace, monospace';
-          const value=(percent>0 && percent<1 ? '<1' : Math.round(percent))+'%';ctx.strokeText(value,31,11);ctx.fillText(value,31,11);
-        }
-      }
+  function paintNodeLabels(n,chosen,idle,grouped,calloutPipe) {
       if(idle && scale>.25) {
         ctx.fillStyle='#9e6652';ctx.fillRect(22,-45,15,14);
         ctx.fillStyle='#f8e1c4';ctx.fillRect(26,-42,2,8);ctx.fillRect(31,-42,2,8);
@@ -391,11 +373,24 @@ export function createScene(canvas,world,handlers={}) {
           }
         }
       }
-      ctx.restore();
-    }
+  }
 
-    for (const g of visibleGroups) drawLotName(g,offGroups.has(g.id));
+  function paintGauge(n,chosen) {
+      if(storesMaterial(n) && n.capacity>0 && scale>.18) {
+        const percent=fillPercent(n), color=COLORS[n.inputs?.[0]] || '#accebb';
+        // Physical fill in tonnes/capacity, visible even for isolated tanks.
+        ctx.fillStyle='#122128';ctx.fillRect(-27,9,54,4);
+        ctx.fillStyle=color;ctx.fillRect(-27,9,54*percent/100,4);
+        ctx.lineWidth=.8;ctx.strokeStyle='#859e9b';ctx.strokeRect(-27,9,54,4);
+        if(scale>.48 || chosen) {
+          ctx.fillStyle='#d5e0dc';ctx.strokeStyle='#132025';ctx.lineWidth=2.8;
+          ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='600 10px ui-monospace, monospace';
+          const value=(percent>0 && percent<1 ? '<1' : Math.round(percent))+'%';ctx.strokeText(value,31,11);ctx.fillText(value,31,11);
+        }
+      }
+  }
 
+  function paintCaption(calloutPipe) {
     if(calloutPipe && !placement) {
       const source=byId.get(calloutPipe.from),dest=byId.get(calloutPipe.to);
       if(source && dest) {
@@ -413,9 +408,14 @@ export function createScene(canvas,world,handlers={}) {
           ctx.fillText(text,19,top+5+14*i,content-16);
         });
         ctx.restore();
+        const p=screenToWorld(10,top),q=screenToWorld(10+content,top+51);
+        return [p.x,p.y,q.x,q.y];
       }
     }
 
+  }
+
+  function paintGhost() {
     if (placement && lastPointer && !press) {
       const p=screenToWorld(lastPointer.x,lastPointer.y);
       const overlaps=(world.groups || []).some(g =>
@@ -434,6 +434,176 @@ export function createScene(canvas,world,handlers={}) {
     }
   }
 
+  function makeVisibleScene() {
+    const x0=cx-width/(2*scale), x1=2*cx-x0, y0=cy-height/(2*scale), y1=2*cy-y0;
+    const groups=world.groups || [],far=scale<.3,grouped=groups.length>0;
+    const visibleGroups=groups.filter(g=>g.x+g.width/2>=x0 && g.x-g.width/2<=x1 && g.y+g.height/2>=y0 && g.y-g.height/2<=y1);
+    const offGroups=new Set(groups.filter(g=>!effectiveGroupOnline(world,g)).map(g=>g.id));
+    const offNodes=new Set(world.nodes.filter(n=>n.online===false || offGroups.has(n.groupId)).map(n=>n.id));
+    const teaching=new Set(visibleGroups.filter(g=>g.showProcess && !offGroups.has(g.id) && !far).map(g=>g.id));
+    const calloutPipe=world.edges.find(e=>e.id===selected) || world.edges.find(e=>e.id===hover?.edge);
+    const pipes=[], live=[], units=[], gauges=[], diagrams=[];
+    const occluders=[];
+    ctx=base;ctx.setTransform(ratio,0,0,ratio,0,0);grid();worldTransform(ctx,ratio);
+    for(const g of visibleGroups) drawLot(g,offGroups.has(g.id));
+    for(const edge of world.edges) {
+      const r=routes.get(edge.id);
+      if(!r || r.minX>x1+10 || r.maxX<x0-10 || r.minY>y1+10 || r.maxY<y0-10) continue;
+      const highlight=edge===calloutPipe, idle=offNodes.has(edge.from)||offNodes.has(edge.to);
+      const item={edge,r,highlight,idle,max:far?5:18,weight:highlight?6:1+Math.min(2,r.length*scale/220),quota:0};
+      pipes.push(item);
+      if(!highlight) paintPipeSurface(item);
+      if(edge.schematic) {
+        if(!idle && teaching.has(edge.groupId)) diagrams.push({...item,max:5});
+      } else if(highlight || !far || r.length*scale>=9) live.push(item);
+    }
+    const selectedPipe=pipes.find(p=>p.highlight);
+    if(selectedPipe) paintPipeSurface(selectedPipe);
+
+    layers.beginArtwork();
+    function occupied(x0,y0,x1,y1) {
+      layers.markArtwork((x0-cx)*scale+width/2-2,(y0-cy)*scale+height/2-2,
+        (x1-cx)*scale+width/2+2,(y1-cy)*scale+height/2+2);
+    }
+    ctx=art;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);worldTransform(ctx,ratio);
+    for(const n of world.nodes) {
+      if(n.x-70>x1 || n.x+70<x0 || n.y-95>y1 || n.y+55<y0) continue;
+      occupied(n.x-83,n.y-95,n.x+83,n.y+64);
+      const kind=n.equipmentType || n.type,chosen=n.id===selected,idle=offNodes.has(n.id);
+      ctx.save();ctx.translate(n.x,n.y);
+      if(far && (!grouped || scale<.07) && !chosen) {
+        ctx.fillStyle=idle?'#726765':n.type==='source'?'#bc8b5a':n.type==='market'?'#d8b576':'#9cb9b3';
+        ctx.fillRect(-18,-16,36,22);
+      } else if(!isPort(n) && kind!=='offsite' && (chosen || scale>=.62 || (n.groupId===selected && scale>.26))) {
+        drawCutawayStatic(ctx,n);
+        const item={node:n,offline:idle,teaching:teaching.has(n.groupId)&&!idle,
+          max:chosen?30:scale>1?24:12,weight:chosen?5:1,quota:0};
+        if(n.type!=='design') units.push(item);
+        else if(item.teaching) diagrams.push(item);
+      } else {
+        ctx.globalAlpha=idle ? .45 : 1;
+        ctx.drawImage(tile(kind),LEFT,TOP,WIDTH,HEIGHT);ctx.globalAlpha=1;
+      }
+      if(storesMaterial(n) && n.capacity>0 && scale>.18) gauges.push({node:n,chosen});
+      paintNodeLabels(n,chosen,idle,grouped,calloutPipe);
+      ctx.restore();
+    }
+    for(const g of visibleGroups) {
+      const box=drawLotName(g,offGroups.has(g.id));
+      if(box) {occluders.push(box);occupied(...box);}
+    }
+    // Occlusion of animated material by an equipment badge, a lot name or
+    // the selected-line caption is resolved once per view.
+    const captionBox=paintCaption(calloutPipe);
+    if(captionBox) {occluders.push(captionBox);occupied(...captionBox);}
+    for(const unit of [...units,...diagrams.filter(v=>v.node)]) {
+      const n=unit.node;
+      unit.masks=occluders.filter(b=>b[0]<n.x+50 && b[2]>n.x-50 && b[1]<n.y+18 && b[3]>n.y-82);
+      if(unit.offline && scale>.25) unit.masks.push([n.x+22,n.y-45,n.x+37,n.y-31]);
+    }
+    layers.sealArtwork();
+    stats.visiblePipes=pipes.length;stats.staticRedraws++;
+    // These are tiny state stamps, independent of advancing stock and model time.
+    const groupStates=groups.map(g=>[g.online,g.showProcess]);
+    const nodeStates=world.nodes.map(n=>n.online);
+    const dependencies=(world.serviceDependencies || []).slice();
+    return {live,units,gauges,diagrams,far,occluders,groupStates,nodeStates,dependencies,
+      pipeOptions:{overview:scale<.24,bounds:{x0,y0,x1,y1},onDraw:markParcel},
+      eligible:[],lastTick:NaN};
+  }
+
+  function plantStateChanged(view) {
+    const groups=world.groups || [],deps=world.serviceDependencies || [];
+    if(deps.length!==view.dependencies.length || deps.some((d,i)=>d!==view.dependencies[i])) return true;
+    for(let i=0;i<groups.length;i++) if(groups[i].online!==view.groupStates[i][0] ||
+      groups[i].showProcess!==view.groupStates[i][1]) return true;
+    return world.nodes.some((n,i)=>n.online!==view.nodeStates[i]);
+  }
+
+  function clipOccluders(c,n,masks) {
+    for(const b of masks) {
+      c.beginPath();c.rect(-200,-200,400,400);c.rect(b[0]-n.x,b[1]-n.y,b[2]-b[0],b[3]-b[1]);
+      c.clip('evenodd');
+    }
+  }
+
+  function repaintDynamics(view,subtick,processTime) {
+    stats.drawnPipes=0;stats.pipeParticles=0;stats.unitParticles=0;stats.referenceParticles=0;
+    const erased=flowDamage.count>0 || overlayDamage.count>0;
+    layers.beginMotion(flowDamage,overlayDamage,dynamicRatio);
+    worldTransform(flow,dynamicRatio);worldTransform(overlay,dynamicRatio);
+    if(view.lastTick!==world.time) {
+      view.lastTick=world.time;
+      view.eligible.length=0;
+      for(const item of view.live) {
+        if(item.edge.cells.some(cell=>cell.some(mass=>mass>1e-10))) view.eligible.push(item);
+      }
+      // At plant scale, a scan sample often fits in two pixels. Scale its
+      // quota with display area; all occupied lines share that quota over time.
+      const overviewLimit=clamp(Math.round(width*height/9500),24,96);
+      const limit=view.far ? Math.min(budget.pipeParticles,overviewLimit,Math.ceil(budget.pipeParticles*.24)) : budget.pipeParticles;
+      assignQuotas(view.eligible,limit,world.time);
+      assignQuotas(view.units,budget.unitParticles,world.time);
+      assignQuotas(view.diagrams,budget.referenceParticles,world.time);
+    }
+    for(const item of view.eligible) {
+      if(!item.quota) continue;
+      flow.globalAlpha=item.idle && !item.highlight ? .45 : 1;
+      const used=drawPipeParcels(flow,item.r,item.edge,subtick,item.quota,Math.max(1.6,1.05/scale),view.pipeOptions);
+      stats.pipeParticles+=used;
+      if(used) stats.drawnPipes++;
+    }
+    flow.globalAlpha=1;
+    function drawInside(item) {
+      const n=item.node;
+      overlay.save();overlay.translate(n.x,n.y);
+      clipOccluders(overlay,n,item.masks);
+      const used=drawCutawayOverlay(overlay,n,subtick,item.quota,{
+        offline:item.offline,time:processTime,teaching:item.teaching});
+      overlay.restore();
+      if(used>0 || storesMaterial(n) || n.process==='coking')
+        markWorld(overlayDamage,n.x-49,n.y-82,n.x+49,n.y+16);
+      return used;
+    }
+    for(const item of view.diagrams) if(item.edge && item.quota>0) {
+      stats.referenceParticles+=drawReferenceStream(flow,item.r,item.edge,processTime,item.quota);
+      markWorld(flowDamage,item.r.minX-5,item.r.minY-5,item.r.maxX+5,item.r.maxY+5);
+    }
+    layers.coverPipes(flowDamage);
+    worldTransform(overlay,dynamicRatio);
+    for(const item of view.units) stats.unitParticles+=drawInside(item);
+    for(const item of view.diagrams) if(item.node && item.quota>0) stats.referenceParticles+=drawInside(item);
+    ctx=overlay;
+    for(const {node:n,chosen} of view.gauges) {
+      ctx.save();ctx.translate(n.x,n.y);
+      paintGauge(n,chosen);ctx.restore();
+      markWorld(overlayDamage,n.x-29,n.y+4,n.x+65,n.y+19);
+    }
+    if(placement && lastPointer && !press) {
+      paintGhost();
+      const p=screenToWorld(lastPointer.x,lastPointer.y);
+      markWorld(overlayDamage,p.x-placement.width/2-5/scale,p.y-placement.height/2-5/scale,
+        p.x+placement.width/2+5/scale,p.y+placement.height/2+5/scale);
+    }
+    ctx=base;
+    return erased || overlayDamage.count>0 || flowDamage.count>0;
+  }
+
+  function draw(interpolationSeconds=world.remainder ?? 0) {
+    updateSize();
+    if(!width || !height) return false;
+    updateRoutes();
+    if(!sceneDirty && cached && plantStateChanged(cached)) sceneDirty=true;
+    const subtick=clamp(Number.isFinite(interpolationSeconds)?interpolationSeconds:0,0,1);
+    const time=world.time+subtick;
+    if(!sceneDirty && !overlayDirty && time===lastDrawTime) return false;
+    const rebuilt=sceneDirty || !cached;
+    if(rebuilt) {cached=makeVisibleScene();sceneDirty=false;}
+    const painted=repaintDynamics(cached,subtick,time);
+    lastDrawTime=time;overlayDirty=false;
+    if(rebuilt || painted) stats.frames++;
+    return rebuilt || painted;
+  }
   function mousePoint(event) {
     const rect=canvas.getBoundingClientRect();
     return {x:event.clientX-rect.left,y:event.clientY-rect.top};
@@ -449,35 +619,40 @@ export function createScene(canvas,world,handlers={}) {
     if (e.button!==0 && e.button!==1 && e.button!==2) return;
     const p=mousePoint(e);
     pointers.set(e.pointerId,p);
+    if(placement) invalidateOverlay();
     canvas.setPointerCapture(e.pointerId);
     if (pointers.size===2) {pinchStart(); return;}
     press={p,cx,cy,drag:false,button:e.button};
   });
   canvas.addEventListener('pointermove',e=>{
     const p=mousePoint(e);lastPointer=p;
+    if(placement) invalidateOverlay();
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId,p);
     if (pinch && pointers.size>=2) {
       const [a,b]=pointers.values();
       scale=clamp(pinch.scale*Math.hypot(b.x-a.x,b.y-a.y)/pinch.dist,Math.min(fitScale,MIN_SCALE),MAX_SCALE);
       cx=pinch.anchor.x-((a.x+b.x)/2-width/2)/scale;
       cy=pinch.anchor.y-((a.y+b.y)/2-height/2)/scale;
-      autoFit=false;handlers.onZoom?.(scale); return;
+      autoFit=false;invalidate();handlers.onZoom?.(scale); return;
     }
     if (press) {
       const dx=p.x-press.p.x,dy=p.y-press.p.y;
       if (Math.hypot(dx,dy)>4) press.drag=true;
       if (press.drag) {
         cx=press.cx-dx/scale; cy=press.cy-dy/scale;autoFit=false;
-        canvas.style.cursor='grabbing';hover=null;
+        canvas.style.cursor='grabbing';hover=null;invalidate();
       }
     } else {
-      hover=pick(screenToWorld(p.x,p.y));
+      const next=pick(screenToWorld(p.x,p.y));
+      if(next.node!==hover?.node || next.group!==hover?.group || next.edge!==hover?.edge) invalidate();
+      hover=next;
       canvas.style.cursor=mode==='pan'?'grab':mode==='select'?(hover.node || hover.edge || hover.group?'pointer':'grab'):'crosshair';
     }
   });
   function release(e,fire) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
+    if(placement) invalidateOverlay();
     if (pinch) {
       if (pointers.size<2) pinch=null;
       press=null; return;
@@ -496,7 +671,7 @@ export function createScene(canvas,world,handlers={}) {
   canvas.addEventListener('pointerup',e=>release(e,true));
   canvas.addEventListener('pointercancel',e=>release(e,false));
   canvas.addEventListener('lostpointercapture',e=>release(e,false));
-  canvas.addEventListener('pointerleave',()=>{lastPointer=null;hover=null;});
+  canvas.addEventListener('pointerleave',()=>{lastPointer=null;if(hover || placement)invalidate();hover=null;});
   canvas.addEventListener('dblclick',e=>{
     if(mode!=='select') return;
     const p=mousePoint(e),hit=pick(screenToWorld(p.x,p.y));
@@ -511,15 +686,20 @@ export function createScene(canvas,world,handlers={}) {
     zoom(Math.exp(-clamp(delta,-200,200)*.0025),p.x,p.y);
   },{passive:false});
 
+  function onResize() {sizeDirty=true;invalidate();}
+  const resizeObserver=typeof ResizeObserver==='function' ? new ResizeObserver(onResize) : null;
+  if(resizeObserver) resizeObserver.observe(canvas);
+  window.addEventListener('resize',onResize);
   updateSize();
   return {
-    draw,
+    draw,invalidate,setRenderBudget,
+    getRenderStats() {return {...stats,compact:layers.compact,pixelRatio:ratio,particlePixelRatio:dynamicRatio};},
     zoomBy(factor) {if (factor>0) zoom(factor);},
     fit() {focus(null);},
     focus, focusGroup:focus, focusNode:focus,
-    select(id) {selected=id;},
+    select(id) {if(selected!==id) {selected=id;invalidate();}},
     setMode(next) {
-      mode=next || 'select';
+      mode=next || 'select';invalidate();
       placement=isBlueprintType(mode) ? designGroupSpec(mode) : GROUP_TYPES[mode] || null;
       canvas.style.cursor=mode==='select' || mode==='pan'?'grab':'crosshair';}
   };
