@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cards } from './catalog.mjs';
-import { designGroupSpec, insertBlueprint } from './blueprint.mjs';
+import { cards, offsites, offsiteById } from './catalog.mjs';
+import { designGroupSpec, insertBlueprint, isBlueprintType } from './blueprint.mjs';
 
 test('each engineering card places all named apparatus and documented streams inside its boundary', () => {
   for (const card of cards) {
@@ -80,4 +80,53 @@ test('qualitative tracer colours and motion follow source classes, budget and mo
   const edge = {streamType:'h2'};
   assert.equal(drawReferenceStream(ctx, route, edge, 1, 2), 2);
   assert.equal(ctx.fillStyle, streamColor('h2'));
+});
+
+test('каждый код ОЗХ размещается по категории и сохраняет проектную доступность', async () => {
+  const { buildGroup, createWorld, isNodeOnline, removeGroup, setGroupOnline, step, totals } = await import('./engine.mjs');
+  const controls = createWorld();
+  const expanded = structuredClone(controls);
+  assert.equal(new Set(offsites.map(item => item.groupId)).size, 13);
+  assert.equal(offsites.length, 114);
+  for (const [index, item] of offsites.entries()) {
+    const type = 'offsite:' + item.id;
+    assert.ok(isBlueprintType(type));
+    const spec = designGroupSpec(type);
+    const group = buildGroup(expanded, type, 200000 + index * 1000, -1000);
+    const member = expanded.nodes.find(n => n.groupId === group.id);
+    assert.deepEqual([member.label, member.description, member.stageName], [item.name, item.service, item.group]);
+    assert.equal(spec.offsiteId, group.offsiteId);
+    assert.equal(member.offsiteId, item.id);
+    assert.ok(group.qualitative && isNodeOnline(expanded, member));
+    assert.deepEqual(member.inputs, []);
+    assert.deepEqual(member.outputs, []);
+    assert.equal(member.nominalRate, 0);
+    assert.ok(offsiteById(member.offsiteId).equipment && offsiteById(group.offsiteId).metric);
+    setGroupOnline(expanded, group.id, false);
+    assert.equal(isNodeOnline(expanded, member), false);
+  }
+  const restored = JSON.parse(JSON.stringify(expanded));
+  const placed = restored.groups.filter(group => group.qualitative && group.offsiteId);
+  assert.equal(placed.length, 114);
+  for (const group of placed) {
+    assert.equal(group.online, false);
+    setGroupOnline(restored, group.id, true);
+    assert.ok(isNodeOnline(restored, restored.nodes.find(n => n.groupId === group.id)));
+  }
+  step(controls, 20);
+  step(restored, 20);
+  assert.deepEqual(totals(restored), totals(controls));
+  assert.equal(restored.cash, controls.cash);
+  for (const group of placed) removeGroup(restored, group.id);
+  assert.deepEqual(restored.groups, controls.groups);
+  assert.deepEqual(restored.nodes, controls.nodes);
+  assert.deepEqual(restored.edges, controls.edges);
+});
+
+test('неизвестный код ОЗХ отклоняется до размещения', () => {
+  const world = { groups: [], nodes: [], edges: [], nextId: 1 };
+  assert.throws(() => insertBlueprint(world, 'offsite:Z99', 0, 0), /каталоге/);
+  assert.deepEqual(world, { groups: [], nodes: [], edges: [], nextId: 1 });
+  assert.equal(isBlueprintType('column'), false);
+  assert.equal(designGroupSpec('card:1.02'), designGroupSpec('1.02'));
 });

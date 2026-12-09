@@ -22,7 +22,14 @@ export function createLibrary(onPlace) {
   let chosen = '1.02';
   function render() {
     const isProcess = kind.value === 'cards';
-    const list = isProcess ? searchCards(search.value.trim()) : searchOffsites(search.value.trim());
+    const all = isProcess ? cards : offsites;
+    const groups = byId('library-group');
+    if(groups.dataset.kind!==kind.value){
+      groups.replaceChildren(new Option('Все категории',''),...Array.from(new Set(all.map(c=>c.group)),name=>new Option(name,name)));
+      groups.dataset.kind=kind.value;
+    }
+    const matches = isProcess ? searchCards(search.value.trim()) : searchOffsites(search.value.trim());
+    const list = groups.value ? matches.filter(item=>item.group===groups.value) : matches;
     if (!list.some(item => item.id === chosen)) chosen = list[0]?.id;
     const current = list.find(item => item.id === chosen);
     byId('library-count').textContent = list.length+' / '+(isProcess ? cards : offsites).length;
@@ -33,7 +40,8 @@ export function createLibrary(onPlace) {
     }
     const header = '<div class="ref-code">'+escapeText(current.group)+' · '+escapeText(current.id)+'</div><h2>'+escapeText(current.name)+'</h2>';
     if (!isProcess) {
-      detail.innerHTML = header+referenceText('Оборудование',current.equipment)+referenceText('Назначение',current.service)+referenceText('Учёт',current.metric)+referenceSources(current.sources);
+      detail.innerHTML = header+'<button class="action" data-place="offsite">Разместить справочный объект ОЗХ</button>'+referenceText('Оборудование',current.equipment)+referenceText('Назначение',current.service)+referenceText('Учёт',current.metric)+referenceSources(current.sources);
+      detail.querySelector('[data-place]').onclick=()=>onPlace(current.id,false);
       return;
     }
     const active = ['1.02','4.10'].includes(current.id);
@@ -60,10 +68,10 @@ export function createLibrary(onPlace) {
     chosen=button.dataset.id; render(); detail.scrollTop=0;
   });
   search.addEventListener('input',render);
+  byId('library-group').addEventListener('change',render);
   kind.addEventListener('change',()=>{search.value='';render();});
   return {render, openCard(id) {
-    if (!cardById(id)) return;
-    kind.value='cards';search.value='';chosen=id;render();
+    kind.value=cardById(id)?'cards':'offsites';search.value='';byId('library-group').value='';chosen=id;render();
     results.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
   }};
 }

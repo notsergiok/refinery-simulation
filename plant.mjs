@@ -1,13 +1,13 @@
 // Working block templates. Each entry is instantiated as an independent
 // inventory, with an inlet material mask, a rate limit and outgoing pipes.
 // Coordinates are schematic. Inventories and transport times are game scales.
+import { SCENARIO_GROUPS, START_GROUPS, START_LINKS } from './scenario-plant.mjs';
+
 const crude = [0];
-const gas = [1];
 const naphtha = [2];
 const distillates = [3];
 const fuelOil = [4];
 const brokenResidue = [5];
-const lpg = [6];
 const top = [1, 2, 6];
 const cracked = [1, 2, 3, 5];
 const cduRate = 6e6 / (8000 * 3600);
@@ -62,7 +62,7 @@ const equipmentOperations = {
 };
 
 export function apparatusDescription(node) {
-  return operations[node.type]?.[node.key] || equipmentOperations[node.equipmentType];
+  return node.description || SCENARIO_GROUPS[node.type]?.units.find(unit => unit.key === node.key)?.description || operations[node.type]?.[node.key] || equipmentOperations[node.equipmentType];
 }
 
 function unit(key, label, equipmentType, x, y, inputs, outputs = inputs, process = 'transfer', capacity = 6, nominalRate) {
@@ -70,41 +70,7 @@ function unit(key, label, equipmentType, x, y, inputs, outputs = inputs, process
 }
 function link(from, to, kind = 'liquid', throughput, label) { return {from, to, kind, throughput, label}; }
 
-const grades = [
-  {key:'lpg', short:'СУГ', mat:lpg, asset:'sphere', vessel:'Сфера СУГ', pump:'Насос СУГ', rack:'Герметичный налив СУГ', post:'rackLpg', ref:'P05/L07'},
-  {key:'nap', short:'Нафта', mat:naphtha, asset:'productTank', vessel:'Резервуар нафты', pump:'Насос нафты', rack:'Эстакада налива нафты', post:'rackLight', ref:'P06/L05'},
-  {key:'dist', short:'Дистилляты', mat:distillates, asset:'productTank', vessel:'Резервуар дистиллятов', pump:'Насос дистиллятов', rack:'Эстакада дистиллятов', post:'rackLight', ref:'P06/L05'},
-  {key:'heavy', short:'Мазут', mat:fuelOil, asset:'heatedTank', vessel:'Подогреваемый РВС мазута', pump:'Насос мазута', rack:'Обогреваемый налив мазута', post:'rackHot', ref:'P08/L05'},
-  {key:'residue', short:'Остаток', mat:brokenResidue, asset:'heatedTank', vessel:'РВС остатка висбрекинга', pump:'Насос остатка', rack:'Обогреваемый налив остатка', post:'rackHot', ref:'P08/L05'}
-];
-
-const storageUnits = [], storageLinks = [], salesUnits = [], salesLinks = [];
-for (const [i, grade] of grades.entries()) {
-  const {key, mat} = grade;
-  const y = (i - 2) * 124;
-  storageUnits.push(unit(key, grade.vessel, grade.asset, -88, y, mat, mat, 'transfer', key === 'lpg' ? 45 : 140),
-    unit(key + 'Out', grade.pump, 'pump', 92, y, mat));
-  storageLinks.push(link(key, key + 'Out'));
-  const loadY = (i - 1.5) * 120;
-  salesUnits.push(unit(key + 'In', 'Учёт · ' + grade.short, 'meter', -105, loadY, mat),
-    unit(key, grade.rack, grade.post, 105, loadY, mat, [], 'sale', 16));
-  salesLinks.push(link(key + 'In', key));
-}
-salesUnits.push(unit('gasIn','Газовый коллектор','vessel',-105,-300,gas),
-  unit('gas','Сдача топливного газа','meter',105,-300,gas,[],'sale',14));
-salesLinks.push(link('gasIn','gas','gas'));
-
-// Sources: NPZ_engineering.json cards 1.02 (CDU), 4.10 (soaker
-// visbreaker), offsites P01–03/05/06/08, L02/03/05/07. CDU R01 and
-// visbreaker R11 yields are applied only in their specific apparatus.
-export const GROUP_TYPES = {
-  source: {label:'Сырьевой парк', cost:400000, width:530,height:390, nominalRate:cduRate, reference:'P01 / P02',
-    units:[
-      unit('inlet','Узел приёма нефти','meter',-160,0,[],crude,'source',25),
-      unit('north','Сырьевой резервуар А','crudeTank',0,-70,crude,crude,'transfer',120),
-      unit('south','Сырьевой резервуар Б','crudeTank',0,70,crude,crude,'transfer',120),
-      unit('out','Сырьевой насос','pump',160,0,crude)
-    ], links:[link('inlet','north'),link('inlet','south'),link('north','out'),link('south','out')]},
+const legacy = {
   column: {label:'Атмосферная перегонка',cost:1400000,width:1040,height:500,nominalRate:cduRate,reference:'1.02 · R01',
     units:[
       unit('feed','Сырьевой теплообменник','exchanger',-400,0,crude),
@@ -133,27 +99,12 @@ export const GROUP_TYPES = {
     ], links:[link('feed','heater'),link('heater','soaker'),link('soaker','quench','all'),link('quench','split','all'),
       link('split','over','all'),link('split','side'),link('split','bottom'),
       link('side','recycle','liquid',0.06,'Газойль квенча'),link('recycle','quench','liquid',0.06,'Возврат на охлаждение')]},
-  tank: {label:'Товарный парк',cost:230000,width:420,height:750,nominalRate:0.3,reference:'P03 / P05 / P06 / P08',
-    units:storageUnits, links:storageLinks},
-  market: {label:'Узел отгрузки',cost:300000,width:480,height:880,nominalRate:0.4,reference:'L03 / L05 / L07',
-    units:salesUnits, links:salesLinks}
 };
 
-export const INITIAL_GROUPS = [
-  ['source',-1140,-170], ['column',-300,-170], ['cracker',-240,400], ['tank',600,180], ['market',1130,180]
-];
-
-export const INITIAL_LINKS = [
-  ['source','out','column','feed','liquid'],
-  ['column','drum','market','gasIn','gas'],
-  ['column','drum','tank','lpg','liquid'],
-  ['column','drum','tank','nap','liquid'],
-  ['column','cool','tank','dist','liquid'],
-  ['column','bottom','cracker','feed','liquid'],
-  ['column','bottom','tank','heavy','liquid'],
-  ['cracker','over','market','gasIn','gas'],
-  ['cracker','over','tank','nap','liquid'],
-  ['cracker','side','tank','dist','liquid'],
-  ['cracker','bottom','tank','residue','liquid'],
-  ...grades.map(({key}) => ['tank',key+'Out','market',key+'In','liquid'])
-];
+export const GROUP_TYPES = {
+  ...SCENARIO_GROUPS,
+  column: legacy.column,
+  cracker: legacy.cracker,
+};
+export const INITIAL_GROUPS = START_GROUPS;
+export const INITIAL_LINKS = START_LINKS;

@@ -1,6 +1,6 @@
 // Named equipment and connections come directly from the source model, including
 // separately identified side streams and recycle loops. Coordinates belong to the game.
-import { cardById } from './catalog.mjs';
+import { cardById, offsiteById } from './catalog.mjs';
 
 const CELL_X = 192;
 const CELL_Y = 142;
@@ -63,20 +63,53 @@ function layoutCard(card) {
   return { id: card.id, label: card.name, width, height, nodes, links };
 }
 
-export function designGroupSpec(id) {
-  if (layouts.has(id)) return layouts.get(id);
-  const card = cardById(id);
-  if (!card) throw new Error('В инженерном каталоге нет такой установки.');
-  const spec = layoutCard(card);
-  layouts.set(id, spec);
+// Unlike the working offsites in the starter plant, a registry object records
+// equipment, its role and a readiness criterion. Only its online flag is simulated.
+const offsiteSprites = {
+  P01: 'meter', P02: 'crudeTank', P03: 'tank', P04: 'productTank', P05: 'sphere',
+  P06: 'productTank', P07: 'productTank', P08: 'heatedTank', P09: 'tank', P10: 'mixer',
+  L02: 'pump', L05: 'rack', W01: 'pump', W08: 'cooler', T04: 'boiler',
+  T06: 'exchanger', G01: 'compressor', G02: 'compressor', F01: 'tank', F02: 'pump',
+};
+
+function layoutOffsite(item) {
+  return {
+    id: 'offsite:' + item.id, offsiteId: item.id, label: item.name, width: 280, height: 190,
+    nodes: [{
+      key: item.id, label: item.name, description: item.service, stageName: item.group,
+      equipmentType: offsiteSprites[item.id] || 'offsite', x: 0, y: 0,
+    }],
+    links: [],
+  };
+}
+
+export function isBlueprintType(type) {
+  return typeof type === 'string' && (type.startsWith('card:') || type.startsWith('offsite:'));
+}
+
+export function designGroupSpec(type) {
+  const key = isBlueprintType(type) ? type : 'card:' + type;
+  if (layouts.has(key)) return layouts.get(key);
+  let spec;
+  if (key.startsWith('offsite:')) {
+    const item = offsiteById(key.slice('offsite:'.length));
+    if (!item) throw new Error('В инженерном каталоге нет такого объекта ОЗХ.');
+    spec = layoutOffsite(item);
+  } else {
+    const card = cardById(key.slice('card:'.length));
+    if (!card) throw new Error('В инженерном каталоге нет такой установки.');
+    spec = layoutCard(card);
+  }
+  layouts.set(key, spec);
   return spec;
 }
 
-export function insertBlueprint(world, cardId, x, y, materialCount = 7) {
-  const spec = designGroupSpec(cardId);
+export function insertBlueprint(world, type, x, y, materialCount = 7) {
+  const spec = designGroupSpec(type);
+  const reference = spec.offsiteId ? {offsiteId: spec.offsiteId, online: true} : {cardId: spec.id};
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Укажите место на схеме.');
   const group = {
-    id: 'B-' + world.nextId++, type: 'design', cardId, qualitative: true,
+    id: 'B-' + world.nextId++, type: 'design', ...reference, qualitative: true,
     label: spec.label, x, y, width: spec.width, height: spec.height,
   };
   const idMap = new Map();
@@ -85,7 +118,7 @@ export function insertBlueprint(world, cardId, x, y, materialCount = 7) {
     const id = 'A-' + world.nextId++;
     idMap.set(point.key, id);
     world.nodes.push({
-      id, groupId: group.id, type: 'design', process: 'design', cardId,
+      id, groupId: group.id, type: 'design', process: 'design', ...reference,
       apparatusId: point.key, label: point.label, stageName: point.stageName,
       description: point.description, equipmentType: point.equipmentType,
       x: x + point.x, y: y + point.y, stock: Array(materialCount).fill(0),

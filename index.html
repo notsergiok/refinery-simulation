@@ -9,30 +9,20 @@
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
-  <header class="masthead">
-    <div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>ФРАКЦИЯ</strong><span class="brand-sub">Симулятор НПЗ</span></div>
-    <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active"><i data-icon="map"></i>Схема завода</button><button id="balance-tab" class="nav-tab"><i data-icon="chart"></i>Баланс</button><button id="library-tab" class="nav-tab"><i data-icon="book"></i>Справочник</button></nav>
-    <button class="help-icon" id="help" title="Управление" aria-label="Справка по управлению">?</button>
+  <header class="masthead control-bar">
+    <h1 class="brand" title="Фракция · НПЗ Urals"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>ФРАКЦИЯ</strong></h1>
+    <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button><button id="balance-tab" class="nav-tab" title="Баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button><button id="library-tab" class="nav-tab" title="Инженерный справочник" aria-label="Инженерный справочник"><i data-icon="book"></i><span>Справочник</span></button></nav>
+    <div class="commands">
+      <div class="clock"><i data-icon="clock"></i><time id="clock">00:00:00</time></div>
+      <div class="time-controls"><button id="pause" aria-label="Приостановить моделирование" title="Пауза · Пробел"><i data-icon="pause"></i></button><button id="speed" title="Изменить скорость моделирования">1×</button></div>
+      <button id="build-toggle" class="action" aria-label="Строительство" title="Строительство"><i data-icon="build"></i><span>Строительство</span></button>
+      <button class="help-icon" id="help" title="Управление" aria-label="Справка по управлению">?</button>
+    </div>
   </header>
   <main>
-    <div class="pagehead">
-      <div><div class="live" id="live"><i></i><span>Моделирование</span></div><h1>Северный НПЗ</h1></div>
-      <div class="commands">
-        <div class="clock"><i data-icon="clock"></i><time id="clock">00:00:00</time></div>
-        <div class="time-controls"><button id="pause" aria-label="Приостановить моделирование" title="Пауза · Пробел"><i data-icon="pause"></i></button><button id="speed" title="Изменить скорость моделирования">1×</button></div>
-        <button id="build-toggle" class="action"><i data-icon="build"></i><span>Строительство</span></button>
-      </div>
-    </div>
-    <section class="metrics" aria-label="Показатели завода">
-      <div class="metric"><label><i data-icon="input"></i>Поступило сырья</label><strong id="metric-input">0 <small>т</small></strong></div>
-      <div class="metric"><label><i data-icon="output"></i>Отгружено</label><strong id="metric-sold">0 <small>т</small></strong></div>
-      <div class="metric"><label><i data-icon="tank"></i>Запас на заводе</label><strong id="metric-stock">0 <small>т</small></strong></div>
-      <div class="metric"><label><i data-icon="finance"></i>Денежный остаток</label><strong id="metric-cash">0 <small>₽</small></strong></div>
-    </section>
     <section id="workspace">
       <div class="panel map-panel">
-        <div class="panel-head"><h2><i data-icon="map"></i>Технологическая схема</h2><span class="subtle mono" id="map-count"></span></div>
-        <div class="map-nav"><label for="installation-select">Установка</label><select id="installation-select" aria-label="Перейти к установке"></select></div>
+        <div class="map-nav"><label for="installation-select">НПЗ · Urals</label><select id="installation-select" aria-label="Перейти к установке"></select><span class="subtle mono" id="map-count"></span><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i></button></div>
         <div class="map-area">
           <canvas id="plant" tabindex="0" aria-label="Карта НПЗ. Выберите установку или трубопровод для осмотра."></canvas>
           <div class="map-tools" aria-label="Инструменты карты"><button class="selected" id="select-tool" title="Выбрать объект" aria-label="Выбрать объект"><i data-icon="cursor"></i></button><button id="pan-tool" title="Перемещать карту" aria-label="Перемещать карту"><i data-icon="pan"></i></button></div>
@@ -42,30 +32,37 @@
         <div class="legend" id="legend" aria-label="Условные обозначения"></div>
       </div>
       <aside class="panel inspector">
-        <div class="panel-head"><h2><i data-icon="inspect"></i><span id="aside-title">Инспектор</span></h2><span id="aside-tag" class="tag">ОБЪЕКТ</span></div>
+        <div class="panel-head"><h2><i data-icon="inspect"></i><span id="aside-title">Инспектор</span></h2><span id="aside-tag" class="tag">ОБЪЕКТ</span><button id="close-inspector" title="Скрыть панель" aria-label="Скрыть панель">×</button></div>
         <div id="inspector"></div>
       </aside>
     </section>
     <section class="panel" id="balance" hidden>
       <div class="panel-head"><h2><i data-icon="chart"></i>Баланс завода</h2></div>
-      <div class="balance-grid"><div><h3>Материальный баланс</h3><div id="mass-ledger"></div></div><div><h3>Экономика</h3><div id="cash-ledger"></div></div><div><h3>Ресурсы атмосферной перегонки</h3><p class="ledger-note">С начала моделирования</p><div id="utility-ledger"></div></div><div><h3>Отгрузка по продуктам</h3><div id="products-ledger"></div></div></div>
+          <section class="metrics" aria-label="Показатели завода">
+      <div class="metric"><label><i data-icon="input"></i>Приём нефти Urals</label><strong id="metric-input">0 <small>т</small></strong></div>
+      <div class="metric"><label><i data-icon="output"></i>Отгружено</label><strong id="metric-sold">0 <small>т</small></strong></div>
+      <div class="metric"><label><i data-icon="tank"></i>Запас на заводе</label><strong id="metric-stock">0 <small>т</small></strong></div>
+      <div class="metric"><label><i data-icon="finance"></i>Денежный остаток</label><strong id="metric-cash">0 <small>₽</small></strong></div>
+    </section>
+      <div class="balance-grid"><div><h3>Материальный баланс</h3><div id="mass-ledger"></div></div><div><h3>Экономика</h3><div id="cash-ledger"></div></div><div><h3>Ресурсы атмосферной перегонки</h3><p class="ledger-note">С начала моделирования</p><div id="utility-ledger"></div></div><div><h3>Отгрузка по продуктам</h3><div id="products-ledger"></div></div><div><h3>Собственные нужды и вывод</h3><div id="offsite-ledger"></div></div></div>
+      <div id="production-impact" hidden></div>
     </section>
     <section class="panel" id="library" hidden>
       <div class="panel-head"><h2><i data-icon="book"></i>Инженерный справочник</h2><span class="mono subtle" id="library-count"></span></div>
       <div class="library-grid">
-        <div class="reference-index"><div class="library-filters"><select id="library-kind" aria-label="Раздел справочника"><option value="cards">Технологические установки</option><option value="offsites">Общезаводское хозяйство</option></select><input id="library-search" type="search" placeholder="Поиск по названию, аппарату, сырью…" aria-label="Поиск по справочнику"></div><div id="library-results"></div></div>
+        <div class="reference-index"><div class="library-filters"><select id="library-kind" aria-label="Раздел справочника"><option value="cards">Технологические установки</option><option value="offsites">Общезаводское хозяйство</option></select><select id="library-group" aria-label="Категория справочника"></select><input id="library-search" type="search" placeholder="Поиск по названию, аппарату, сырью…" aria-label="Поиск по справочнику"></div><div id="library-results"></div></div>
         <article id="library-detail"></article>
       </div>
     </section>
-    <footer><span><i class="indicator"></i><span id="footer-status">Модель активна</span></span><span id="save-status"></span></footer>
+
   </main>
   <div id="toast" role="status" hidden></div>
   <dialog id="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><h2 id="help-title">Сценарий завода</h2>
-    <p>Атмосферная перегонка рассчитана на 6 млн т нефти за 8 000 часов в год. Начальная подача составляет 675 т/ч при номинале 750 т/ч.</p>
-    <p>Состав продуктов рассчитан по балансам R01 (атмосферная перегонка) и R11 (висбрекинг) из «Песочницы НПЗ». Выходы на 100 т сырья показаны в инспекторах атмосферной колонны и камеры выдержки.</p>
-    <p>Расход ресурсов атмосферной перегонки учитывается по карточке 1.02. Цены оборудования, сырья и продукции заданы для игрового сценария.</p>
+    <p>НПЗ принимает 625 т Urals в час, или 5 млн т за 8 000 часов в год. Сценарий включает две ЭЛОУ-АВТ, замедленное коксование, подготовку бензиновых компонентов, смешение и производство дизельного топлива. ОЗХ снабжает завод, хранит и отгружает продукцию.</p>
+    <p>В инспекторе можно изменить нагрузку или вывести оборудование из работы. В разделе «Баланс» сравниваются показатели до и после последнего переключения. Цены оборудования, сырья и продукции заданы для игрового сценария.</p>
+    <p id="save-status" class="quiet"></p>
     <div id="prior-save" hidden><button id="download-prior">Скачать сохранение предыдущей версии</button></div>
-    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом или кнопками + и −.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. Для прокладки линии укажите сначала отправителя, затем получателя.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Кнопка × меняет скорость.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
+    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом или кнопками + и −.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. После размещения выберите вход установки, среду и подходящий источник. Во вкладке «Выходы» можно подключить продукт к получателю. Открыть это меню повторно можно из инспектора.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Кнопка × меняет скорость от 1× до 300×.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
   <dialog id="remove-dialog" role="dialog" aria-modal="true" aria-labelledby="remove-title"><h2 id="remove-title">Демонтаж</h2><p id="remove-info"></p><form method="dialog"><button value="cancel">Отмена</button><button value="remove" class="danger">Демонтировать</button></form></dialog>
 </body>
 </html>

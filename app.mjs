@@ -1,22 +1,27 @@
-import { TYPES, GROUP_TYPES, MATERIALS, COLORS, createWorld, buildGroup, connect, removeGroup, removeNode, removeEdge, setLoad, step, totals } from './engine.mjs';
+import { TYPES, GROUP_TYPES, MATERIALS, COLORS, createWorld, buildGroup, connect, removeGroup, removeNode, removeEdge, setLoad, setGroupOnline, setNodeOnline, isNodeOnline, effectiveGroupOnline, serviceBlockers, setServiceDependency, fillPercent, step, totals } from './engine.mjs';
 import { apparatusDescription } from './plant.mjs';
-import { designGroupSpec } from './blueprint.mjs';
+import { scenarioOperation } from './scenario-operations.mjs';
+import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
 import { createLibrary, escapeText } from './library-view.mjs';
-import { cardById, streamLegend } from './catalog.mjs';
+import { cards, offsites, cardById, offsiteById, streamLegend } from './catalog.mjs';
 import { createScene } from './canvas.mjs';
 import { utilityDemand } from './utility.mjs';
-import { drawEquipment } from './sprites.mjs';
+import { drawCutaway } from './cutaway-particles.mjs';
+import { renderConnections } from './connections-view.mjs';
+import { beginProductionComparison, renderProductionComparison } from './production-monitor.mjs';
+import { M } from './scenario-data.mjs';
+import { URALS_ASSAY, URALS_CUTS, URALS_QUALITY_REFERENCE } from './urals-assay.mjs';
 
 const $ = id => document.getElementById(id);
-const priorKey = 'fraktsiya.world.cdu-r01-visbreaking-r11-v1';
-const scenarioId = 'equipment-cdu-r01-visbreaking-r11-v1';
-const saveVersion = 3;
+const priorKeys = ['fraktsiya.world.equipment-cdu-r01-visbreaking-r11-v1','fraktsiya.world.cdu-r01-visbreaking-r11-v1'];
+const scenarioId = 'urals-dual-avt-5mt-v1';
+const saveVersion = 4;
 const storageKey = 'fraktsiya.world.' + scenarioId;
 const fmt = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
 const money = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 0});
 const sum = numbers => numbers.reduce((a,b) => a+b, 0);
 const amount = (n, unit) => (unit === '₽' ? money : fmt).format(n) + ' ' + unit;
-const pipeNames = {all:'Универсальная линия',gas:'Газопровод',liquid:'Жидкостная линия'};
+const pipeNames = {all:'Универсальная линия',gas:'Газопровод',liquid:'Жидкостная линия',heavy:'Линия тяжёлого продукта',solid:'Транспорт твёрдого продукта'};
 const iconPaths = {
   book:'M2 4h7l3 2 3-2h7v15h-7l-3 2-3-2H2z M12 6v14',
   map:'M3 4h6v5H3z M15 15h6v5h-6z M6 9v8h9 M9 6h9v9',
@@ -55,8 +60,8 @@ function restore(){
     const stock=a=>Array.isArray(a)&&a.length===MATERIALS.length&&a.every(v=>finite(v)&&v>=0);
     const validID=id=>typeof id==='string' && /^[a-zA-Z0-9._:-]+$/.test(id);
     const nonnegative=v=>finite(v)&&v>=0;
-    if(!Array.isArray(w.nodes)||!Array.isArray(w.groups)||!Array.isArray(w.edges)||!stock(w.soldByMaterial))return null;
-    const counters=['time','remainder','distilledTonnes','cash','nextId','input','sold','recovered','initial','revenue','purchases','operating','construction'];
+    if(!Array.isArray(w.nodes)||!Array.isArray(w.groups)||!Array.isArray(w.edges)||!stock(w.soldByMaterial)||!stock(w.inputByMaterial)||!stock(w.offsiteByMaterial))return null;
+    const counters=['time','remainder','distilledTonnes','cash','nextId','input','sold','recovered','initial','offsite','revenue','purchases','operating','construction'];
     if(!counters.every(k=>nonnegative(w[k])))return null;
     if(!w.groups.every(g=>validID(g.id)&&finite(g.x)&&finite(g.y)&&g.width>0&&g.height>0))return null;
     const groupIds=new Set(w.groups.map(g=>g.id));
@@ -69,36 +74,56 @@ function restore(){
   }catch{return null;}
 }
 const saved=restore();
-const world=saved?.world || createWorld();
-const speeds=[1,2,5,10];
+// The standalone build includes a fresh snapshot made by this same engine.
+const world=saved?.world || (typeof __REFINERY_START_JSON__ === 'string' ? JSON.parse(__REFINERY_START_JSON__) : createWorld());
+const speeds=[1,2,5,10,60,300];
 let speed=speeds.includes(saved?.speed)?saved.speed:1;
 let paused=saved?.paused===true, construction=false, tool='select', pipeKind='all', origin=null;
-let selected=world.groups.find(g=>g.type==='column')?.id || world.groups[0]?.id || world.nodes[0]?.id || null;
+const initialSelection=world.groups.find(g=>g.type==='avt')?.id || world.groups[0]?.id || world.nodes[0]?.id || null;
+let selected=objectById(saved?.selected) ? saved.selected : initialSelection;
 let view='scheme', removeId=null, lastSave=0, toastTimer;
+let wizard=null, category='process', referenceCategory='', specimenNode=null;
+const smallScreen=matchMedia('(max-width:740px)');
+function showInspector(show){
+  $('workspace').classList.toggle('inspector-hidden',!show);
+  $('inspect-toggle').setAttribute('aria-expanded',String(show));
+}
+showInspector(saved?.inspectorOpen===true);
 const scene=createScene($('plant'),world,{onNode:clickNode,onGroup:clickGroup,onEdge:clickEdge,onGround:clickGround,
   onZoom(scale){$('zoom-value').textContent=Math.round(scale*100)+'%';}
 });
 scene.select(selected);
 const library=createLibrary((id,live)=>{
-  const type=live?({'1.02':'column','4.10':'cracker'})[id]:'card:'+id;
+  category=offsiteById(id)?'offsite':'process';
+  const type=live?({'1.02':'column','4.10':'cracker'})[id]:(offsiteById(id)?'offsite:':'card:')+id;
   build(true);
   setTool(type);
   $('workspace').scrollIntoView({block:'nearest'});
 });
 function cardIdFor(group) {
-  return group?.cardId || ({column:'1.02',cracker:'4.10'})[group?.type];
+  if(group?.cardId)return group.cardId;
+  const reference=(group?.reference || '').match(/\b\d\.\d{2}\b/);
+  return reference?.[0] || ({column:'1.02',cracker:'4.10'})[group?.type];
 }
-function isPlacement(mode){return Object.prototype.hasOwnProperty.call(GROUP_TYPES,mode)||mode.startsWith('card:');}
+function isPlacement(mode){return Object.prototype.hasOwnProperty.call(GROUP_TYPES,mode)||isBlueprintType(mode);}
 function focusObject(id){pick(id);scene.focus(id);}
+function startConnections(group,direct=null){
+  construction=false;tool='select';origin=null;scene.setMode(tool);
+  $('build-toggle').classList.remove('on');$('build-toggle').setAttribute('aria-pressed','false');
+  $('build-toggle').querySelector('span').textContent='Строительство';$('map-hint').hidden=true;
+  selected=group.id;scene.select(selected);wizard={groupId:group.id,direction:'in',direct,firstOpen:true};showInspector(true);renderAside();
+}
+function finishConnections(){wizard=null;renderAside();}
+function inspectPicked(id){pick(id);showInspector(true);}
 function browseCard(id){setView('library');library.openCard(id);}
 function clickGroup(id){
   if(tool==='delete')requestRemoval(id);
   else if(isPlacement(tool))toast('Выберите свободное место вне контура');
   else if(tool==='connect')toast('Выберите аппарат, к которому нужно подключить линию');
-  else {if(construction)build(false);pick(id);}
+  else {if(construction)build(false);inspectPicked(id);}
 }
 function save(){
-  try{localStorage.setItem(storageKey,JSON.stringify({version:saveVersion,scenario:scenarioId,world,speed,paused}));
+  try{localStorage.setItem(storageKey,JSON.stringify({version:saveVersion,scenario:scenarioId,world,speed,paused,selected,inspectorOpen:!$('workspace').classList.contains('inspector-hidden')}));
     $('save-status').textContent='Сохранено в этом браузере';}
   catch{$('save-status').textContent='Сохранение в браузере недоступно';}
 }
@@ -106,23 +131,24 @@ function toast(message){
   $('toast').textContent=message;$('toast').hidden=false;
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').hidden=true;},3100);
 }
-function pick(id){selected=id;scene.select(id);renderAside();$('inspector').scrollTop=0;}
+function pick(id){wizard=null;selected=id;scene.select(id);renderAside();$('inspector').scrollTop=0;}
 function setTool(next){
-  tool=next;origin=null;scene.setMode(next);
+  wizard=null;tool=next;origin=null;scene.setMode(next);
   $('select-tool').classList.toggle('selected',next==='select');
   $('pan-tool').classList.toggle('selected',next==='pan');
   const hint=$('map-hint');
   $('place-nearby').hidden=!isPlacement(next);
   const text=$('hint-text');
-  text.textContent=isPlacement(next)?'Укажите свободное место для '+(next.startsWith('card:')?'справочной схемы':'установки'):next==='connect'?'Выберите аппарат-отправитель':next==='delete'?'Выберите объект для демонтажа':'';
+  text.textContent=isPlacement(next)?'Укажите свободное место для '+(isBlueprintType(next)?'справочной схемы':'установки'):next==='connect'?'Выберите аппарат-отправитель':next==='delete'?'Выберите объект для демонтажа':'';
   hint.hidden=!text.textContent;
+  if(smallScreen.matches && (isPlacement(next)||['delete','connect'].includes(next)))showInspector(false);
   renderAside();
 }
 function build(on){
   construction=on;$('build-toggle').classList.toggle('on',on);
   $('build-toggle').setAttribute('aria-pressed',String(on));
   $('build-toggle').querySelector('span').textContent=on?'Завершить строительство':'Строительство';
-  if(on)setView('scheme');
+  if(on){setView('scheme');showInspector(true);}
   setTool('select');
 }
 function setView(next){
@@ -142,20 +168,25 @@ function clickNode(id){
   if(tool==='delete'){requestRemoval(id);return;}
   if(tool==='connect'){
     if(!origin){origin=id;scene.select(id);$('hint-text').textContent='От '+id+' → выберите аппарат-получатель';return;}
-    guard(()=>{const e=connect(world,origin,id,pipeKind);pick(e.id);origin=null;setTool('connect');toast('Линия '+e.id+' введена в работу');});
+    const from=objectById(origin), to=objectById(id);
+    if(from.id===to.id){toast('Выберите другой аппарат');return;}
+    const group=world.groups.find(g=>g.id===from.groupId);
+    if(group)startConnections(group,{from,to,kind:pipeKind});
   }else if(isPlacement(tool)){toast('Для установки нужно свободное место');}
-  else {if(construction)build(false);pick(id);}
+  else {if(construction)build(false);inspectPicked(id);}
 }
 function clickEdge(id){
   if(tool==='delete')requestRemoval(id);
   else if(tool==='connect')toast('Выберите аппарат на конце линии');
-  else {if(construction)build(false);pick(id);}
+  else {if(construction)build(false);inspectPicked(id);}
 }
 function clickGround(x,y){
   if(isPlacement(tool)){
     guard(()=>{
       const g=buildGroup(world,tool,x,y);
-      build(false);focusObject(g.id);toast('Размещено: '+g.label);
+      build(false);focusObject(g.id);showInspector(true);
+      if(!g.qualitative)startConnections(g);
+      toast('Размещено: '+g.label);
     });
   }else if(tool==='select'&&!construction)pick(null);
 }
@@ -236,6 +267,10 @@ function recipeDetails(type){
   const rows=recipe.yields.map((fraction,i)=>fraction>0?kv(MATERIALS[i],amount(fraction*100,'т')):'').join('');
   return '<details class="recipe"><summary>Выходы на 100 т сырья · '+recipe.source+'</summary>'+rows+'</details>';
 }
+function stageRecipe(recipe) {
+  const formatSide=entries=>(entries || []).map(([i,v])=>kv(MATERIALS[i],amount(v*100,'т'))).join('');
+  return '<details class="recipe"><summary>Материальный расчёт на 100 т основного сырья</summary><p class="quiet">'+escapeText(recipe.source || '')+'</p>'+heading('Вход')+formatSide(recipe.inputs)+heading('Выход')+formatSide(recipe.outputs)+'</details>';
+}
 function objectById(id) {
   return world.nodes.find(n=>n.id===id) || world.edges.find(e=>e.id===id) || world.groups.find(g=>g.id===id);
 }
@@ -244,9 +279,11 @@ function choice(item, text) {
 }
 function processName(node) {
   if(node.process==='design')return node.stageName || 'Справочный аппарат';
-  return ({source:'Приём сырья', column:'Физическое разделение', visbreak:'Термический крекинг', sale:'Отгрузка продукта'})[node.process] || 'Перемещение и накопление';
+  return ({source:'Приём сырья', column:'Физическое разделение', visbreak:'Термический крекинг', reaction:'Преобразование потока', blend:'Смешение', sink:'Вывод с модельной границы', sale:'Отгрузка продукта'})[node.process] || 'Перемещение и накопление';
 }
 function localOperation(n) {
+  const operation=scenarioOperation(n);
+  if(operation)return operation;
   if(n.description)return n.description;
   const description=apparatusDescription(n);
   if(description)return description;
@@ -270,19 +307,58 @@ function boundariesNav() {
   selector.value=current;
 }
 function cardButton(group) {
+  if(group?.offsiteId)return '<button class="ref-link" data-card="'+escapeText(group.offsiteId)+'">ОЗХ · '+escapeText(group.offsiteId)+' ↗</button>';
   const id=cardIdFor(group);
   return id?'<button class="ref-link" data-card="'+escapeText(id)+'">Карточка '+escapeText(id)+' ↗</button>':'';
 }
 function processControl(group) {
-  if(!group?.qualitative)return '';
+  if(!group?.qualitative || group.offsiteId)return '';
   return '<div class="group"><button data-animation aria-pressed="'+Boolean(group.showProcess)+'">'+(group.showProcess?'Скрыть ход процесса':'Показать ход процесса')+'</button><p class="quiet animation-note">Учебная анимация показывает направление и характер потоков. Массовые расходы для схемы не заданы.</p></div>';
+}
+function offsiteDetails(item) {
+  return item?'<div class="group">'+heading('Назначение')+'<p class="quiet">'+escapeText(item.service)+'</p>'+heading('Оборудование')+'<p class="quiet">'+escapeText(item.equipment)+'</p>'+heading('Контроль')+'<p class="quiet">'+escapeText(item.metric)+'</p></div>':'';
+}
+function serviceControl(object,group=null){
+  const online=object.online!==false;
+  const owner=group || object;
+  const blockers=group || world.groups.includes(object)?serviceBlockers(world,owner):[];
+  const active=online && (group?effectiveGroupOnline(world,group):!world.groups.includes(object) || effectiveGroupOnline(world,object));
+  const status=blockers.length?'Остановлено обслуживанием':group?.online===false?'Установка остановлена':online?'В работе':'Выведено из работы';
+  const reason=blockers.length?'<p class="quiet service-reason">Недоступно обслуживание · '+escapeText(blockers.map(g=>g.label+' ('+g.id+')').join(', '))+'</p>':'';
+  return '<div class="service-state '+(active?'':'off')+'"><span>'+status+'</span><button data-service aria-pressed="'+(!online)+'">'+(online?'Вывести из работы':'Ввести в работу')+'</button></div>'+reason;
+}
+function serviceLinks(group) {
+  if(!group.qualitative)return '';
+  const links=(world.serviceDependencies || []).filter(d=>d.serviceId===group.id);
+  const checks=world.groups.filter(g=>!g.qualitative).map(g=>{
+    const checked=links.some(d=>d.dependentId===g.id);
+    return '<label><input type="checkbox" data-dependency="'+escapeText(g.id)+'" '+(checked?'checked':'')+'><span>'+escapeText(g.label)+' · '+escapeText(g.id)+'</span></label>';
+  });
+  return '<details class="recipe service-links"><summary>Обслуживаемые установки · '+links.length+'</summary><p class="quiet">Остановка этого объекта приостановит все отмеченные установки целиком.</p>'+checks.join('')+'</details>';
+}
+
+function uralsAssayPanel() {
+  const cuts=[
+    ['До 180 °C · нафта и лёгкие концы', URALS_CUTS.naphtha + URALS_CUTS.lightEnds],
+    ['180–360 °C · средние дистилляты', URALS_CUTS.distillate],
+    ['360–540 °C · вакуумный газойль', URALS_CUTS.vgo],
+    ['Выше 540 °C · вакуумный остаток', URALS_CUTS.residue],
+  ];
+  return '<details class="recipe"><summary>Urals · состав сырья и разгонка</summary>'+
+    kv('Плотность при 15 °C',amount(URALS_ASSAY.densityAt15C_kgM3,'кг/м³'))+
+    heading('Выход на 100 т образца')+cuts.map(([label,share])=>kv(label,amount(share*100,'т'))).join('')+
+    '<a class="ref-link" href="'+URALS_ASSAY.source+'" target="_blank" rel="noopener">Лабораторная разгонка TBP · таблица 1 ↗</a>'+
+    '<p class="quiet">Сера в отдельном образце Urals — '+amount(URALS_QUALITY_REFERENCE.sulfurWtPct,'мас. %.')+'</p>'+
+    '<a class="ref-link" href="'+URALS_QUALITY_REFERENCE.supplement+'" target="_blank" rel="noopener">Анализ серы · таблица S9 ↗</a></details>';
 }
 function renderGroup(group) {
   const members=world.nodes.filter(n=>n.groupId===group.id);
+  const offsite=group.offsiteId && offsiteById(group.offsiteId);
   const links=world.edges.filter(e=>e.groupId===group.id);
-  const label=group.qualitative?'Справочная компоновка':'Действующая установка';
+  const label=group.qualitative?'Справочная компоновка':'Расчётная установка';
   return '<div class="identity"><div class="object-icon">'+icon('map')+'</div><div><h3>'+escapeText(group.label)+'</h3><div class="item-code">'+escapeText(group.id)+' · '+label+'</div></div></div>'+
-    '<div class="group-actions"><button data-focus>Приблизить контур</button>'+cardButton(group)+'</div>'+
+    serviceControl(group)+'<div class="group-actions"><button data-focus>Приблизить</button>'+(group.qualitative?'':'<button data-connections>Подключить потоки</button>')+cardButton(group)+'</div>'+
+    offsiteDetails(offsite)+serviceLinks(group)+(group.type==='source'?uralsAssayPanel():'')+
     (group.qualitative?processControl(group):'<div class="group">'+heading('В границах установки')+'<div id="group-stats"></div></div>')+
     '<div class="group">'+heading('Оборудование и порты',members.length)+'<div class="apparatus-list">'+members.map(n=>choice(n)).join('')+'</div></div>'+
     (links.length?'<details class="recipe"><summary>Внутренние связи · '+links.length+'</summary><div class="apparatus-list">'+links.map(e=>choice(e,e.label||e.from+' → '+e.to)).join('')+'</div></details>':'');
@@ -295,7 +371,7 @@ function renderObject(node,edge,group) {
   const schematic=group?.qualitative || edge?.schematic;
   const label=node?.label || edge?.label || pipeNames[edge?.kind] || 'Линия';
   const kind=node?processName(node):schematic?(streamLegend[edge.streamType] || 'Связь по инженерной схеме'):pipeNames[edge.kind];
-  const title='<div class="identity"><div class="object-icon'+(node?' specimen-icon':'')+'">'+(node?'<canvas id="specimen" width="170" height="152"></canvas>':icon('pipe'))+'</div><div><h3>'+escapeText(label)+'</h3><div class="item-code">'+escapeText(obj.id)+' · '+escapeText(kind)+'</div></div></div>';
+  const title='<div class="identity"><div class="object-icon">'+icon(node?'inspect':'pipe')+'</div><div><h3>'+escapeText(label)+'</h3><div class="item-code">'+escapeText(obj.id)+' · '+escapeText(kind)+'</div></div></div>';
   const links=node?world.edges.filter(e=>e.from===obj.id||e.to===obj.id):[];
   const lineList=node?links.map(e=>choice(e,(e.to===obj.id?'↘ ':'↗ ')+(e.label || objectById(e.to===obj.id?e.from:e.to)?.label || e.id))).join(''):
     [edge.from,edge.to].map((id,i)=>choice(objectById(id),(i?'Приём · ':'Подача · ')+objectById(id).label)).join('');
@@ -305,8 +381,11 @@ function renderObject(node,edge,group) {
   const stats=schematic?'':'<div class="group">'+heading('Параметры')+'<div id="object-stats"></div></div>';
   const load=node&&!schematic?'<div class="group">'+heading('Задание нагрузки','<span id="load-value"></span>')+'<input type="range" id="load" min="0" max="100" step="1" value="'+Math.round(node.setting*100)+'" aria-label="Задание нагрузки аппарата в процентах"></div>':'';
   const products=node&&!schematic?'<details class="recipe"><summary>Допустимые потоки</summary><p class="quiet">Вход · '+escapeText(node.inputs.map(i=>MATERIALS[i]).join(', ') || 'Поставка извне')+'</p><p class="quiet">Выход · '+escapeText(node.outputs.map(i=>MATERIALS[i]).join(', ') || 'Отгрузка за границы завода')+'</p></details>':'';
-  const recipe=node&&['column','visbreak'].includes(node.process)?recipeDetails(node.type):'';
-  return back+title+nav+(node?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
+  const recipe=node?.recipe ? stageRecipe(node.recipe) : node&&['column','visbreak'].includes(node.process)?recipeDetails(node.type):'';
+  const cutaway=node?'<figure class="cutaway-panel"><canvas id="specimen" width="420" height="320" aria-label="Анимированный разрез аппарата"></canvas><figcaption>Разрез аппарата</figcaption></figure>':'';
+  const offsite=node?.offsiteId && offsiteById(node.offsiteId);
+  return back+title+nav+cutaway+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
+    (node?.type==='source'?uralsAssayPanel():'')+
     (lineList?'<details class="recipe" '+(schematic?'open':'')+'><summary>'+(node?'Подключённые потоки':'Концы линии')+'</summary><div class="apparatus-list">'+lineList+'</div></details>':'')+processControl(group)+cardButton(group);
 }
 function renderAside(){
@@ -315,12 +394,39 @@ function renderAside(){
   $('aside-title').textContent=construction?'Строительство':'Инспектор';
   const n=world.nodes.find(o=>o.id===selected),e=world.edges.find(o=>o.id===selected);
   const g=world.groups.find(o=>o.id===selected);
+  specimenNode=null;
+  if(wizard){
+    const group=world.groups.find(g=>g.id===wizard.groupId);
+    if(group){
+      $('aside-title').textContent='Подключение потоков';$('aside-tag').textContent='ЛИНИИ';
+      renderConnections(panel,world,group,wizard,finishConnections,edge=>{
+        save();toast('Подключено: '+edge.label);updateReadouts();
+      },toast);
+      return;
+    }
+    wizard=null;
+  }
   if(construction){
     $('aside-tag').textContent='КАТАЛОГ';
-    const currentCard=tool.startsWith('card:')?cardById(tool.slice(5)):null;
+    const currentCard=tool.startsWith('card:')?cardById(tool.slice(5)):tool.startsWith('offsite:')?offsiteById(tool.slice(8)):null;
     const special=currentCard?'<div class="blueprint-notice"><strong>'+escapeText(currentCard.name)+'</strong><p>Размещение справочной компоновки. Выберите свободное место на поле.</p></div>':'';
-    panel.innerHTML=special+heading('Комплекты установок','Цена, ₽')+Object.entries(GROUP_TYPES).map(([k,t])=>'<button class="palette-item '+(tool===k?'active':'')+'" data-build="'+k+'" '+(world.cash<t.cost?'disabled':'')+'>'+icon(k)+escapeText(t.label)+'<small>'+money.format(t.cost)+'</small></button>').join('')+
-      '<button class="ref-link" id="all-cards">Открыть инженерный справочник ↗</button><div class="group">'+heading('Прокладка линии')+'<div class="line-tools">'+Object.entries(pipeNames).map(([k,v])=>'<button class="'+(tool==='connect'&&pipeKind===k?'active':'')+'" data-line="'+k+'">'+v+'</button>').join('')+'</div><p class="quiet">10 000 ₽ за подключение и 90 ₽ за единицу длины.</p></div><div class="group"><button id="demolish">'+icon('trash')+'Демонтировать объект</button></div>';
+    const categories={process:'Переработка',storage:'Парки',offsite:'ОЗХ',lines:'Линии'};
+    const storage=['source','intermediate','tank'];
+    const offsite=['utility','offsites','market'];
+    const available=Object.entries(GROUP_TYPES).filter(([key])=>(storage.includes(key)?'storage':offsite.includes(key)?'offsite':'process')===category);
+    const tabs='<div class="build-categories">'+Object.entries(categories).map(([k,label])=>'<button data-category="'+k+'" class="'+(k===category?'active':'')+'">'+label+'</button>').join('')+'</div>';
+    const inventory=heading('Комплекты установок','Цена, ₽')+available.map(([k,t])=>'<button class="palette-item '+(tool===k?'active':'')+'" data-build="'+k+'" '+(world.cash<t.cost?'disabled':'')+'>'+icon(k)+escapeText(t.label)+'<small>'+money.format(t.cost)+'</small></button>').join('');
+    const pipes=heading('Прокладка между аппаратами')+'<div class="line-tools">'+Object.entries(pipeNames).map(([k,v])=>'<button class="'+(tool==='connect'&&pipeKind===k?'active':'')+'" data-line="'+k+'">'+v+'</button>').join('')+'</div><p class="quiet">Выберите два аппарата на карте. Совместимую среду можно указать до покупки линии.</p>';
+    const catalog=category==='offsite'?offsites:category==='process'?cards:[];
+    const sectionNames=[...new Set(catalog.map(item=>item.group))];
+    const subcategory=sectionNames.includes(referenceCategory)?referenceCategory:'';
+    const reference=sectionNames.length?'<div class="build-reference"><label for="ref-category">Справочные объекты</label><select id="ref-category"><option value="">Выберите раздел</option>'+
+      sectionNames.map(name=>'<option '+(name===subcategory?'selected':'')+' value="'+escapeText(name)+'">'+escapeText(name)+'</option>').join('')+'</select>'+
+      (subcategory?catalog.filter(item=>item.group===subcategory).map(item=>'<button class="palette-item" data-blueprint="'+(category==='offsite'?'offsite:':'card:')+escapeText(item.id)+'"><small>'+escapeText(item.id)+'</small>'+escapeText(item.name)+'</button>').join(''):'')+'</div>':'';
+    panel.innerHTML=tabs+special+(category==='lines'?pipes:inventory+reference)+'<button class="ref-link" id="all-cards">Инженерный справочник ↗</button><div class="group"><button id="demolish">'+icon('trash')+'Демонтировать объект</button></div>';
+    if($('ref-category'))$('ref-category').onchange=e=>{referenceCategory=e.target.value;renderAside();};
+    for(const button of panel.querySelectorAll('[data-blueprint]'))button.onclick=()=>setTool(button.dataset.blueprint);
+    for(const tab of panel.querySelectorAll('[data-category]'))tab.onclick=()=>{category=tab.dataset.category;setTool('select');};
     for(const b of panel.querySelectorAll('[data-build]'))b.onclick=()=>setTool(b.dataset.build);
     for(const b of panel.querySelectorAll('[data-line]'))b.onclick=()=>{pipeKind=b.dataset.line;setTool('connect');};
     $('demolish').onclick=()=>setTool('delete');$('all-cards').onclick=()=>setView('library');
@@ -336,7 +442,7 @@ function renderAside(){
     const group=world.groups.find(o=>o.id===(n||e).groupId);
     $('aside-tag').textContent=n?'АППАРАТ':'ЛИНИЯ';panel.innerHTML=renderObject(n,e,group);
     if(n){
-      const ctx=$('specimen').getContext('2d');ctx.translate(85,125);ctx.scale(1.45,1.45);drawEquipment(ctx,n.equipmentType || n.type);
+      specimenNode=n;drawSpecimen();
       if($('load')){
         $('load').oninput=()=>{setLoad(world,n.id,Number($('load').value)/100);updateReadouts();};
         $('load').onchange=save;
@@ -345,6 +451,29 @@ function renderAside(){
   }else{
     $('aside-tag').textContent='';panel.innerHTML='<p class="quiet">Выберите контур, аппарат или линию на карте.</p>';
   }
+  const service=panel.querySelector('[data-service]');
+  const ownerGroup=g || (n?.offsiteId && world.groups.find(site=>site.id===n.groupId));
+  if(service){
+    const obj=ownerGroup||n;
+    service.onclick=()=>guard(()=>{
+      const online=obj.online===false;
+      const schematic=ownerGroup?.qualitative || n?.process==='design';
+      const affectsProduction=!schematic || (ownerGroup && world.serviceDependencies?.some(d=>d.serviceId===ownerGroup.id));
+      if(affectsProduction)beginProductionComparison(world,(online?'Ввод в работу · ':'Остановка · ')+obj.label+' · '+obj.id);
+      if(ownerGroup)setGroupOnline(world,ownerGroup.id,online);else setNodeOnline(world,n.id,online);
+      renderAside();scene.draw(world.remainder);
+    });
+  }
+  for(const checkbox of panel.querySelectorAll('[data-dependency]'))checkbox.onchange=()=>guard(()=>{
+    const target=world.groups.find(item=>item.id===checkbox.dataset.dependency);
+    if(ownerGroup.online===false)beginProductionComparison(world,(checkbox.checked?'Назначение обслуживания · ':'Снятие зависимости · ')+ownerGroup.label+' → '+target.label);
+    setServiceDependency(world,ownerGroup.id,target.id,checkbox.checked);
+    renderAside();
+    panel.querySelector('.service-links').open=true;
+    scene.draw(world.remainder);
+  });
+  const route=panel.querySelector('[data-connections]');
+  if(route)route.onclick=()=>startConnections(g);
   const animation=panel.querySelector('[data-animation]');
   if(animation){
     const group=g || world.groups.find(item=>item.id===(n||e)?.groupId);
@@ -354,22 +483,40 @@ function renderAside(){
   for(const button of panel.querySelectorAll('[data-card]'))button.onclick=()=>browseCard(button.dataset.card);
   paintIcons(panel);updateReadouts();
 }
+function drawSpecimen(){
+  if(!specimenNode || $('workspace').classList.contains('inspector-hidden'))return;
+  const canvas=$('specimen');if(!canvas || !canvas.clientWidth)return;
+  const rect=canvas.getBoundingClientRect();
+  if(rect.bottom<0 || rect.top>innerHeight)return;
+  const ratio=Math.min(window.devicePixelRatio || 1,2);
+  const w=Math.round(rect.width*ratio), h=Math.round(rect.height*ratio);
+  if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);
+  const scale=Math.min(w/104,h/104);
+  ctx.setTransform(scale,0,0,scale,w/2,h/2+34*scale);
+  const group=world.groups.find(g=>g.id===specimenNode.groupId);
+  drawCutaway(ctx,specimenNode,world.remainder,24,{offline:!isNodeOnline(world,specimenNode),time:world.time+world.remainder,teaching:group?.qualitative&&group?.showProcess});
+}
 function setMetric(id,value,unit){
   const html=(unit==='₽'?money:fmt).format(value)+' <small>'+unit+'</small>';
   if($(id).innerHTML!==html)$(id).innerHTML=html;
 }
 function updateReadouts(){
   const a=totals(world);
-  setMetric('metric-input',a.input,'т');setMetric('metric-sold',a.sold,'т');
+  setMetric('metric-input',world.inputByMaterial[M.crude],'т');setMetric('metric-sold',a.sold,'т');
   setMetric('metric-stock',a.stored,'т');setMetric('metric-cash',world.cash,'₽');
   const h=Math.floor(world.time/3600),m=Math.floor(world.time/60)%60,s=world.time%60;
   $('clock').textContent=[h,m,s].map(v=>String(v).padStart(2,'0')).join(':');
   $('map-count').textContent='Установки '+world.groups.length+'  /  Аппараты '+world.nodes.length;
   if(view==='library')return;
   if(view==='balance'){
-    $('mass-ledger').innerHTML=kv('Начальный запас',amount(a.initial,'т'))+kv('Поступило сырья',amount(a.input,'т'))+kv('Запас в установках и линиях',amount(a.stored,'т'))+kv('Отгружено продукции',amount(a.sold,'т'))+kv('Выведено при демонтаже',amount(a.recovered,'т'))+kv('Невязка баланса',amount(Math.abs(a.error),'т'));
-    $('cash-ledger').innerHTML=kv('Начальный капитал',amount(world.cash-a.revenue+a.expenses,'₽'))+kv('Выручка',amount(a.revenue,'₽'))+kv('Закупка нефти',amount(a.purchases,'₽'))+kv('Эксплуатационные затраты',amount(a.operating,'₽'))+kv('Капитальные затраты',amount(a.construction,'₽'))+kv('Денежный остаток',amount(world.cash,'₽'));
-    $('products-ledger').innerHTML=MATERIALS.map((label,i)=>kv(label,amount(world.soldByMaterial[i],'т'))).join('');
+    $('mass-ledger').innerHTML=kv('Начальный запас',amount(a.initial,'т'))+kv('Нефть Urals',amount(world.inputByMaterial[M.crude],'т'))+kv('Прочие поступления',amount(a.input-world.inputByMaterial[M.crude],'т'))+kv('Запас в установках и линиях',amount(a.stored,'т'))+kv('Отгружено продукции',amount(a.sold,'т'))+kv('Выведено при демонтаже',amount(a.recovered,'т'))+kv('Собственные нужды и вывод',amount(a.offsite,'т'))+kv('Невязка баланса',amount(Math.abs(a.error),'т'));
+    $('cash-ledger').innerHTML=kv('Начальный капитал',amount(world.cash-a.revenue+a.expenses,'₽'))+kv('Выручка',amount(a.revenue,'₽'))+kv('Закупка сырья и ресурсов',amount(a.purchases,'₽'))+kv('Эксплуатационные затраты',amount(a.operating,'₽'))+kv('Капитальные затраты',amount(a.construction,'₽'))+kv('Денежный остаток',amount(world.cash,'₽'));
+    const materialRows=amounts=>MATERIALS.map((name,i)=>amounts[i]>0?kv(name,amount(amounts[i],'т')):'').join('') || '<p class="quiet">С начала моделирования поток ещё не поступал.</p>';
+    $('products-ledger').innerHTML=materialRows(world.soldByMaterial);
+    $('offsite-ledger').innerHTML=materialRows(world.offsiteByMaterial);
+    renderProductionComparison($('production-impact'),world);
     const u=utilityDemand(world.distilledTonnes);
     $('utility-ledger').innerHTML=kv('Переработано нефти',amount(world.distilledTonnes,'т'))+
       kv('Электроэнергия',amount(u.electricKWh,'кВт·ч'))+kv('Топливо',amount(u.fuelGJ,'ГДж'))+
@@ -401,24 +548,24 @@ function updateReadouts(){
   const stockMass=sum(stock);
   $('object-stats').innerHTML=kv(n?'Фактическая нагрузка':'Расход на входе',amount((n||e).rate*3600,'т/ч'))+
     (n?kv('Номинальная нагрузка',amount(n.nominalRate*3600,'т/ч'))+kv('Вместимость',amount(n.capacity,'т')):kv('Направление',e.from+' → '+e.to))+
-    kv('Масса внутри',amount(stockMass,'т'))+(n?.process==='sale'?kv('Отгружено всего',amount(n.soldTonnes,'т')):'');
+    (n?.drumPhase?kv('Фаза камеры',{fill:'Подача сырья',finish:'Завершение партии',unload:'Выгрузка кокса'}[n.drumPhase]):'')+
+    kv('Масса внутри',amount(stockMass,'т'))+
+    (n?kv('Заполнение',amount(fillPercent(n),'%'))+'<div class="fill-gauge"><i style="width:'+fillPercent(n)+'%"></i></div>':'')+(n?.process==='sale'?kv('Отгружено всего',amount(n.soldTonnes,'т')):'');
   if(n)$('load-value').textContent=Math.round(n.setting*100)+' %';
   $('component-strip').innerHTML=stock.map((v,i)=>'<i style="width:'+(stockMass?100*v/stockMass:0)+'%;background:'+COLORS[i]+'"></i>').join('');
-  $('component-list').innerHTML=stock.map((v,i)=>'<div class="stock-row"><i class="dot" style="background:'+COLORS[i]+'"></i><span>'+MATERIALS[i]+'</span><b>'+fmt.format(v)+'</b></div>').join('');
+  $('component-list').innerHTML=stock.map((v,i)=>v>0 || n?.inputs.includes(i) || n?.outputs.includes(i) || e?.materials?.includes(i)?'<div class="stock-row"><i class="dot" style="background:'+COLORS[i]+'"></i><span>'+MATERIALS[i]+'</span><b>'+fmt.format(v)+'</b></div>':'').join('');
 }
 function updateTransport(){
-  $('live').classList.toggle('paused',paused);
-  $('live').querySelector('span').textContent=paused?'Модель на паузе':'Моделирование';
-  $('footer-status').textContent=paused?'Время остановлено':'Модель активна';
+  $('clock').title=paused?'Модель на паузе':'Модельное время';
   $('speed').textContent=speed+'×';
   $('pause').innerHTML=icon(paused?'play':'pause');
   $('pause').setAttribute('aria-label',paused?'Продолжить моделирование':'Приостановить моделирование');
   $('pause').title=paused?'Продолжить · Пробел':'Пауза · Пробел';paintIcons($('pause'));
 }
-$('legend').innerHTML=MATERIALS.map((m,i)=>'<span><i class="dot" style="background:'+COLORS[i]+'"></i>'+m+'</span>').join('');
+$('legend').innerHTML='<details><summary>Обозначения сред · '+MATERIALS.length+'</summary><div>'+MATERIALS.map((m,i)=>'<span><i class="dot" style="background:'+COLORS[i]+'"></i>'+escapeText(m)+'</span>').join('')+'</div></details>';
 $('place-nearby').onclick=()=>{
   if(!isPlacement(tool))return;
-  const spec=tool.startsWith('card:')?designGroupSpec(tool.slice(5)):GROUP_TYPES[tool];
+  const spec=isBlueprintType(tool)?designGroupSpec(tool):GROUP_TYPES[tool];
   const right=world.groups.reduce((bound,g)=>Math.max(bound,g.x+g.width/2),0);
   const object=objectById(selected);
   const site=world.groups.find(g=>g.id===(object?.groupId || selected));
@@ -428,19 +575,21 @@ $('library-tab').onclick=()=>setView('library');
 $('installation-select').onchange=e=>{
   const id=e.target.value;
   if(construction)build(false);
-  if(id)focusObject(id);
+  if(id){focusObject(id);showInspector(true);}
   else {pick(null);scene.fit();}
 };
 try {
-  const previous=localStorage.getItem(priorKey);
+  const previous=priorKeys.map(key=>localStorage.getItem(key)).find(Boolean);
   if(previous){
     $('prior-save').hidden=false;
     $('download-prior').onclick=()=>{
       const link=document.createElement('a'), url=URL.createObjectURL(new Blob([previous],{type:'application/json'}));
-      link.href=url;link.download='fraktsiya-v2.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+      link.href=url;link.download='fraktsiya-previous.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
     };
   }
 }catch { /* Browser storage can be disabled. */ }
+$('inspect-toggle').onclick=()=>{showInspector($('workspace').classList.contains('inspector-hidden'));save();};
+$('close-inspector').onclick=()=>{showInspector(false);save();};
 $('scheme-tab').onclick=()=>setView('scheme');
 $('balance-tab').onclick=()=>setView('balance');
 $('pause').onclick=()=>{paused=!paused;updateTransport();save();};
@@ -467,7 +616,7 @@ function frame(now){
   const elapsed=Math.max(0,Math.min((now-lastFrame)/1000,.25));lastFrame=now;
   if(!document.hidden){
     if(!paused)step(world,speed*elapsed);
-    if(view==='scheme'&&now-lastPaint>=1000/32){scene.draw(world.remainder);lastPaint=now;}
+    if(view==='scheme'&&now-lastPaint>=1000/32){scene.draw(world.remainder);drawSpecimen();lastPaint=now;}
     if(now-lastHUD>350){updateReadouts();lastHUD=now;}
     if(now-lastSave>10000){save();lastSave=now;}
   }

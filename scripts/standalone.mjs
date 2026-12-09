@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { createWorld } from '../engine.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const output = process.argv[2]
@@ -17,6 +18,9 @@ const [html, css, bundle] = await Promise.all([
     format: 'iife',
     platform: 'browser',
     target: 'safari14',
+    // Prime the default plant's pipes once at build time. Browsers can open
+    // directly on the same flowing plant, without simulating its startup.
+    define: { __REFINERY_START_JSON__: JSON.stringify(JSON.stringify(createWorld())) },
     supported: { 'inline-script': true },
     charset: 'utf8',
     write: false,

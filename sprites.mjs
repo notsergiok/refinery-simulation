@@ -562,13 +562,52 @@ function streamPort(ctx, outgoing) {
   plate(ctx,[[x+2,-10],[x+8,-6],[x+2,-2]],rim,null);
 }
 
+function cokeSilo(ctx) {
+  foundation(ctx);
+  // A steep hopper discharges granular coke over a conveyor, clear of the pad.
+  for(const x of [-18,16]) line(ctx,[[x,-26],[x,-1]],'#9aa99e',3.3);
+  plate(ctx,[[-21,-28],[20,-28],[7,-12],[-4,-11]],'#777b70');
+  cylinder(ctx,-1,-27,21,30,['#676e65','#a2aca0','#899387','#5a6e66']);
+  band(ctx,-1,-44,21,'#606f68',1.4);
+  pipe(ctx,[[-1,-57],[-1,-64],[8,-67],[22,-62]],2.2);
+  ladder(ctx,16,-56,-5);
+  block(ctx,13,-1,38,5,4,'#586760','#424e49','#778578');
+}
+
+function solidLoad(ctx) {
+  foundation(ctx);
+  // Open hopper car under the coke-loading chute.
+  for(const y of [-6,0]) line(ctx,[[-41,y-10],[36,y+14]],'#a1a99a',2);
+  for(const [x,y] of [[-21,-4],[-14,-2],[16,8],[23,10]])
+    oval(ctx,x,y,3.8,4.2,'#303f40','#89958b');
+  block(ctx,1,-1,43,17,13,'#52635d','#708174','#516661');
+  plate(ctx,[[-28,-16],[-13,-22],[27,-7],[12,-2]],'#263532');
+  for(const [x,y] of [[-15,-16],[-8,-17],[-2,-14],[4,-12],[10,-10]])
+    plate(ctx,[[x-5,y+2],[x-3,y-3],[x+2,y-5],[x+6,y]],'#47534d');
+  for(const x of [-25,-18])line(ctx,[[x,-5],[x,-42]],'#9baf9c',2);
+  block(ctx,-18,-38,30,7,5,'#a8b2a1','#718377','#51655e');
+  plate(ctx,[[-8,-36],[3,-32],[-3,-21],[-9,-23]],'#8b9488');
+}
+
+function serviceBuilding(ctx) {
+  foundation(ctx);
+  block(ctx,0,-1,43,27,23,'#a6afa1','#788d84','#546d68');
+  block(ctx,-6,-26,15,8,4,'#c0c6b7','#8d9f90','#73887c');
+  for(let i=0;i<5;i++) {
+    const x=-29+7*i,y=-22+2.8*i;
+    plate(ctx,[[x,y],[x+4,y+1.6],[x+4,y+7.5],[x,y+6]],'#334e54');
+    line(ctx,[[x+1,y+1],[x+3,y+1.8]],'#aeccca',.8);
+  }
+  plate(ctx,[[10,-4],[17,-7],[17,2],[10,5]],'#4d6661');
+}
+
 const painters = {
   source, meter: source, pump, exchanger, vessel, drum: vessel, separator,
   column, stripper: column, splitter: column, absorber: column, extractor: column,
   cracker, furnace: cracker, heater: cracker, boiler, cooler,
   compressor, turbine: compressor, sphere, reactor, regenerator: reactor,
   tank, crudeTank, productTank: tank, heatedTank, mixer, filter, psa, desalter, electro,
-  market, rack: railRack, rackLight: railRack,
+  market, cokeSilo, rackSolid:solidLoad, offsite:serviceBuilding, rack: railRack, rackLight: railRack,
   rackLpg: ctx => railRack(ctx,'lpg'), rackHot: ctx => railRack(ctx,'hot'),
   inlet: ctx => streamPort(ctx,false), outlet: ctx => streamPort(ctx,true)
 };

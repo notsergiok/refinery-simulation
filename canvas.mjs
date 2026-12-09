@@ -1,8 +1,10 @@
-import { COLORS, TYPES } from './engine.mjs';
-import { drawEquipment, SIGHT_GLASS } from './sprites.mjs';
+import { COLORS, MATERIALS, TYPES, fillPercent, effectiveGroupOnline } from './engine.mjs';
+import { drawEquipment } from './sprites.mjs';
 import { GROUP_TYPES } from './plant.mjs';
-import { designGroupSpec } from './blueprint.mjs';
-import { drawReferenceStream, drawReferenceApparatus, streamColor } from './qualitative-animation.mjs';
+import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
+import { layoutPipes } from './pipe-routing.mjs';
+import { drawCutaway, drawPipeParcels } from './cutaway-particles.mjs';
+import { drawReferenceStream, streamColor } from './qualitative-animation.mjs';
 
 const WIDTH = 124;
 const HEIGHT = 120;
@@ -14,18 +16,6 @@ const MAX_SCALE = 4;
 const PIPE_INK = { design: '#718790', gas: '#76beab', liquid: '#b69663', all: '#7897a4' };
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
-const sum = stock => stock.reduce((total, x) => total + x, 0);
-
-// Weighted quantiles represent the mixture without allocating particle objects.
-function materialAt(stock, quantile, total) {
-  let target = total * quantile;
-  for (let i = 0; i < stock.length; i++) {
-    target -= stock[i];
-    if (target <= 0 && stock[i] > 0) return COLORS[i];
-  }
-  return COLORS[stock.length - 1];
-}
-
 function makeSprite(type,density) {
   const tile = document.createElement('canvas');
   tile.width = WIDTH * density;
@@ -37,144 +27,36 @@ function makeSprite(type,density) {
   return tile;
 }
 
-// If a pipe crosses another apparatus or installation, take a short orthogonal
-// detour through a service aisle. Routes are cached until the layout changes.
-function crossesBox(p, q, box) {
-  let lo=0, hi=1;
-  for (let d=0;d<2;d++) {
-    const delta=q[d]-p[d], start=box[d], end=box[d+2];
-    if (!delta) {
-      if (p[d]<=start || p[d]>=end) return false;
-    } else {
-      const t0=(start-p[d])/delta, t1=(end-p[d])/delta;
-      lo=Math.max(lo,Math.min(t0,t1)); hi=Math.min(hi,Math.max(t0,t1));
-      if (lo>=hi) return false;
-    }
+function distanceToPipe(route,x,y,margin) {
+  if (x<route.minX-margin || x>route.maxX+margin ||
+      y<route.minY-margin || y>route.maxY+margin) return Infinity;
+  let best=Infinity;
+  for(const s of route.spans) {
+    const t=clamp((x-s.x)*s.ux+(y-s.y)*s.uy,0,s.length);
+    best=Math.min(best,Math.hypot(x-s.x-t*s.ux,y-s.y-t*s.uy));
   }
-  return true;
+  return best;
 }
+const isPort = n => n.equipmentType==='inlet' || n.equipmentType==='outlet';
+const storesMaterial = n => /tank|sphere|silo/i.test(n.equipmentType || n.type);
+const pipeInk = e => e.schematic ? streamColor(e.streamType)
+  : (e.materials?.length===1 && COLORS[e.materials[0]]) || PIPE_INK[e.kind] || PIPE_INK.all;
 
-function routeCost(points,boxes) {
-  let cost=points.length*2;
-  for(let i=1;i<points.length;i++) {
-    const p=points[i-1],q=points[i];
-    cost+=Math.hypot(q[0]-p[0],q[1]-p[1]);
-    for (const box of boxes) if (crossesBox(p,q,box)) cost+=1e6;
-  }
-  return cost;
-}
-
-function avoidEquipment(points,a,b,world,edge) {
-  const boxes=[];
-  const outside=a.groupId!==b.groupId;
-  const left=Math.min(a.x,b.x)-200,top=Math.min(a.y,b.y)-200;
-  const right=Math.max(a.x,b.x)+200,bottom=Math.max(a.y,b.y)+200;
-  function obstacle(x0,y0,x1,y1) {
-    if (x1>=left && y1>=top && x0<=right && y0<=bottom) boxes.push([x0,y0,x1,y1]);
-  }
-  for(const g of world.groups) if (outside && g.id!==a.groupId && g.id!==b.groupId)
-    obstacle(g.x-g.width/2-5,g.y-g.height/2-5,g.x+g.width/2+5,g.y+g.height/2+5);
-  for(const n of world.nodes) if(n!==a && n!==b && (n.groupId===a.groupId || n.groupId===b.groupId)) {
-    const port=isPort(n);
-    obstacle(n.x-(port?16:51),n.y-(port?18:82),n.x+(port?16:51),n.y+(port?14:27));
-  }
-  let best=points, score=routeCost(points,boxes);
-  if(score<1e6) return points;
-  const start=points[0], end=points[points.length-1];
-  // A fixed small offset separates neighboring long-distance pipes in a shared aisle.
-  let hash=0; for(const c of String(edge.id)) hash=(hash*31+c.charCodeAt(0))|0;
-  const margin=9+(Math.abs(hash)%5)*4;
-  const xs=new Set([(start[0]+end[0])/2]),ys=new Set([(start[1]+end[1])/2]);
-  for(const box of boxes) {
-    xs.add(box[0]-margin);xs.add(box[2]+margin);ys.add(box[1]-margin);ys.add(box[3]+margin);
-  }
-  function consider(candidate) {
-    const value=routeCost(candidate,boxes);
-    if(value<score) {score=value;best=candidate;}
-  }
-  for(const x of xs) consider([start,[x,start[1]],[x,end[1]],end]);
-  for(const y of ys) consider([start,[start[0],y],[end[0],y],end]);
-  if(best===points) return best;
-  const rounded=[best[0]];
-  for(let i=1;i<best.length-1;i++) {
-    const [x,y]=best[i],p=best[i-1],q=best[i+1];
-    const d0=Math.hypot(p[0]-x,p[1]-y),d1=Math.hypot(q[0]-x,q[1]-y);
-    if(!d0 || !d1) continue;
-    const r=Math.min(12,d0/2,d1/2);
-    rounded.push([x+(p[0]-x)*r/d0,y+(p[1]-y)*r/d0],[x+(q[0]-x)*r/d1,y+(q[1]-y)*r/d1]);
-  }
-  rounded.push(best[best.length-1]);
-  return rounded;
-}
-
-// The same centerline determines pipe drawing, packet positions and picking.
-function pipeRoute(a, b, lane, world, edge) {
-  const y0=a.y+lane, y1=b.y+lane;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const dirX = Math.sign(dx) || 1;
-  const dirY = Math.sign(dy) || 1;
-  let points;
-  if (Math.abs(dx) >= 92) {
-    const x0 = a.x + dirX * 33, x1 = b.x - dirX * 33;
-    const run = Math.abs(x1 - x0);
-    const bevel = Math.min(20, run * .21, Math.abs(dy) * .5);
-    const mid = (x0 + x1) / 2 + lane;
-    points = [[x0,y0], [mid-bevel*dirX,y0], [mid,y0+dirY*bevel],
-      [mid,y1-dirY*bevel], [mid+dirX*bevel,y1], [x1,y1]];
-  } else {
-    // Nearby vertical stacks use a service aisle beside both foundations.
-    const side = Math.max(a.x,b.x) + 71 + lane, turn = Math.min(13,Math.abs(dy)/2);
-    points = [[a.x+33,y0], [side-turn,y0], [side,y0+dirY*turn],
-      [side,y1-dirY*turn], [side-turn,y1], [b.x+33,y1]];
-  }
-  // Schematic ports have small sockets at the center; extend their pipe into the glyph.
-  if(isPort(a)) points.unshift([a.x,a.y-6]);
-  if(isPort(b)) points.push([b.x,b.y-6]);
-  if (world.groups?.length) points=avoidEquipment(points,a,b,world,edge);
-  const spans = [];
-  let length = 0;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const path = new Path2D();
-  for (let i = 0; i < points.length; i++) {
-    const [x,y] = points[i];
-    minX = Math.min(minX,x); maxX = Math.max(maxX,x);
-    minY = Math.min(minY,y); maxY = Math.max(maxY,y);
-    if (i === 0) { path.moveTo(x,y); continue; }
-    const [px,py] = points[i-1];
-    const distance = Math.hypot(x-px,y-py);
-    if (!distance) continue;
-    path.lineTo(x,y);
-    spans.push({x:px,y:py,ux:(x-px)/distance,uy:(y-py)/distance,length:distance,end:length+distance});
-    length += distance;
-  }
-  return {aX:a.x,aY:a.y,bX:b.x,bY:b.y,lane,path,spans,length,minX,maxX,minY,maxY};
-}
-
-function nearPipe(route,x,y,margin) {
-  if (x < route.minX-margin || x > route.maxX+margin ||
-      y < route.minY-margin || y > route.maxY+margin) return false;
-  return route.spans.some(span => {
-    const t = clamp((x-span.x)*span.ux + (y-span.y)*span.uy,0,span.length);
-    return Math.hypot(x-span.x-t*span.ux,y-span.y-t*span.uy) <= margin;
-  });
-}
-
-function drawPipe(ctx,route,edge,active) {
+function drawPipe(ctx,route,edge,active,scale) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = active ? '#d9af66' : '#0a1216';
   ctx.lineWidth = active ? 9 : 8;
   ctx.stroke(route.path);
-  ctx.strokeStyle = active ? '#e2c784' : PIPE_INK[edge.kind] || PIPE_INK.all;
+  ctx.strokeStyle = active ? '#ffe399' : pipeInk(edge);
   ctx.lineWidth = 5;
   ctx.stroke(route.path);
   ctx.strokeStyle = '#283b40';
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.2;
   ctx.stroke(route.path);
   // Flanges and flow chevrons keep the direction legible when paused or empty.
   for (const span of route.spans) {
-    if (span.length < 24) continue;
+    if (span.length < 48 || span.length*scale<28) continue;
     const x = span.x + span.ux * span.length / 2, y = span.y + span.uy * span.length / 2;
     ctx.save();
     ctx.translate(x,y);
@@ -188,55 +70,8 @@ function drawPipe(ctx,route,edge,active) {
   }
 }
 
-function flowPoints(ctx,route,edge,subtick,allowance,radius=1.9) {
-  if (!edge.cells || !route.length) return 0;
-  const perCell = Math.floor(Math.min(allowance, 12) / edge.cells.length);
-  if (!perCell) return 0;
-  let drawn = 0, spanIndex = 0;
-  for (let j = 0; j < edge.cells.length; j++) {
-    const cell = edge.cells[j], amount = sum(cell);
-    if (amount <= 1e-10) continue;
-    const n = Math.min(perCell, Math.ceil(amount * 10));
-    for (let i = 0; i < n; i++) {
-      const travel = Math.max(0,edge.travel[j] - edge.travelRate[j]*(1-subtick));
-      const phase = (travel*n)%1;
-      const t = (j+(i+phase)/n)/edge.cells.length*route.length;
-      while (spanIndex < route.spans.length-1 && t > route.spans[spanIndex].end) spanIndex++;
-      const span = route.spans[spanIndex];
-      const d = t - span.end + span.length;
-      ctx.fillStyle = materialAt(cell,(i+.5)/n,amount);
-      ctx.beginPath();
-      ctx.arc(span.x+d*span.ux,span.y+d*span.uy,radius,0,Math.PI*2);
-      ctx.fill();
-      drawn++;
-    }
-  }
-  return drawn;
-}
-
-// The narrow sight-glass on each unit shows packets sampled from its inventory.
-const isPort = n => n.equipmentType==='inlet' || n.equipmentType==='outlet';
-function showStock(ctx,node,stock,subtick,allowance,radius) {
-  const shape=node.equipmentType || node.type;
-  if (!stock || !Number.isFinite(node.travelRate)) return 0;
-  const mass = sum(stock);
-  if (mass <= 1e-10 || !allowance) return 0;
-  const [x0,y0,x1,y1] = SIGHT_GLASS[shape] || [-12,-12,10,-16];
-  const n = Math.min(allowance,4,Math.ceil(mass*5));
-  ctx.beginPath();
-  ctx.moveTo(x0,y0); ctx.lineTo(x1,y1);
-  ctx.strokeStyle = '#1c3539'; ctx.lineWidth = 3.8; ctx.stroke();
-  for (let i=0;i<n;i++) {
-    const travel = Math.max(0,node.travel-node.travelRate*(1-subtick));
-    const t = (i+(travel*.35*n%1))/n;
-    ctx.fillStyle = materialAt(stock,(i+.5)/n,mass);
-    ctx.beginPath(); ctx.arc(x0+(x1-x0)*t,y0+(y1-y0)*t,radius,0,Math.PI*2); ctx.fill();
-  }
-  return n;
-}
-
-function brackets(ctx) {
-  ctx.strokeStyle = '#eed096';
+function brackets(ctx,color='#eed096') {
+  ctx.strokeStyle = color;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   for (const x of [-55,55]) for (const y of [-84,17]) {
@@ -248,9 +83,8 @@ function brackets(ctx) {
 
 export function createScene(canvas,world,handlers={}) {
   const ctx = canvas.getContext('2d',{alpha:false});
-  const sprites = new Map(), routes = new WeakMap(), byId = new Map();
-  const lanes = new WeakMap(), outputSamples = new Map(), inputSamples = new Map();
-  let lastEdges = [], previousGroups=[], fitScale = 1, placement = null;
+  const sprites = new Map(), byId = new Map();
+  let routes=new Map(), lastEdges=[], lastNodes=[], previousGroups=[], fitScale=1, placement=null;
   let width = 0, height = 0, ratio = 1;
   let cx=0, cy=0, scale=1, autoFit=true, mode='select', selected=null;
   let hover=null, lastPointer=null, press=null, pinch=null, focusId=null;
@@ -271,6 +105,7 @@ export function createScene(canvas,world,handlers={}) {
     const group=(world.groups || []).find(g=>g.id===id);
     const node=world.nodes.find(n=>n.id===id);
     const edge=world.edges.find(e=>e.id===id);
+    updateRoutes();
     let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
     function include(left,top,right,bottom) {
       x0=Math.min(x0,left); y0=Math.min(y0,top);
@@ -284,12 +119,16 @@ export function createScene(canvas,world,handlers={}) {
         include(n.x-70,n.y-89,n.x+70,n.y+50);
       }
     }
+    if (!id || edge) {
+      for (const [edgeId,r] of routes) if (!id || edgeId===id)
+        include(r.minX-10,r.minY-10,r.maxX+10,r.maxY+10);
+    }
     if (!Number.isFinite(x0)) {
       if (id!==null) return false;
       include(-180,-160,180,160);
     }
     cx=(x0+x1)/2; cy=(y0+y1)/2;
-    scale=Math.min(Math.max(1,width-28)/(x1-x0),Math.max(1,height-64)/(y1-y0),node?1.85:1.55);
+    scale=Math.min(Math.max(1,width-28)/(x1-x0),Math.max(1,height-64)/(y1-y0),node?2.45:1.55);
     if (!id) fitScale=scale;
     handlers.onZoom?.(scale);
     return true;
@@ -310,34 +149,19 @@ export function createScene(canvas,world,handlers={}) {
     handlers.onZoom?.(scale);
   }
 
-  function updateLanes() {
+  function updateRoutes() {
     const groups=world.groups || [];
-    if (lastEdges.length===world.edges.length && lastEdges.every((e,i)=>e===world.edges[i]) &&
-        groups.length===previousGroups.length && groups.every((g,i)=>g===previousGroups[i])) return;
-    previousGroups=groups.slice();
-    for(const edge of world.edges) routes.delete(edge);
-    lastEdges = world.edges.slice();
-    const pairs = new Map();
-    for (const edge of lastEdges) {
-      // Both directions use the same physical corridor.
-      const key = [edge.from,edge.to].sort().join('/');
-      if (!pairs.has(key)) pairs.set(key,[]);
-      pairs.get(key).push(edge);
+    if(lastEdges.length===world.edges.length && lastEdges.every((e,i)=>e===world.edges[i]) &&
+       lastNodes.length===world.nodes.length && lastNodes.every((n,i)=>n===world.nodes[i]) &&
+       previousGroups.length===groups.length && previousGroups.every((g,i)=>g===groups[i])) return;
+    lastEdges=world.edges.slice();lastNodes=world.nodes.slice();previousGroups=groups.slice();
+    byId.clear();
+    for(const n of world.nodes) byId.set(n.id,n);
+    routes=layoutPipes(world);
+    for(const route of routes.values()) {
+      route.path=new Path2D();
+      route.points.forEach(([x,y],i)=>i ? route.path.lineTo(x,y) : route.path.moveTo(x,y));
     }
-    for (const group of pairs.values()) {
-      group.forEach((edge,i)=>lanes.set(edge,(i-(group.length-1)/2)*10));
-    }
-  }
-
-  function routeFor(edge) {
-    const a=byId.get(edge.from), b=byId.get(edge.to);
-    if (!a || !b) return null;
-    let route=routes.get(edge);
-    const lane = lanes.get(edge) || 0;
-    if (!route || route.lane!==lane || route.aX!==a.x || route.aY!==a.y || route.bX!==b.x || route.bY!==b.y) {
-      route=pipeRoute(a,b,lane,world,edge); routes.set(edge,route);
-    }
-    return route;
   }
 
   function pick(p) {
@@ -349,10 +173,12 @@ export function createScene(canvas,world,handlers={}) {
       }
       if (Math.abs(p.x-n.x)<=51 && p.y>=n.y-82 && p.y<=n.y+36) return {node:n.id};
     }
-    for (const edge of world.edges) {
-      const route=routeFor(edge);
-      if (route && nearPipe(route,p.x,p.y,Math.max(4,6/scale))) return {edge:edge.id};
+    let closest=Math.max(4,6/scale), id;
+    for (const [edgeId,r] of routes) {
+      const d=distanceToPipe(r,p.x,p.y,closest);
+      if(d<closest) {closest=d;id=edgeId;}
     }
+    if(id!==undefined) return {edge:id};
     if(mode==='select' || mode==='delete') {
       const group=(world.groups || []).find(g=>Math.abs(p.x-g.x)<=g.width/2 && Math.abs(p.y-g.y)<=g.height/2);
       if(group) return {group:group.id};
@@ -381,6 +207,10 @@ export function createScene(canvas,world,handlers={}) {
   }
 
   const palette = {
+    avt:['#172932','#46636f','#a5c7d2'], intermediate:['#1b2b2b','#506c65','#a7c7b9'],
+    gasoline:['#1b2b30','#466b74','#a6cfd1'], blend:['#252923','#5a715a','#b9ceaa'],
+    diesel:['#1d2831','#4d6883','#afc6db'], coker:['#2d2726','#836549','#e1bf90'],
+    utility:['#1f272c','#546674','#adc1d0'],offsites:['#202c29','#516f65','#acc5b7'],
     source: ['#19292c','#45675e','#a6c4a4'],
     column: ['#172932','#46636f','#a5c7d2'],
     cracker:['#292827','#71624b','#e2c68d'],
@@ -388,11 +218,11 @@ export function createScene(canvas,world,handlers={}) {
     market: ['#272a28','#6b6957','#d6c6a5'],
     design: ['#232631','#625d73','#c7b9d1']
   };
-  function drawLot(g) {
+  function drawLot(g,offline) {
     const colors=palette[g.type] || palette.design;
     const left=g.x-g.width/2, top=g.y-g.height/2;
     const active=g.id===selected || g.id===hover?.group;
-    ctx.fillStyle=colors[0]; ctx.strokeStyle=active?'#ceab72':colors[1];
+    ctx.fillStyle=offline?'#272428':colors[0]; ctx.strokeStyle=active?'#ceab72':offline?'#a56f63':colors[1];
     ctx.lineWidth=(active?1.8:1)/scale;
     const cut=Math.min(g.width/12,g.height/12,13);
     const right=left+g.width, bottom=top+g.height;
@@ -408,25 +238,25 @@ export function createScene(canvas,world,handlers={}) {
     }
   }
 
-  function drawLotName(g) {
+  function drawLotName(g,offline) {
     const colors=palette[g.type] || palette.design;
     const w=g.width*scale;
     if(w<30) return;
     const size=clamp(w/16,9,13), left=g.x-g.width/2, top=g.y-g.height/2;
     ctx.save();ctx.translate(left,top);ctx.scale(1/scale,1/scale);
-    let title=g.label || g.type;
+    let title=(offline?'Стоп · ':'')+(g.label || g.type);
     const available=Math.max(12,w-17);
     ctx.font='600 '+size+'px Inter, system-ui, sans-serif';
     if(ctx.measureText(title).width>available) {
       const shortened={source:'Приём',column:'Атмосферная перегонка',cracker:'Висбрекинг',tank:'Товарный парк',market:'Отгрузка'};
-      title=g.shortLabel || shortened[g.type] || title;
+      title=offline ? 'Стоп · '+(g.shortLabel || g.label) : g.shortLabel || shortened[g.type] || title;
     }
     while(title.length>2 && ctx.measureText(title).width>available) title=title.slice(0,-2)+'…';
     const tx=clamp(w*.03,4,10), tw=ctx.measureText(title).width+8;
     ctx.fillStyle=colors[0];ctx.fillRect(tx,1,tw+4,size+9);
     ctx.fillStyle=colors[1];ctx.fillRect(tx,4,2,size);
     ctx.textAlign='left';ctx.textBaseline='top';
-    ctx.fillStyle=colors[2];ctx.fillText(title,tx+6,3);
+    ctx.fillStyle=offline?'#e7ab95':colors[2];ctx.fillText(title,tx+6,3);
     ctx.restore();
   }
 
@@ -448,60 +278,95 @@ export function createScene(canvas,world,handlers={}) {
     const subtick=clamp(Number.isFinite(interpolationSeconds)?interpolationSeconds:0,0,1);
     const far=scale<.3, grouped=Boolean(world.groups?.length);
     const visibleGroups=(world.groups || []).filter(g=>g.x+g.width/2>=x0 && g.x-g.width/2<=x1 && g.y+g.height/2>=y0 && g.y-g.height/2<=y1);
-    for (const g of visibleGroups) drawLot(g);
-    const animatedDesigns=new Set(visibleGroups.filter(g=>g.showProcess && !far).map(g=>g.id));
+    const offGroups=new Set((world.groups || []).filter(g=>!effectiveGroupOnline(world,g)).map(g=>g.id));
+    for (const g of visibleGroups) drawLot(g,offGroups.has(g.id));
+    const animatedDesigns=new Set(visibleGroups.filter(g=>g.showProcess && !offGroups.has(g.id) && !far).map(g=>g.id));
+    const offNodes=new Set(world.nodes.filter(n=>n.online===false || offGroups.has(n.groupId)).map(n=>n.id));
     const processTime=world.time+subtick;
     let referenceBudget=180;
-    updateLanes();
-    inputSamples.clear(); outputSamples.clear();
-    if (byId.size!==world.nodes.length) byId.clear();
-    for (const n of world.nodes) byId.set(n.id,n);
+    updateRoutes();
+    const pickedPipe=world.edges.find(e=>e.id===selected);
+    const calloutPipe=pickedPipe || world.edges.find(e=>e.id===hover?.edge);
 
-    // Independent of world mass. Each visible pipe and unit has a small local quota.
-    let pipeBudget=far?96:440, unitBudget=200;
-    for (const edge of world.edges) {
-      const r=routeFor(edge);
-      if (!r || r.minX>x1+8 || r.maxX<x0-8 || r.minY>y1+8 || r.maxY<y0-8) continue;
-      const active=edge.id===selected || edge.id===hover?.edge;
-      if (far || edge.schematic || edge.kind==='design') {
-        if (edge.schematic) ctx.setLineDash([6/scale,3/scale]);
-        ctx.strokeStyle=active?'#e4be80':edge.schematic?streamColor(edge.streamType):PIPE_INK[edge.kind] || PIPE_INK.all;
-        ctx.lineWidth=Math.max(2,(edge.groupId ? .85 : 1.4)/scale);
+    // Independent of world mass. A selection gets priority in a dense view.
+    let pipeBudget=far?96:440, unitBudget=240;
+    function paintLine(edge,highlight) {
+      const r=routes.get(edge.id);
+      if(!r || r.minX>x1+10 || r.maxX<x0-10 || r.minY>y1+10 || r.maxY<y0-10) return;
+      const idle=offNodes.has(edge.from) || offNodes.has(edge.to);
+      ctx.globalAlpha=idle && !highlight ? .45 : 1;
+      if(far || edge.schematic) {
+        ctx.lineWidth=(highlight?3.5:edge.groupId?1:1.5)/scale;
+        ctx.strokeStyle=highlight?'#ffe399':pipeInk(edge);
+        if(edge.schematic) ctx.setLineDash([6/scale,3/scale]);
         ctx.stroke(r.path);
-        if (edge.schematic) {
-          ctx.setLineDash([]);
-          if (referenceBudget && animatedDesigns.has(edge.groupId))
-            referenceBudget-=drawReferenceStream(ctx,r,edge,processTime,referenceBudget);
-        } else if (pipeBudget>=4 && !edge.groupId && scale>.1 && r.length*scale>24) {
-          pipeBudget-=flowPoints(ctx,r,edge,subtick,4,1.25/scale);
-        }
-        continue;
+        ctx.setLineDash([]);
+        if(referenceBudget && edge.schematic && !idle && animatedDesigns.has(edge.groupId))
+          referenceBudget-=drawReferenceStream(ctx,r,edge,processTime,referenceBudget);
+      } else {
+        drawPipe(ctx,r,edge,highlight,scale);
       }
-      drawPipe(ctx,r,edge,active);
-      if (sum(edge.cells[0])>1e-10) outputSamples.set(edge.from,edge.cells[0]);
-      const last=edge.cells[edge.cells.length-1];
-      if (sum(last)>1e-10) inputSamples.set(edge.to,last);
-      if (scale>.27 && pipeBudget) pipeBudget-=flowPoints(ctx,r,edge,subtick,pipeBudget,Math.max(1.9,1.2/scale));
+      if(!edge.schematic && pipeBudget && (!far || (!edge.groupId && scale>.1 && r.length*scale>24))) {
+        const used=drawPipeParcels(ctx,r,edge,subtick,far?Math.min(pipeBudget,4):pipeBudget,Math.max(1.6,1.05/scale));
+        pipeBudget-=used;
+      }
+      if(highlight) {
+        // Indicate the source and outlet even in the plant overview.
+        const first=r.spans[0],end=r.spans[r.spans.length-1];
+        if(first && end) {
+          ctx.lineWidth=1.5/scale;ctx.strokeStyle='#ffe399';ctx.fillStyle='#13222b';
+          ctx.beginPath();ctx.arc(first.x,first.y,3.8/scale,0,Math.PI*2);ctx.fill();ctx.stroke();
+          const x=end.x+end.ux*end.length,y=end.y+end.uy*end.length;
+          ctx.save();ctx.translate(x,y);ctx.transform(end.ux,end.uy,-end.uy,end.ux,0,0);
+          ctx.fillStyle='#ffe399';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-8/scale,-4/scale);
+          ctx.lineTo(-8/scale,4/scale);ctx.closePath();ctx.fill();ctx.restore();
+        }
+      }
+      ctx.globalAlpha=1;
     }
+    for (const e of world.edges) if(e!==calloutPipe) paintLine(e,false);
+    if(calloutPipe) paintLine(calloutPipe,true);
 
     for (const n of world.nodes) {
       if (n.x-65>x1 || n.x+65<x0 || n.y-95>y1 || n.y+55<y0) continue;
+      const chosen=n.id===selected, idle=offNodes.has(n.id),kind=n.equipmentType || n.type;
       ctx.save();ctx.translate(n.x,n.y);
-      if (far && (!grouped || scale<.07)) {
-        ctx.fillStyle=n.type==='source'?'#bc8b5a':n.type==='market'?'#d8b576':'#9cb9b3';
+      if (far && (!grouped || scale<.07) && !chosen) {
+        ctx.fillStyle=idle?'#726765':n.type==='source'?'#bc8b5a':n.type==='market'?'#d8b576':'#9cb9b3';
         ctx.fillRect(-18,-16,36,22);
+      } else if(!isPort(n) && kind!=='offsite' && (chosen || scale>=.62 || (n.groupId===selected && scale>.26))) {
+        const teaching=animatedDesigns.has(n.groupId) && !idle;
+        const budget=n.type==='design' ? Math.min(referenceBudget,teaching?16:0) :
+          chosen ? 26 : Math.min(unitBudget,scale>1?20:8);
+        const used=drawCutaway(ctx,n,subtick,budget,{offline:idle,time:processTime,teaching});
+        if(n.type==='design') referenceBudget=Math.max(0,referenceBudget-used);
+        else unitBudget=Math.max(0,unitBudget-used);
       } else {
-        ctx.drawImage(tile(n.equipmentType || n.type),LEFT,TOP,WIDTH,HEIGHT);
-        if (referenceBudget && animatedDesigns.has(n.groupId))
-          referenceBudget-=drawReferenceApparatus(ctx,n,processTime,referenceBudget);
-        if (unitBudget && !far && n.stock && !n.schematic) {
-          let sample=n.stock;
-          if (sum(sample)<1e-10 && n.rate>0)
-            sample=outputSamples.get(n.id) || inputSamples.get(n.id);
-          unitBudget-=showStock(ctx,n,sample,subtick,unitBudget,Math.max(1.6,1/scale));
+        ctx.globalAlpha=idle ? .45 : 1;
+        ctx.drawImage(tile(kind),LEFT,TOP,WIDTH,HEIGHT);
+        ctx.globalAlpha=1;
+      }
+      if(storesMaterial(n) && n.capacity>0 && scale>.18) {
+        const percent=fillPercent(n), color=COLORS[n.inputs?.[0]] || '#accebb';
+        // Physical fill in tonnes/capacity, visible even for isolated tanks.
+        ctx.fillStyle='#122128';ctx.fillRect(-27,9,54,4);
+        ctx.fillStyle=color;ctx.fillRect(-27,9,54*percent/100,4);
+        ctx.lineWidth=.8;ctx.strokeStyle='#859e9b';ctx.strokeRect(-27,9,54,4);
+        if(scale>.48 || chosen) {
+          ctx.fillStyle='#d5e0dc';ctx.strokeStyle='#132025';ctx.lineWidth=2.8;
+          ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='600 10px ui-monospace, monospace';
+          const value=(percent>0 && percent<1 ? '<1' : Math.round(percent))+'%';ctx.strokeText(value,31,11);ctx.fillText(value,31,11);
         }
       }
+      if(idle && scale>.25) {
+        ctx.fillStyle='#9e6652';ctx.fillRect(22,-45,15,14);
+        ctx.fillStyle='#f8e1c4';ctx.fillRect(26,-42,2,8);ctx.fillRect(31,-42,2,8);
+      }
       if (selected===n.id || hover?.node===n.id) brackets(ctx);
+      else if(calloutPipe && (n.id===calloutPipe.from || n.id===calloutPipe.to)) {
+        const source=n.id===calloutPipe.from;
+        brackets(ctx,source?'#9acbb8':'#e7c084');
+      }
       if (scale>(grouped ? .48 : .35) || ((selected===n.id || hover?.node===n.id) && scale>.2)) {
         const labelScale=clamp(1.05/scale,.78,1.45);
         ctx.translate(0,22);ctx.scale(labelScale,labelScale);
@@ -529,7 +394,27 @@ export function createScene(canvas,world,handlers={}) {
       ctx.restore();
     }
 
-    for (const g of visibleGroups) drawLotName(g);
+    for (const g of visibleGroups) drawLotName(g,offGroups.has(g.id));
+
+    if(calloutPipe && !placement) {
+      const source=byId.get(calloutPipe.from),dest=byId.get(calloutPipe.to);
+      if(source && dest) {
+        const stream=calloutPipe.label || calloutPipe.materials?.map(i=>MATERIALS[i]).join(', ') || calloutPipe.kind;
+        const rows=[calloutPipe.id+' · '+stream,'Из  '+source.id+' · '+source.label,'В    '+dest.id+' · '+dest.label];
+        ctx.save();ctx.setTransform(ratio,0,0,ratio,0,0);
+        const panelWidth=Math.max(120,Math.min(width-24,400)), top=height-88;
+        ctx.font='500 11px Inter, system-ui, sans-serif';
+        const content=Math.min(panelWidth,Math.max(...rows.map(t=>ctx.measureText(t).width))+20);
+        ctx.fillStyle='#132027f2';ctx.fillRect(10,top,content,51);
+        ctx.fillStyle='#d2af72';ctx.fillRect(10,top,2,51);
+        ctx.textAlign='left';ctx.textBaseline='top';
+        rows.forEach((text,i)=>{
+          ctx.fillStyle=i?'#cedbd7':'#ead09c';
+          ctx.fillText(text,19,top+5+14*i,content-16);
+        });
+        ctx.restore();
+      }
+    }
 
     if (placement && lastPointer && !press) {
       const p=screenToWorld(lastPointer.x,lastPointer.y);
@@ -615,7 +500,7 @@ export function createScene(canvas,world,handlers={}) {
   canvas.addEventListener('dblclick',e=>{
     if(mode!=='select') return;
     const p=mousePoint(e),hit=pick(screenToWorld(p.x,p.y));
-    if (hit.node!==undefined) focus(byId.get(hit.node)?.groupId || hit.node);
+    if (hit.node!==undefined) focus(hit.node);
     else if (hit.group!==undefined) focus(hit.group);
     else if (hit.edge!==undefined) focus(hit.edge);
   });
@@ -635,7 +520,7 @@ export function createScene(canvas,world,handlers={}) {
     select(id) {selected=id;},
     setMode(next) {
       mode=next || 'select';
-      placement=mode.startsWith('card:') ? designGroupSpec(mode.slice(5)) : GROUP_TYPES[mode] || null;
+      placement=isBlueprintType(mode) ? designGroupSpec(mode) : GROUP_TYPES[mode] || null;
       canvas.style.cursor=mode==='select' || mode==='pan'?'grab':'crosshair';}
   };
 }

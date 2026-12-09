@@ -2,9 +2,7 @@
 // Both kernels use packed typed arrays and start with the same component masses.
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
-import { buildGroup, connect, createWorld, step, totals, MATERIALS } from '../engine.mjs'
-
-import { INITIAL_GROUPS, INITIAL_LINKS } from '../plant.mjs'
+import { createWorld, step, totals, MATERIALS } from '../engine.mjs'
 
 const pipes = 256
 const sections = 4
@@ -82,22 +80,15 @@ for (const perSection of [4, 64, 256]) {
     groupedMs: +grouped.toFixed(4), individualBytes: a.bytes, groupedBytes: b.bytes })
 }
 
-// Exercise the actual simulation at a larger topology as a separate measurement.
-const world = createWorld()
-world.cash += 1e10
-for (let cluster = 1; cluster <= 9; cluster++) {
-  const groups = new Map()
-  for (const [type, x, y] of INITIAL_GROUPS) {
-    const group = buildGroup(world, type, x + (cluster % 3) * 4000, y + Math.floor(cluster / 3) * 2400)
-    const apparatus = world.nodes.filter(n => n.groupId === group.id)
-    groups.set(type, new Map(apparatus.map(n => [n.key, n.id])))
-  }
-  for (const [up, from, down, to, kind] of INITIAL_LINKS) {
-    connect(world, groups.get(up).get(from), groups.get(down).get(to), kind)
-  }
+// Repeat the exact, pre-filled starter plant, including its material-specific
+// connections. Keep setup and JSON copying outside the timed interval.
+const initial = createWorld()
+for (const count of [1, 10]) {
+  const plants = Array.from({length: count}, () => structuredClone(initial))
+  const ms = measure({ tick() { for (const world of plants) step(world, 1) } })
+  const ledger = totals(plants[0])
+  assert.ok(ledger.sold > 0 && Math.abs(ledger.error) < 1e-5)
+  console.log({ plants: count, simulationNodes: count * initial.nodes.length,
+    simulationPipes: count * initial.edges.length, simulationMsPerTick: +ms.toFixed(3),
+    massErrorTonnesPerPlant: ledger.error })
 }
-const ms = measure({ tick: () => step(world, 1) })
-const ledger = totals(world)
-assert.ok(ledger.sold > 0 && Math.abs(ledger.error) < 1e-5)
-console.log({ simulationNodes: world.nodes.length, simulationPipes: world.edges.length,
-  simulationMsPerTick: +ms.toFixed(3), massErrorTonnes: ledger.error })

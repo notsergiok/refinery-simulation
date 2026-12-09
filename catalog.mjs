@@ -24,6 +24,8 @@ export const offsites = engineering.offsites.flatMap(group => {
 
 const byId = new Map(cards.map(card => [card.id, card]));
 export const cardById = id => byId.get(id);
+const offsitesById = new Map(offsites.map(item => [item.id, item]));
+export const offsiteById = id => offsitesById.get(id);
 
 function normalize(value) {
   return value.toLocaleLowerCase('ru').replaceAll('ё', 'е');
