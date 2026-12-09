@@ -51,6 +51,17 @@ const operations = {
   },
 };
 
+// Both atmospheric-only layouts end at the residue pump.
+const atmospheric = {
+  ...operations.avt,
+  tower: 'На тарелках восходящий пар контактирует со стекающей жидкостью. Верхний отбор даёт нафту, боковой — дистилляты. Мазут накапливается внизу и выходит отдельным потоком.',
+  bottom: 'Насос забирает атмосферный остаток со дна колонны и подаёт его в обогреваемый парк или на следующую ступень переработки.',
+};
+operations.elouAt=atmospheric;
+operations.at={...atmospheric,
+  feed:'В теплообменнике подготовленная нефть получает тепло перед трубчатой печью. В этой компоновке обессоливание выполняется до входа на площадку.',
+};
+
 export function scenarioOperation(node) {
   return operations[node.type]?.[node.key];
 }

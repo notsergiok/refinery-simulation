@@ -56,30 +56,19 @@ test('all placed diagrams survive a save and have no effect on a running plant l
   assert.deepEqual(restored.groups, controls.groups);
 });
 
-test('qualitative tracer colours and motion follow source classes, budget and model time', async () => {
-  const { drawReferenceApparatus, drawReferenceStream, QUALITATIVE_COLORS, streamColor } = await import('./qualitative-animation.mjs');
-  const { streamLegend } = await import('./catalog.mjs');
-  assert.deepEqual(Object.keys(QUALITATIVE_COLORS).sort(), Object.keys(streamLegend).sort());
-  const card = cards.find(c => c.apparatus.some(a => a.visuals[0].k !== a.visuals[0].k2));
-  const unit = card.apparatus.find(a => a.visuals[0].k !== a.visuals[0].k2);
-  const node = { cardId: card.id, apparatusId: unit.id };
-  const ctx = { beginPath(){}, closePath(){}, stroke(){}, lineTo(){}, moveTo(){},
-    arc(x,y){ this.position = [x,y]; }, fill(){} };
-  const a = unit.visuals[0];
-  assert.equal(drawReferenceApparatus(ctx, node, 0, 1), 1);
-  assert.equal(ctx.fillStyle, streamColor(a.k));
-  const initial = ctx.position;
-  drawReferenceApparatus(ctx, node, 0, 1);
-  assert.deepEqual(ctx.position, initial);
-  drawReferenceApparatus(ctx, node, 2, 1);
-  assert.notDeepEqual(ctx.position, initial);
-  assert.equal(ctx.fillStyle, streamColor(a.k2));
-  assert.equal(drawReferenceApparatus(ctx, node, 2, 0), 0);
-  assert.equal(drawReferenceApparatus(ctx, {cardId:card.id,apparatusId:'out:0'}, 2, 1), 0);
-  const route = {length: 500, spans: [{length:500,end:500,x:0,y:0,ux:1,uy:0}]};
-  const edge = {streamType:'h2'};
-  assert.equal(drawReferenceStream(ctx, route, edge, 1, 2), 2);
-  assert.equal(ctx.fillStyle, streamColor('h2'));
+test('reference flow materials and channel transitions follow the engineering catalog', async () => {
+  const {referenceChannels,QUALITATIVE_COLORS,streamColor}=await import('./qualitative-animation.mjs');
+  const {streamLegend}=await import('./catalog.mjs');
+  assert.deepEqual(Object.keys(QUALITATIVE_COLORS).sort(),Object.keys(streamLegend).sort());
+  for(const card of cards) for(const unit of card.apparatus) {
+    const channels=referenceChannels({cardId:card.id,apparatusId:unit.id});
+    assert.deepEqual(channels,unit.visuals);
+    for(const channel of channels) {
+      assert.equal(streamColor(channel.k),QUALITATIVE_COLORS[channel.k]);
+      if(channel.k2)assert.equal(streamColor(channel.k2),QUALITATIVE_COLORS[channel.k2]);
+    }
+  }
+  assert.deepEqual(referenceChannels({cardId:'absent',apparatusId:'out:0'}),[]);
 });
 
 test('каждый код ОЗХ размещается по категории и сохраняет проектную доступность', async () => {

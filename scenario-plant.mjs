@@ -30,7 +30,7 @@ const receipt = block('Приём Urals и сырьевой парк','P01 · P0
   apparatus('inlet','Трубопровод Urals · коммерческий учёт','meter',-160,0,[],crude,{process:'source',capacity:40}),
   tank('north','Резервуар Urals А','crudeTank',0,-70,crude,350),
   tank('south','Резервуар Urals Б','crudeTank',0,70,crude,350),
-  apparatus('out','Насосная подачи на ЭЛОУ-АВТ','pump',160,0,crude),
+  apparatus('out','Насосная подачи нефти','pump',160,0,crude),
 ],[pipe('inlet','north'),pipe('inlet','south'),pipe('north','out'),pipe('south','out')],[],['out']);
 
 const avt = block('ЭЛОУ-АВТ','1.01 · 1.02 · 1.03 · Urals TBP',2100000,CRUDE_TPH/2,1120,440,[
@@ -121,7 +121,7 @@ const offsiteRows=[
   ['loss','Учитываемые потери переработки','meter'],
   ['hydrogen','Отбор избытка H₂ в топливную сеть','meter'],
 ];
-const offsites=block('Заводское потребление и очистка','W06 · S01 · топливная сеть',360000,420,1030,280,
+const offsites=block('Заводское потребление и очистка','D02 · S01 · топливная сеть',360000,420,1030,280,
   offsiteRows.map(([key,name,type],i)=>apparatus(key,name,type,(i-2)*195,0,[key],[],{process:'sink'})),
   [],offsiteRows.map(([key])=>key),[]);
 
@@ -134,15 +134,67 @@ const outgoing=[
   ['coke','Крытый склад кокса','cokeSilo',150,'rackSolid','Погрузка кокса в полувагоны'],
 ];
 const products=tankPark('Товарный парк и склад кокса',650000,outgoing,420);
-const rail=block('Железнодорожная отгрузка','L05 · L07 · погрузка кокса в полувагоны',650000,400,475,746,
-  outgoing.flatMap(([key,,,,shape,rack],i)=>{
-    const y=(i-(outgoing.length-1)/2)*112;
-    return [apparatus(key+'In',key==='coke'?'Весы кокса':'Расходомер · '+MATERIALS[M[key]],'meter',-100,y,[key]),
-      apparatus(key,rack,shape,100,y,[key],[],{process:'sale',capacity:20})];
-  }),outgoing.map(([key])=>pipe(key+'In',key,key==='coke'?'solid':'liquid')),
-  outgoing.map(([key])=>key+'In'),[]);
+function railTerminal(label, cost, grades, tph) {
+  return block(label,'L05 · L07 · железнодорожная отгрузка',cost,tph,475,grades.length*112+74,
+    grades.flatMap(([key,,,,shape,rack],i)=>{
+      const y=(i-(grades.length-1)/2)*112;
+      return [apparatus(key+'In',key==='coke'?'Весы кокса':'Расходомер · '+MATERIALS[M[key]],'meter',-100,y,[key]),
+        apparatus(key,rack,shape,100,y,[key],[],{process:'sale',capacity:20})];
+    }),grades.map(([key])=>pipe(key+'In',key,key==='coke'?'solid':'liquid')),
+    grades.map(([key])=>key+'In'),[]);
+}
+const rail=railTerminal('Железнодорожная отгрузка',650000,outgoing,400);
 
-export const SCENARIO_GROUPS = {source:receipt,avt,intermediate,gasoline,blend:blending,coker,diesel,utility:utilities,offsites,tank:products,market:rail};
+// Primary products can be shipped even before investment in secondary processing.
+// A separate heated oil residue route serves an atmospheric-only train.
+const primaryGrades = [
+  ['naphtha','Резервуар прямогонной нафты','productTank',95,'rackLight','Отгрузка нафты'],
+  ['distillate','Резервуар прямогонных дистиллятов','productTank',120,'rackLight','Отгрузка дистиллятов'],
+  ['atmosphericResidue','Обогреваемый РВС мазута','heatedTank',155,'rackHot','Налив мазута в цистерны'],
+  ['vgo','Обогреваемый РВС вакуумного газойля','heatedTank',155,'rackHot','Налив ВГО в цистерны'],
+  ['vacuumResidue','Обогреваемая ёмкость гудрона','heatedTank',115,'rackHot','Горячий налив гудрона'],
+];
+const primaryStorage=tankPark('Парк первичных фракций',520000,primaryGrades,420);
+const primaryRail=railTerminal('Ж/д отгрузка первичных фракций',485000,primaryGrades,400);
+
+function atmosphericTrain(wash) {
+  const oil=wash?['desalted']:crude;
+  const recipe=wash?R.cdu:{...R.cdu,inputs:[[M.crude,1]],
+    source:R.cdu.source+' Вариант АТ принимает подготовленную нефть Urals; разделение солей и воды вынесено за границы установки.'};
+  const units=[
+    apparatus('feed','Подогрев нефти','exchanger',-320,-65,crude),
+    ...(wash ? [apparatus('water','Ввод промывной воды','meter',-320,75,water),
+      conversion('desalter','Электродегидратор','desalter',-155,65,R.desalt)] : []),
+    apparatus('heater','Трубчатая печь','heater',-145,-65,oil),
+    conversion('tower','Атмосферная колонна','column',10,-65,recipe),
+    apparatus('over','Конденсация головной фракции','cooler',185,-95,naphtha),
+    apparatus('strip','Боковая отпарная секция','stripper',335,-15,dieselFeed),
+    apparatus('bottom','Насос атмосферного остатка','pump',170,85,['atmosphericResidue']),
+  ];
+  const feeds=wash?[pipe('feed','desalter'),pipe('water','desalter'),pipe('desalter','heater')]:[pipe('feed','heater')];
+  return block(wash?'ЭЛОУ-АТ':'АТ на подготовленной нефти',wash?'1.01 · 1.02 · Urals TBP':'1.02 · Urals TBP',
+    wash?1520000:1160000,CRUDE_TPH/2,865,410,units,
+    [...feeds,pipe('heater','tower'),pipe('tower','over'),pipe('tower','strip'),pipe('tower','bottom','heavy')],
+    wash?['feed','water']:['feed'],wash?['over','strip','bottom','desalter']:['over','strip','bottom']);
+}
+
+const waterSupply=block('Источник промывной воды','W02 · техническая вода',90000,35,350,240,[
+  apparatus('water','Ввод и учёт промывной воды','meter',0,0,[],water,
+    {process:'source',capacity:0.6,description:'Покупает промывную воду из внешней сети для электродегидратора. При заполнении буфера приём ограничивается.'}),
+],[],[],['water']);
+const wastewater=block('Водоочистка дренажа ЭЛОУ','D02 · отвод солёной воды',115000,40,360,240,[
+  apparatus('brine','Приём засолённого стока','vessel',0,0,['brine'],[],
+    {process:'sink',description:'Принимает водный дренаж электродегидратора на очистку. Масса учитывается в отводах завода.'}),
+],[],['brine'],[]);
+const hydrogenSupply=block('Закупка водорода','P03 · внешний водород',165000,4,540,240,[
+  apparatus('h2in','Ввод водорода из сети','compressor',-110,0,[],hydrogen,
+    {process:'source',capacity:0.1,control:{target:'header',low:.15,high:.4}}),
+  tank('header','Буфер покупного водорода','vessel',110,0,hydrogen,0.6),
+],[pipe('h2in','header','gas',hydrogen)],[],['header']);
+
+export const SCENARIO_GROUPS = {source:receipt,at:atmosphericTrain(false),elouAt:atmosphericTrain(true),avt,
+  primaryStorage,primaryRail,waterSupply,wastewater,hydrogenSupply,
+  intermediate,gasoline,blend:blending,coker,diesel,utility:utilities,offsites,tank:products,market:rail};
 export const START_GROUPS=[
   ['source',-2300,-40], ['avt',-1370,-285,'avt1','ЭЛОУ-АВТ № 1'],['avt',-1370,255,'avt2','ЭЛОУ-АВТ № 2'],
   ['intermediate',-490,-135],['coker',-215,620],['gasoline',535,-520],['diesel',650,125],['blend',1535,-490],
@@ -191,3 +243,18 @@ for(const [unit,node] of [['gasoline','strip'],['gasoline','isoSep'],['gasoline'
 for(const unit of ['diesel','gasoline']) route(unit,'strip','offsites','acidGas','gas',['acidGas']);
 for(const [unit,node] of [['diesel','strip'],['gasoline','strip'],['gasoline','refSep']]) route(unit,node,'offsites','loss','liquid',['loss']);
 for(const [key] of outgoing) route('tank',key+'Out','market',key+'In',key==='coke'?'solid':'liquid',[key]);
+
+// Limit public connections at mixed vessels to the media that actually leave
+// or enter the block at that point. The other branches are internal piping.
+const publicLimits = {
+  avt: {outputs:{desalter:['brine']}},
+  elouAt: {outputs:{desalter:['brine']}},
+  coker: {outputs:{fractionator:['distillate','cokerHeavy']}},
+  gasoline: {inputs:{hds:hydrogen},outputs:{strip:['fuelGas','acidGas','loss']}},
+  diesel: {inputs:{hds:hydrogen,dewax:hydrogen},outputs:{strip:['naphtha','fuelGas','acidGas','loss']}},
+  utility: {outputs:{psa:['fuelGas']}},
+};
+for(const [type, directions] of Object.entries(publicLimits)) {
+  SCENARIO_GROUPS[type].externalMedia = Object.fromEntries(Object.entries(directions).map(([direction,ports])=>
+    [direction,Object.fromEntries(Object.entries(ports).map(([key,media])=>[key,materials(media)]))]));
+}

@@ -1,3 +1,5 @@
+import {servicePainters} from './service-art.mjs';
+
 // Orthographic illustrations in world units. The scene caches each finished sprite.
 const ink = '#263436';
 const steel = ['#647b7a', '#b6c4b8', '#849a94', '#536b6b'];
@@ -77,6 +79,13 @@ function cylinder(ctx, x, base, radius, height, palette = steel, squash = 0.33) 
   ctx.strokeStyle = ink;
   ctx.lineWidth = 0.95;
   ctx.stroke();
+  if (radius >= 8 && height >= 14) {
+    for (const fraction of [-.6,.6]) {
+      const px=x+radius*fraction, curve=ry*Math.sqrt(1-fraction*fraction);
+      line(ctx,[[px,roof+curve],[px,base+curve]],'rgba(40,58,56,.24)',.55);
+    }
+    band(ctx,x,base-.85,radius,'rgba(39,58,54,.48)',1);
+  }
   oval(ctx, x, roof, radius, ry, palette[1], ink);
 }
 
@@ -246,6 +255,14 @@ function shell(ctx, x, y, length, radius, palette = steel) {
   oval(ctx,x,y,headWidth,radius,palette[0],ink);
   plate(ctx,[[x,y-radius],[endX,endY-radius],[endX,endY+radius],[x,y+radius]],grad);
   oval(ctx,endX,endY,headWidth,radius,palette[2],ink);
+  if (radius >= 7) {
+    const rx=headWidth*.82, ry=radius*.82;
+    oval(ctx,endX,endY,rx,ry,null,palette[0],.65);
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      oval(ctx,endX+rx*Math.cos(a),endY+ry*Math.sin(a),.52,.62,palette[1],null);
+    }
+  }
   line(ctx,[[x+2,y-radius*.77],[endX-1,endY-radius*.77]],palette[1],1.3);
 }
 
@@ -421,7 +438,11 @@ function reactor(ctx) {
 
 function railRack(ctx, service = 'light') {
   foundation(ctx);
-  // Tank car, wheelsets and a loading platform with a swivelling arm.
+  // Sleepers, separate rails, wheelsets and a loading platform with a swivelling arm.
+  for(let x=-38;x<33;x+=6.8){
+    const y=(x+38)*.30-15;
+    line(ctx,[[x+4.4,y-1.6],[x-8.8,y+5]],'#5f6559',2.2);
+  }
   for (const y of [-8,1]) {
     line(ctx,[[-41,y-8],[35,y+15]],'#3c4b49',2);
     line(ctx,[[-41,y-8.5],[35,y+14.5]],'#c4c6b8',0.8);
@@ -601,41 +622,150 @@ function serviceBuilding(ctx) {
   plate(ctx,[[10,-4],[17,-7],[17,2],[10,5]],'#4d6661');
 }
 
+// Access platforms, discharge cones and service circuits identify the exterior.
+function landing(c,x,y,r) {
+  band(c,x,y,r,'#334c4c',2.2);
+  for(const k of [-1,-.55,0,.55,1]) {
+    const p=y+r*.33*Math.sqrt(1-k*k);
+    line(c,[[x+r*k,p-4.1],[x+r*k,p]],'#c5b581',.8);
+  }
+  band(c,x,y-4.1,r,'#d7c294',.85);
+}
+function vacuumTower(c) {
+  foundation(c);
+  cylinder(c,-3,-5,20,42);
+  plate(c,[[-23,-47],[-14,-60],[8,-60],[17,-47],[10,-43],[-4,-41],[-16,-43]],'#a4b4aa');
+  cylinder(c,-3,-59,11,15);
+  for(const y of [-12,-24,-36])band(c,-3,y,20,'#617574',.7);
+  landing(c,-3,-47,22);landing(c,-3,-70,13);
+  ladder(c,7,-73,-6,3.8);
+  pipe(c,[[4,-73],[4,-79],[17,-80],[25,-74],[25,-32],[37,-29]],4.1);
+  pipe(c,[[-17,-25],[-29,-21],[-29,-7],[-34,-5]],3);
+}
+function cokerDrum(c) {
+  foundation(c);
+  for(const x of [-18,17])block(c,x,0,4,5,21,'#8e9f96','#72857a','#4c635b');
+  line(c,[[-18,-20],[17,-1],[-18,-1],[17,-20]],'#82998b',1.5);
+  plate(c,[[-20,-26],[17,-24],[5,-12],[-4,-11]],'#a98a6d');
+  cylinder(c,-2,-25,19,40,bronze);
+  oval(c,-2,-66,18.3,5.5,'#c4aa8a',ink);
+  for(const y of [-57,-46,-34])band(c,-2,y,19,'#6e655c',1);
+  landing(c,-2,-62,21);ladder(c,11,-66,-17);
+  block(c,-1,-10,11,9,3,'#b3a68c','#6a6d5f','#56635c');
+  pipe(c,[[0,-67],[0,-75],[11,-78],[28,-72],[28,-27]],3.3);
+}
+function narrowTower(c,kind) {
+  foundation(c);
+  const x=-5, r=kind==='splitter'?14:10;
+  cylinder(c,x,-4,r,58,kind==='absorber'?teal:steel);
+  for(const y of [-16,-29,-42,-53])band(c,x,y,r,'#617572',.8);
+  ladder(c,x+r-4,-63,-4,3);
+  landing(c,x,-57,r+2);
+  if(kind==='stripper' || kind==='splitter') {
+    feet(c,7,-3,20);shell(c,6,-14,22,6);
+    pipe(c,[[0,-18],[9,-14],[9,-20],[15,-21]],2.6);
+  } else {
+    cylinder(c,17,-4,6,kind==='extractor'?26:19,teal);
+    pipe(c,[[17,-26],[17,-38],[6,-42]],2.8);
+  }
+  pipe(c,[[x,-63],[x,-70],[8,-73],[19,-68],[19,-54]],2.5);
+}
+function reformer(c) {
+  foundation(c);
+  for(const [x,y,h] of [[-21,-9,34],[-4,-4,41],[15,2,47]]) {
+    cylinder(c,x,y,9,h,bronze);
+    landing(c,x,y-h+5,10);
+    pipe(c,[[x,y-h],[x,y-h-5],[x+10,y-h-8]],2.2);
+    ladder(c,x+3,y-h,y-2,2.4);
+  }
+  pipe(c,[[-29,-17],[-17,-21],[18,-9],[30,-15]],3);
+}
+function turbine(c) {
+  foundation(c);
+  feet(c,-29,-4,48);shell(c,-30,-18,23,11,steel);shell(c,-6,-12,28,8,teal);
+  for(let i=0;i<5;i++){const x=-24+i*4;oval(c,x,-17+i*1.3,2.1,10,null,'#7f918a',.9);}
+  pipe(c,[[-21,-28],[-21,-36],[-31,-39],[-36,-36]],5.2);
+  pipe(c,[[12,-16],[12,-28],[21,-32],[29,-28]],3.8);
+  gauge(c,5,-25,2.1);
+}
+function conveyor(c) {
+  foundation(c);
+  for(const x of [-25,-6,13,31]) {
+    const y=-18+(x+25)*.21;
+    line(c,[[x,y],[x,y+12],[x+13,y+3]],'#789389',1.45);
+  }
+  plate(c,[[-36,-25],[-28,-28],[38,-14],[31,-10]],'#434f4a');
+  line(c,[[-36,-24],[31,-10],[38,-14]],'#bbab80',2);
+  for(let x=-32;x<32;x+=6){const y=-24+.21*(x+32);line(c,[[x,y],[x+6,y-2.8]],'#89958b',.85);}
+  block(c,29,-5,8,8,6,'#adbaaa','#65857e','#506c65');
+}
+
+function dewaxReactor(c) {
+  foundation(c);
+  cylinder(c,-16,-4,8,33,teal);
+  cylinder(c,8,-4,14,55,bronze);
+  for(const [x,r,ys] of [[-16,8,[-14,-27]],[8,14,[-17,-32,-46]]])
+    for(const y of ys) band(c,x,y,r,'#746c58',.85);
+  landing(c,8,-51,16);
+  ladder(c,14,-58,-4,3);
+  pipe(c,[[-16,-37],[-16,-44],[-8,-47],[0,-44],[0,-36]],2.7);
+  pipe(c,[[8,-59],[8,-65],[16,-68],[30,-62],[30,-9]],3.4);
+  gauge(c,-24,-27,2);
+}
+function regenerator(c) {
+  foundation(c);
+  cylinder(c,-6,-6,19,43,bronze);
+  landing(c,-6,-46,21);
+  for(const y of [-20,-35]) band(c,-6,y,19,'#7c735f');
+  for(const x of [-14,-3]) {
+    cylinder(c,x,-49,3.8,11,teal);
+    pipe(c,[[x,-60],[x,-66],[x+5,-68]],2.3);
+  }
+  pipe(c,[[3,-39],[12,-42],[22,-38],[22,-8],[31,-5]],4.1);
+  ladder(c,5,-49,-8,3.4);
+}
 const painters = {
+  ...servicePainters({foundation,block,cylinder,oval,line,pipe,shell,gauge,ladder,plate,valve,steel,teal,bronze,ink}),
+  vacuumTower, cokerDrum, reformer, dewaxReactor, conveyor,
   source, meter: source, pump, exchanger, vessel, drum: vessel, separator,
-  column, stripper: column, splitter: column, absorber: column, extractor: column,
+  column, stripper: c=>narrowTower(c,'stripper'), splitter: c=>narrowTower(c,'splitter'),
+  absorber: c=>narrowTower(c,'absorber'), extractor: c=>narrowTower(c,'extractor'),
   cracker, furnace: cracker, heater: cracker, boiler, cooler,
-  compressor, turbine: compressor, sphere, reactor, regenerator: reactor,
+  compressor, turbine, sphere, reactor, regenerator,
   tank, crudeTank, productTank: tank, heatedTank, mixer, filter, psa, desalter, electro,
   market, cokeSilo, rackSolid:solidLoad, offsite:serviceBuilding, rack: railRack, rackLight: railRack,
   rackLpg: ctx => railRack(ctx,'lpg'), rackHot: ctx => railRack(ctx,'hot'),
   inlet: ctx => streamPort(ctx,false), outlet: ctx => streamPort(ctx,true)
 };
 
-const vesselGlass = [-19,-20,17,-8];
-const columnGlass = [-5,-9,-5,-62];
-const furnaceGlass = [-21,-20,1,-11];
-const tankGlass = [-20,-17,12,-14];
-
-export const SIGHT_GLASS = {
-  source: [-32,-8,5,-1], meter: [-32,-8,5,-1], pump: [8,-15,22,-10],
-  exchanger: [-23,-19,17,-6], vessel: vesselGlass, drum: vesselGlass, desalter: vesselGlass,
-  separator: [-8,-36,-8,-12], column: columnGlass, stripper: columnGlass,
-  splitter: columnGlass, absorber: columnGlass, extractor: columnGlass,
-  cracker: furnaceGlass, furnace: furnaceGlass, heater: furnaceGlass, boiler: furnaceGlass,
-  cooler: [-31,-21,7,-6], compressor: [-6,-17,12,-11], turbine: [-6,-17,12,-11],
-  sphere: [-12,-32,8,-25], reactor: [-12,-18,-12,-47], regenerator: [-12,-18,-12,-47],
-  tank: tankGlass, crudeTank: tankGlass, productTank: tankGlass, heatedTank: tankGlass,
-  mixer: [-12,-18,8,-14], filter: [-1,-23,-1,-5], psa: [-6,-30,-6,-8],
-  electro: [-22,-25,12,-14], market: [-13,-15,8,-7], rack: vesselGlass,
-  rackLight: vesselGlass, rackLpg: vesselGlass, rackHot: vesselGlass,
-  inlet: [-8,-6,0,-6], outlet: [0,-6,8,-6]
+// Pick registry artwork by function, including objects in older saved maps.
+const serviceFamilies = {W:'waterworks',D:'clarifier',E:'substation',T:'manifold',G:'gasBank',
+  S:'absorber',P:'productTank',L:'manifold',Q:'laboratory',A:'controlRoom',R:'workshop',B:'offsite',F:'fireStation'};
+const specialServices = {
+  W01:'pump',W03:'manifold',W07:'exchanger',W05:'filter',W06:'cooler',W08:'cooler',D03:'stripper',D10:'filter',
+  E04:'turbine',E05:'turbine',E06:'controlRoom',E08:'workshop',T03:'heatedTank',T04:'boiler',
+  T05:'waterworks',T06:'exchanger',T08:'vessel',G01:'compressor',G02:'compressor',G05:'gasBank',G06:'psa',G07:'manifold',
+  S02:'manifold',S05:'cokeSilo',S06:'flare',S07:'compressor',S08:'absorber',S10:'workshop',
+  L02:'pump',L04:'rackLight',L05:'rackLight',L06:'roadRack',L07:'rackLpg',L08:'jetty',L09:'rackSolid',L10:'workshop',
+  A07:'laboratory',A08:'meter',R07:'vessel',R08:'cokeSilo',B04:'laboratory',
+  F01:'tank',F02:'pump',F03:'manifold',F06:'controlRoom',F07:'clarifier',F08:'laboratory',
 };
-
-export function drawEquipment(ctx, type) {
+export function equipmentArtKey(node) {
+  if(typeof node==='string')return node;
+  const type=node.equipmentType || node.type;
+  if(node.offsiteId) return specialServices[node.offsiteId] || (type==='offsite' ? serviceFamilies[node.offsiteId[0]] : type) || 'offsite';
+  if(node.type==='avt' && node.key==='vac')return 'vacuumTower';
+  if(node.drumSlot!=null || /коксовая камера/i.test(node.label || ''))return 'cokerDrum';
+  if(node.type==='gasoline' && node.key==='reform')return 'reformer';
+  if(node.type==='diesel' && node.key==='dewax')return 'dewaxReactor';
+  if(node.type==='waterSupply')return 'waterworks';
+  if(node.type==='wastewater')return 'clarifier';
+  return type;
+}
+export function drawEquipment(ctx, object) {
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  (painters[type] ?? tank)(ctx);
+  (painters[equipmentArtKey(object)] ?? serviceBuilding)(ctx);
   ctx.restore();
 }

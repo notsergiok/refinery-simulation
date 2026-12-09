@@ -1,3 +1,4 @@
+import {advanceCampaign} from './campaign.mjs';
 import {GROUP_TYPES, INITIAL_GROUPS, INITIAL_LINKS} from './plant.mjs';
 import {designGroupSpec, insertBlueprint, isBlueprintType} from './blueprint.mjs';
 export {GROUP_TYPES};
@@ -165,13 +166,26 @@ function transportable(a, b, kind) {
   return a.outputs.filter(i => b.inputs.includes(i) && accepts(kind,i));
 }
 
+// A process vessel may carry several internal streams, although only one
+// product crosses the battery limit through the external port at that vessel.
+export function portMaterials(node, direction) {
+  const descriptor = GROUP_TYPES[node.type];
+  const ports = descriptor?.ports;
+  if (node.groupId && ports && !ports[direction].includes(node.key)) return [];
+  return descriptor?.externalMedia?.[direction]?.[node.key] ?? node[direction];
+}
+
 function availableProducts(world, a, b, kind) {
   if (a.groupId !== b.groupId) {
     const from = a.groupId ? GROUP_TYPES[a.type]?.ports : null;
     const to = b.groupId ? GROUP_TYPES[b.type]?.ports : null;
     if ((from && !from.outputs.includes(a.key)) || (to && !to.inputs.includes(b.key))) return [];
   }
-  const offered = transportable(a,b,kind);
+  let offered = transportable(a,b,kind);
+  if (a.groupId !== b.groupId) {
+    const outputs=portMaterials(a,'outputs'), inputs=portMaterials(b,'inputs');
+    offered=offered.filter(i=>outputs.includes(i) && inputs.includes(i));
+  }
   for (const edge of world.edges) {
     if (edge.from !== a.id || edge.to !== b.id || edge.kind !== kind) continue;
     const occupied = edge.materials ?? offered;
@@ -229,12 +243,16 @@ function makePipe(world, a, b, kind, groupId, spec = {}) {
   return edge;
 }
 
+export function lineCost(from, to) {
+  return Math.round(10000 + Math.hypot(from.x-to.x,from.y-to.y)*90);
+}
+
 export function connect(world, from, to, kind = 'all', materials, options = {}) {
   const a = requireNode(world, from);
   const b = requireNode(world, to);
   if (from === to) throw new Error('Выберите другую установку.');
   const selected = selectedProducts(availableProducts(world,a,b,kind), materials);
-  purchase(world, Math.round(10000 + Math.hypot(a.x-b.x, a.y-b.y) * 90));
+  purchase(world, lineCost(a,b));
   const edge = makePipe(world,a,b,kind,a.groupId === b.groupId ? a.groupId : null,{materials:selected,spillAbove:options.spillAbove,throughput:options.throughput});
   topology.delete(world);
   return edge;
@@ -323,6 +341,7 @@ export function setLoad(world, nodeId, setting) {
   const node = requireNode(world, nodeId);
   if (node.process === 'design') throw new Error('Справочная схема не имеет численного режима.');
   node.setting = setting;
+  topology.delete(world);
 }
 
 export function removeEdge(world, id) {
@@ -332,6 +351,26 @@ export function removeEdge(world, id) {
   world.recovered += edgeMass(edge);
   topology.delete(world);
   return edge;
+}
+
+// Validate the new destination and fund the replacement before changing the old
+// route. A multi-product user's line keeps its other services and their stock.
+export function redirectMaterial(world, oldId, material, destinationId, kind) {
+  const old=world.edges.find(e=>e.id===oldId);
+  if(!old || old.groupId || !old.materials.includes(material))
+    throw new Error('Внешняя линия для этого продукта не найдена.');
+  if(old.to===destinationId) throw new Error('Выберите другой приёмник.');
+  const replacement=connect(world,old.from,destinationId,kind,[material]);
+  if(old.materials.length===1) {
+    removeEdge(world,old.id);
+  } else {
+    old.materials=old.materials.filter(i=>i!==material);
+    for(const cell of old.cells){
+      world.recovered+=cell[material];
+      cell[material]=0;
+    }
+  }
+  return replacement;
 }
 
 export function removeNode(world, id) {
@@ -403,6 +442,7 @@ function process(world, node) {
     node.rate = Math.min(limit, Math.max(0, node.capacity - sum(stock)), price > 0 ? world.cash / price : Infinity);
     const bill = node.rate * price;
     stock[i] += node.rate;
+    (node.boundaryByMaterial ??= empty())[i] += node.rate;
     world.input += node.rate;
     world.inputByMaterial[i] += node.rate;
     world.purchases += bill;
@@ -414,6 +454,7 @@ function process(world, node) {
     for (const i of node.inputs) {
       const amount = stock[i] * (node.rate / available);
       stock[i] -= amount;
+      (node.boundaryByMaterial ??= empty())[i] += amount;
       if (node.process === 'sink') {
         world.offsite += amount;
         world.offsiteByMaterial[i] += amount;
@@ -459,7 +500,7 @@ function streamMass(cell, materials) {
 
 // Upwind finite-volume transport with backpressure; the last cell empties first,
 // so fresh material cannot traverse multiple cells during the same tick.
-function advancePipe(edge, dest, materials) {
+function advancePipe(edge, dest, materials, meter) {
   let receiver = dest.stock;
   let room = dest.drumSlot != null && dest.drumPhase !== 'fill' ? 0 : dest.capacity - sum(receiver);
   const fraction = edge.cells.length / edge.transit;
@@ -480,6 +521,8 @@ function advancePipe(edge, dest, materials) {
     edge.travelRate[j] = part;
     edge.travel[j] += part;
     if (part > 0) {
+      if (meter && j === edge.cells.length-1)
+        for(let k=0;k<materials.length;k++) meter[k]+=cell[materials[k]]*part;
       for (const i of materials) {
         const amount = cell[i] * part;
         cell[i] -= amount;
@@ -534,7 +577,8 @@ export function step(world, dtSeconds) {
   world.remainder += dtSeconds;
   const ticks = Math.floor(world.remainder + 1e-10);
   world.remainder = Math.max(0, world.remainder - ticks);
-  const {stations, pipes, cokerGroups, pendingControls} = graph(world);
+  const active = graph(world);
+  const {stations, pipes, cokerGroups, pendingControls} = active;
   for (let k = 0; k < ticks; k++) {
     for (const [group,drums] of cokerGroups) {
       const tick = group.cycleSeconds ?? 0;
@@ -547,10 +591,10 @@ export function step(world, dtSeconds) {
       node.controlFactor = target ? Math.max(0,Math.min(1,(high - fillPercent(target)/100)/(high-low))) : 0;
     }
     for (const {node} of stations) process(world, node);
-    for (const {edge, source, dest, materials} of pipes) {
+    for (const {edge, source, dest, materials, campaignMeter} of pipes) {
       edge.gateClosed = dest.drumSlot != null && dest.drumPhase !== 'fill'
         || edge.spillAbove != null && fillPercent(source)/100 < edge.spillAbove;
-      advancePipe(edge, dest, materials);
+      advancePipe(edge, dest, materials, active.measuring ? campaignMeter : null);
     }
     for (const {node, outlets} of stations) {
       send(node, outlets);
@@ -561,6 +605,11 @@ export function step(world, dtSeconds) {
     }
     world.time++;
   }
+}
+
+// Calendar-scale simulation retains the one-second solver for transients.
+export function advanceTime(world, seconds) {
+  return advanceCampaign(world, seconds, graph(world), step, PRICES);
 }
 
 export function totals(world) {
@@ -598,6 +647,6 @@ export function createWorld() {
   Object.assign(world, {initial:inventory(world), input:0, inputByMaterial:empty(), distilledTonnes:0, offsite:0, offsiteByMaterial:empty(),
     sold:0, soldByMaterial:empty(), recovered:0, cash:5000000, purchases:0, operating:0,
     construction:0, revenue:0, time:0});
-  for (const node of world.nodes) { node.soldTonnes = 0; node.processedTonnes = 0; }
+  for (const node of world.nodes) { node.soldTonnes = 0; node.processedTonnes = 0; node.boundaryByMaterial?.fill(0); }
   return world;
 }

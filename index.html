@@ -10,11 +10,11 @@
 </head>
 <body>
   <header class="masthead control-bar">
-    <h1 class="brand" title="Фракция · НПЗ Urals"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>ФРАКЦИЯ</strong></h1>
+    <h1 class="brand" title="Фракция · симулятор НПЗ"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>ФРАКЦИЯ</strong></h1>
     <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button><button id="balance-tab" class="nav-tab" title="Баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button><button id="library-tab" class="nav-tab" title="Инженерный справочник" aria-label="Инженерный справочник"><i data-icon="book"></i><span>Справочник</span></button></nav>
     <div class="commands">
-      <div class="clock"><i data-icon="clock"></i><time id="clock">00:00:00</time></div>
-      <div class="time-controls"><button id="pause" aria-label="Приостановить моделирование" title="Пауза · Пробел"><i data-icon="pause"></i></button><button id="speed" title="Изменить скорость моделирования">1×</button></div>
+      <div class="clock"><i data-icon="clock"></i><time id="clock"><span id="elapsed-days">0 д</span> <span id="elapsed-time">00:00:00</span></time></div>
+      <div class="time-controls"><button id="pause" aria-label="Приостановить моделирование" title="Пауза · Пробел"><i data-icon="pause"></i></button><button id="speed" aria-haspopup="dialog" title="Настроить модельное время">1д/60с</button></div>
       <button id="build-toggle" class="action" aria-label="Строительство" title="Строительство"><i data-icon="build"></i><span>Строительство</span></button>
       <button class="help-icon" id="help" title="Управление" aria-label="Справка по управлению">?</button>
     </div>
@@ -22,12 +22,13 @@
   <main>
     <section id="workspace">
       <div class="panel map-panel">
-        <div class="map-nav"><label for="installation-select">НПЗ · Urals</label><select id="installation-select" aria-label="Перейти к установке"></select><span class="subtle mono" id="map-count"></span><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i></button></div>
+        <div class="map-nav"><button id="workspace-menu" title="Выбрать площадку" aria-label="Выбрать площадку" aria-haspopup="dialog">Площадки ▾</button><select id="installation-select" aria-label="Перейти к установке"></select><span class="subtle mono" id="map-count"></span><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i></button></div>
         <div class="map-area">
           <canvas id="plant" tabindex="0" aria-label="Карта НПЗ. Выберите установку или трубопровод для осмотра."></canvas>
           <div class="map-tools" aria-label="Инструменты карты"><button class="selected" id="select-tool" title="Выбрать объект" aria-label="Выбрать объект"><i data-icon="cursor"></i></button><button id="pan-tool" title="Перемещать карту" aria-label="Перемещать карту"><i data-icon="pan"></i></button></div>
           <output id="fps-readout" hidden aria-live="off" title="Отрисованные кадры карты за секунду"></output>
           <div class="map-zoom"><button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button><span id="zoom-value" class="mono">100%</span><button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button><button id="fit" title="Показать весь завод" aria-label="Показать весь завод"><i data-icon="fit"></i></button></div>
+          <div id="empty-site" hidden><h2>Пустая площадка</h2><p>Разместите первый комплект оборудования.</p><button id="empty-build" class="action">Открыть строительство</button></div>
           <div id="map-hint" hidden><span id="hint-text"></span><button id="place-nearby" hidden>Разместить рядом</button></div>
         </div>
         <div class="legend" id="legend" aria-label="Условные обозначения"></div>
@@ -59,12 +60,26 @@
   </main>
   <div id="toast" role="status" hidden></div>
   <dialog id="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><h2 id="help-title">Сценарий завода</h2>
-    <p>НПЗ принимает 625 т Urals в час, или 5 млн т за 8 000 часов в год. Сценарий включает две ЭЛОУ-АВТ, замедленное коксование, подготовку бензиновых компонентов, смешение и производство дизельного топлива. ОЗХ снабжает завод, хранит и отгружает продукцию.</p>
+    <p id="scenario-description">НПЗ принимает 625 т Urals в час, или 5 млн т за 8 000 часов в год. Сценарий включает две ЭЛОУ-АВТ, замедленное коксование, подготовку бензиновых компонентов, смешение и производство дизельного топлива. ОЗХ снабжает завод, хранит и отгружает продукцию.</p>
     <p>В инспекторе можно изменить нагрузку или вывести оборудование из работы. В разделе «Баланс» сравниваются показатели до и после последнего переключения. Цены оборудования, сырья и продукции заданы для игрового сценария.</p>
     <p id="save-status" class="quiet"></p>
     <div id="prior-save" hidden><button id="download-prior">Скачать сохранение предыдущей версии</button></div>
     <label class="fps-setting"><input type="checkbox" id="show-fps">Показывать частоту кадров</label>
-    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом или кнопками + и −.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. После размещения выберите вход установки, среду и подходящий источник. Во вкладке «Выходы» можно подключить продукт к получателю. Открыть это меню повторно можно из инспектора.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Кнопка × меняет скорость от 1× до 300×.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
+    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом или кнопками + и −.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. После размещения выберите вход установки, среду и подходящий источник. Во вкладке «Выходы» можно подключить продукт к получателю. Открыть это меню повторно можно из инспектора.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Нажмите кнопку рядом с паузой, чтобы выбрать модельные сутки, неделю или месяц и их длительность на экране. Месяц равен 30 суткам.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
+  <dialog id="time-dialog" role="dialog" aria-modal="true" aria-labelledby="time-title">
+    <h2 id="time-title">Модельное время</h2>
+    <div class="time-fields"><label for="time-period">Модельный период<select id="time-period"><option value="day">Сутки</option><option value="week">Неделя</option><option value="month">Месяц · 30 суток</option></select></label>
+    <label for="time-duration">Реальная длительность<select id="time-duration"><option value="60">60 секунд</option><option value="30">30 секунд</option><option value="10">10 секунд</option></select></label></div>
+    <form method="dialog"><button class="action">Готово</button></form>
+  </dialog>
+  <dialog id="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-title">
+    <h2 id="workspace-title">Площадки</h2><p>У каждой площадки своя схема, свой баланс и свои часы.</p>
+    <form method="dialog" class="workspace-options">
+      <button value="demo" id="open-demo"><strong>Демонстрационный НПЗ</strong><small>Действующий завод на нефти Urals</small></button>
+      <button value="empty" id="open-empty"><strong>Своя площадка</strong><small>Строительство с нуля · стартовый капитал 1 млрд ₽</small></button>
+      <button value="cancel">Закрыть</button>
+    </form>
+  </dialog>
   <dialog id="remove-dialog" role="dialog" aria-modal="true" aria-labelledby="remove-title"><h2 id="remove-title">Демонтаж</h2><p id="remove-info"></p><form method="dialog"><button value="cancel">Отмена</button><button value="remove" class="danger">Демонтировать</button></form></dialog>
 </body>
 </html>

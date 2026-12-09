@@ -1,6 +1,6 @@
 // A straightened view of the selected line, from its actual inlet to its outlet.
 // The map and the inspector use the same material cells and transport clock.
-import { drawPipeParcels } from './cutaway-particles.mjs';
+import { drawPipeFlow } from './flow-renderer.mjs';
 
 const previews = new WeakMap();
 
@@ -49,7 +49,7 @@ function makePreview(ctx, edge, width, height, density) {
   return {edge, width, height, density, panel, route, left, top, halfWidth};
 }
 
-export function drawPipePreview(ctx, edge, subtick, width, height, options={}) {
+export function drawPipePreview(ctx, edge, visualTime, width, height, options={}) {
   if (width < 45 || height < 30) return 0;
   const density = ctx.canvas.width / width;
   let view = previews.get(ctx);
@@ -62,8 +62,8 @@ export function drawPipePreview(ctx, edge, subtick, width, height, options={}) {
   ctx.beginPath();
   ctx.rect(view.left, view.top, view.route.length, view.halfWidth * 2);
   ctx.clip();
-  const drawn = drawPipeParcels(ctx, view.route, edge, subtick, options.allowance ?? 72, 1.65,
-    {detailed:true, halfWidth:view.halfWidth - 2, time:options.time, offline:options.offline});
+  const drawn = drawPipeFlow(ctx,view.route,edge,visualTime,options.detail ?? 2,1.65,
+    {halfWidth:view.halfWidth-1,offline:options.offline});
   ctx.restore();
   return drawn;
 }

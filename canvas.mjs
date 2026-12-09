@@ -1,11 +1,12 @@
 import { COLORS, MATERIALS, TYPES, fillPercent, effectiveGroupOnline } from './engine.mjs';
-import { drawEquipment } from './sprites.mjs';
+import { drawEquipment, equipmentArtKey } from './sprites.mjs';
 import { GROUP_TYPES } from './plant.mjs';
 import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
 import { layoutPipes } from './pipe-routing.mjs';
-import { createMapLayers, MapDamage, assignQuotas } from './map-layers.mjs';
-import { drawCutawayStatic, drawCutawayOverlay, drawPipeParcels } from './cutaway-particles.mjs';
-import { drawReferenceStream, streamColor } from './qualitative-animation.mjs';
+import { createMapLayers, createDetailLayer, MapDamage } from './map-layers.mjs';
+import { createPipeFlows, markUnderpasses } from './map-flow.mjs';
+import { drawCutawayStatic, drawCutawayOverlay } from './flow-renderer.mjs';
+import { streamColor } from './qualitative-animation.mjs';
 
 const WIDTH = 124;
 const HEIGHT = 120;
@@ -88,11 +89,12 @@ export function createScene(canvas,world,handlers={}) {
   const webkit=/AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Android/.test(navigator.userAgent);
   const layers=createMapLayers(canvas,webkit);
   const [base,flow,art,overlay]=layers.contexts;
+  const detailLayer=createDetailLayer(canvas);
   let ctx=base;
-  const budget={pipeParticles:440,unitParticles:240,referenceParticles:180,maxPixelRatio:2};
-  const stats={frames:0,staticRedraws:0,visiblePipes:0,drawnPipes:0,pipeParticles:0,unitParticles:0,referenceParticles:0};
+  const budget={flowDetail:2,maxPixelRatio:2};
+  const stats={frames:0,staticRedraws:0,visiblePipes:0,drawnPipes:0,occupiedSections:0,visibleCutaways:0};
   const flowDamage=new MapDamage(), overlayDamage=new MapDamage();
-  let sceneDirty=true, overlayDirty=true, sizeDirty=true, dynamicRatio=1, wantedRatio=0, lastDrawTime=-1;
+  let sceneDirty=true, overlayDirty=true, sizeDirty=true, dynamicRatio=1, wantedRatio=0, lastDrawTime=-1, lastPresentation=-1;
   let cached=null;
   function invalidate() {
     sceneDirty=true;overlayDirty=true;handlers.onInvalidate?.();
@@ -102,13 +104,13 @@ export function createScene(canvas,world,handlers={}) {
     let changed=false;
     for(const key of Object.keys(budget)) {
       if(!Number.isFinite(values[key])) continue;
-      const value=key==='maxPixelRatio' ? clamp(values[key],.65,2) : clamp(Math.floor(values[key]),0,1600);
+      const value=key==='maxPixelRatio' ? clamp(values[key],.65,2) : clamp(Math.floor(values[key]),0,2);
       if(value!==budget[key]) {budget[key]=value;changed=true;}
     }
     if(changed) {sizeDirty=true;invalidate();}
   }
   const sprites = new Map(), byId = new Map();
-  let routes=new Map(), lastEdges=[], lastNodes=[], previousGroups=[], fitScale=1, placement=null;
+  let routes=new Map(), lastEdges=[], lastNodes=[], previousGroups=[], fitScale=1, placement=null, placementSprites=[];
   let locations=[], endpoints=[], lotBounds=[];
   let width = 0, height = 0, ratio = 1;
   let cx=0, cy=0, scale=1, autoFit=true, mode='select', selected=null;
@@ -196,6 +198,7 @@ export function createScene(canvas,world,handlers={}) {
     byId.clear();
     for(const n of world.nodes) byId.set(n.id,n);
     routes=layoutPipes(world);
+    markUnderpasses(routes);
     for(const route of routes.values()) {
       route.path=new Path2D();
       route.points.forEach(([x,y],i)=>i ? route.path.lineTo(x,y) : route.path.moveTo(x,y));
@@ -316,7 +319,6 @@ export function createScene(canvas,world,handlers={}) {
     damage.mark((x0-cx)*scale+width/2-2,(y0-cy)*scale+height/2-2,
       (x1-cx)*scale+width/2+2,(y1-cy)*scale+height/2+2);
   }
-  function markParcel(x,y,r) {markWorld(flowDamage,x-r,y-r,x+r,y+r);}
 
   function paintPipeSurface(item) {
     const {edge,r,highlight,idle}=item;
@@ -428,8 +430,8 @@ export function createScene(canvas,world,handlers={}) {
       ctx.globalAlpha=.95;ctx.setLineDash([6/scale,4/scale]);
       ctx.strokeRect(-placement.width/2,-placement.height/2,placement.width,placement.height);
       ctx.setLineDash([]);ctx.globalAlpha=.62;
-      for(const unit of placement.nodes || placement.units)
-        ctx.drawImage(tile(unit.equipmentType),unit.x+LEFT,unit.y+TOP,WIDTH,HEIGHT);
+      for(const unit of placementSprites)
+        ctx.drawImage(tile(unit.art),unit.x+LEFT,unit.y+TOP,WIDTH,HEIGHT);
       ctx.restore();
     }
   }
@@ -440,22 +442,20 @@ export function createScene(canvas,world,handlers={}) {
     const visibleGroups=groups.filter(g=>g.x+g.width/2>=x0 && g.x-g.width/2<=x1 && g.y+g.height/2>=y0 && g.y-g.height/2<=y1);
     const offGroups=new Set(groups.filter(g=>!effectiveGroupOnline(world,g)).map(g=>g.id));
     const offNodes=new Set(world.nodes.filter(n=>n.online===false || offGroups.has(n.groupId)).map(n=>n.id));
-    const teaching=new Set(visibleGroups.filter(g=>g.showProcess && !offGroups.has(g.id) && !far).map(g=>g.id));
+    const teaching=new Set(visibleGroups.filter(g=>g.showProcess).map(g=>g.id));
     const calloutPipe=world.edges.find(e=>e.id===selected) || world.edges.find(e=>e.id===hover?.edge);
-    const pipes=[], live=[], units=[], gauges=[], diagrams=[];
+    const pipes=[], units=[], gauges=[];
     const occluders=[];
+    let closeup=null;
     ctx=base;ctx.setTransform(ratio,0,0,ratio,0,0);grid();worldTransform(ctx,ratio);
     for(const g of visibleGroups) drawLot(g,offGroups.has(g.id));
     for(const edge of world.edges) {
       const r=routes.get(edge.id);
       if(!r || r.minX>x1+10 || r.maxX<x0-10 || r.minY>y1+10 || r.maxY<y0-10) continue;
       const highlight=edge===calloutPipe, idle=offNodes.has(edge.from)||offNodes.has(edge.to);
-      const item={edge,r,highlight,idle,max:far?5:18,weight:highlight?6:1+Math.min(2,r.length*scale/220),quota:0};
+      const item={edge,r,highlight,idle,teaching:teaching.has(edge.groupId)};
       pipes.push(item);
       if(!highlight) paintPipeSurface(item);
-      if(edge.schematic) {
-        if(!idle && teaching.has(edge.groupId)) diagrams.push({...item,max:5});
-      } else if(highlight || !far || r.length*scale>=9) live.push(item);
     }
     const selectedPipe=pipes.find(p=>p.highlight);
     if(selectedPipe) paintPipeSurface(selectedPipe);
@@ -469,20 +469,27 @@ export function createScene(canvas,world,handlers={}) {
     for(const n of world.nodes) {
       if(n.x-70>x1 || n.x+70<x0 || n.y-95>y1 || n.y+55<y0) continue;
       occupied(n.x-83,n.y-95,n.x+83,n.y+64);
-      const kind=n.equipmentType || n.type,chosen=n.id===selected,idle=offNodes.has(n.id);
+      const kind=equipmentArtKey(n),chosen=n.id===selected,idle=offNodes.has(n.id);
+      const cutaway=!isPort(n) && !n.offsiteId && kind!=='offsite' &&
+        (chosen || scale>=.62 || (n.groupId===selected && scale>.26));
+      const preferredDpr=budget.flowDetail===0 ? 1.5 : budget.flowDetail===1 ? 2 : 3;
+      const localDpr=Math.min(window.devicePixelRatio || 1,preferredDpr,Math.sqrt(1_000_000/(WIDTH*HEIGHT*scale*scale)));
+      const magnify=chosen && !placement && scale>=.6 && localDpr>Math.min(ratio,dynamicRatio)*1.12;
+      if(magnify) closeup={n,kind,idle,cutaway,dpr:localDpr};
       ctx.save();ctx.translate(n.x,n.y);
       if(far && (!grouped || scale<.07) && !chosen) {
         ctx.fillStyle=idle?'#726765':n.type==='source'?'#bc8b5a':n.type==='market'?'#d8b576':'#9cb9b3';
         ctx.fillRect(-18,-16,36,22);
-      } else if(!isPort(n) && kind!=='offsite' && (chosen || scale>=.62 || (n.groupId===selected && scale>.26))) {
-        drawCutawayStatic(ctx,n);
-        const item={node:n,offline:idle,teaching:teaching.has(n.groupId)&&!idle,
-          max:chosen?30:scale>1?24:12,weight:chosen?5:1,quota:0};
-        if(n.type!=='design') units.push(item);
-        else if(item.teaching) diagrams.push(item);
-      } else {
+      } else if(cutaway) {
+        if(!magnify) drawCutawayStatic(ctx,n);
+        const item={node:n,offline:idle,teaching:teaching.has(n.groupId),
+          detail:chosen?3:scale>1?2:1,local:magnify};
+        if(n.type!=='design' || item.teaching) units.push(item);
+      } else if(!magnify) {
         ctx.globalAlpha=idle ? .45 : 1;
-        ctx.drawImage(tile(kind),LEFT,TOP,WIDTH,HEIGHT);ctx.globalAlpha=1;
+        if(chosen || scale>=.85) drawEquipment(ctx,n);
+        else ctx.drawImage(tile(kind),LEFT,TOP,WIDTH,HEIGHT);
+        ctx.globalAlpha=1;
       }
       if(storesMaterial(n) && n.capacity>0 && scale>.18) gauges.push({node:n,chosen});
       paintNodeLabels(n,chosen,idle,grouped,calloutPipe);
@@ -496,20 +503,41 @@ export function createScene(canvas,world,handlers={}) {
     // the selected-line caption is resolved once per view.
     const captionBox=paintCaption(calloutPipe);
     if(captionBox) {occluders.push(captionBox);occupied(...captionBox);}
-    for(const unit of [...units,...diagrams.filter(v=>v.node)]) {
+    for(const unit of units) {
       const n=unit.node;
       unit.masks=occluders.filter(b=>b[0]<n.x+50 && b[2]>n.x-50 && b[1]<n.y+18 && b[3]>n.y-82);
       if(unit.offline && scale>.25) unit.masks.push([n.x+22,n.y-45,n.x+37,n.y-31]);
     }
+    for(const gauge of gauges) {
+      const n=gauge.node;
+      gauge.masks=occluders.filter(b=>b[0]<n.x+65 && b[2]>n.x-29 && b[1]<n.y+19 && b[3]>n.y+4);
+    }
+    if(closeup) {
+      const {n,cutaway,idle,dpr}=closeup;
+      const nx=(n.x-cx)*scale+width/2,ny=(n.y-cy)*scale+height/2;
+      const x=Math.max(0,Math.floor(nx+LEFT*scale)),y=Math.max(0,Math.floor(ny+TOP*scale));
+      const w=Math.min(width,Math.ceil(nx+(LEFT+WIDTH)*scale))-x,h=Math.min(height,Math.ceil(ny+(TOP+HEIGHT)*scale))-y;
+      if(w>0 && h>0) {
+        const masks=occluders.slice();
+        if(idle && scale>.25) masks.push([n.x+22,n.y-45,n.x+37,n.y-31]);
+        if(storesMaterial(n) && n.capacity>0) masks.push([n.x-29,n.y+8,n.x+65,n.y+18]);
+        detailLayer.show({x,y,width:w,height:h,dpr,scale,dx:nx-x,dy:ny-y},c=>{
+          clipOccluders(c,n,masks);
+          if(cutaway) drawCutawayStatic(c,n);
+          else {c.globalAlpha=idle ? .45 : 1;drawEquipment(c,n);}
+        });
+      } else detailLayer.hide();
+    } else detailLayer.hide();
     layers.sealArtwork();
     stats.visiblePipes=pipes.length;stats.staticRedraws++;
     // These are tiny state stamps, independent of advancing stock and model time.
     const groupStates=groups.map(g=>[g.online,g.showProcess]);
     const nodeStates=world.nodes.map(n=>n.online);
     const dependencies=(world.serviceDependencies || []).slice();
-    return {live,units,gauges,diagrams,far,occluders,groupStates,nodeStates,dependencies,
-      pipeOptions:{overview:scale<.24,bounds:{x0,y0,x1,y1},onDraw:markParcel},
-      eligible:[],lastTick:NaN};
+    const pad=8/scale, bounds={x0:x0-pad,y0:y0-pad,x1:x1+pad,y1:y1+pad};
+    const ribbons=createPipeFlows(pipes,scale,budget.flowDetail,bounds);
+    const coverage=new MapDamage();coverage.resize(width,height);
+    return {ribbons,coverage,units,gauges,groupStates,nodeStates,dependencies,cachedBands:false};
   }
 
   function plantStateChanged(view) {
@@ -527,55 +555,45 @@ export function createScene(canvas,world,handlers={}) {
     }
   }
 
-  function repaintDynamics(view,subtick,processTime) {
-    stats.drawnPipes=0;stats.pipeParticles=0;stats.unitParticles=0;stats.referenceParticles=0;
+  function repaintDynamics(view,presentation) {
     const erased=flowDamage.count>0 || overlayDamage.count>0;
+    if(view.ribbons.update(world.time)) {
+      view.coverage.reset();
+      view.ribbons.markContents((x0,y0,x1,y1)=>markWorld(view.coverage,x0,y0,x1,y1));
+      // Many small coloured strokes are expensive to rasterize on an overview.
+      // A focused WebKit view has few strokes and is faster drawing them directly.
+      const cacheBands=layers.compact && scale<.62 && view.ribbons.occupiedSections>=24;
+      if(cacheBands) layers.cacheBands(c=>{worldTransform(c,dynamicRatio);view.ribbons.paintBands(c);});
+      else if(view.cachedBands) layers.cacheBands(null);
+      view.cachedBands=cacheBands;
+    }
     layers.beginMotion(flowDamage,overlayDamage,dynamicRatio);
-    worldTransform(flow,dynamicRatio);worldTransform(overlay,dynamicRatio);
-    if(view.lastTick!==world.time) {
-      view.lastTick=world.time;
-      view.eligible.length=0;
-      for(const item of view.live) {
-        if(item.edge.cells.some(cell=>cell.some(mass=>mass>1e-10))) view.eligible.push(item);
-      }
-      // At plant scale, a scan sample often fits in two pixels. Scale its
-      // quota with display area; all occupied lines share that quota over time.
-      const overviewLimit=clamp(Math.round(width*height/9500),24,96);
-      const limit=view.far ? Math.min(budget.pipeParticles,overviewLimit,Math.ceil(budget.pipeParticles*.24)) : budget.pipeParticles;
-      assignQuotas(view.eligible,limit,world.time);
-      assignQuotas(view.units,budget.unitParticles,world.time);
-      assignQuotas(view.diagrams,budget.referenceParticles,world.time);
-    }
-    for(const item of view.eligible) {
-      if(!item.quota) continue;
-      flow.globalAlpha=item.idle && !item.highlight ? .45 : 1;
-      const used=drawPipeParcels(flow,item.r,item.edge,subtick,item.quota,Math.max(1.6,1.05/scale),view.pipeOptions);
-      stats.pipeParticles+=used;
-      if(used) stats.drawnPipes++;
-    }
-    flow.globalAlpha=1;
-    function drawInside(item) {
-      const n=item.node;
-      overlay.save();overlay.translate(n.x,n.y);
-      clipOccluders(overlay,n,item.masks);
-      const used=drawCutawayOverlay(overlay,n,subtick,item.quota,{
-        offline:item.offline,time:processTime,teaching:item.teaching});
-      overlay.restore();
-      if(used>0 || storesMaterial(n) || n.process==='coking')
-        markWorld(overlayDamage,n.x-49,n.y-82,n.x+49,n.y+16);
-      return used;
-    }
-    for(const item of view.diagrams) if(item.edge && item.quota>0) {
-      stats.referenceParticles+=drawReferenceStream(flow,item.r,item.edge,processTime,item.quota);
-      markWorld(flowDamage,item.r.minX-5,item.r.minY-5,item.r.maxX+5,item.r.maxY+5);
+    worldTransform(flow,dynamicRatio);
+    stats.drawnPipes=view.ribbons.occupied;
+    stats.occupiedSections=view.ribbons.occupiedSections;
+    stats.visibleCutaways=view.units.length;
+    if(view.ribbons.occupied) {
+      if(!view.cachedBands) view.ribbons.paintBands(flow);
+      view.ribbons.paintFronts(flow,presentation);
+      flowDamage.merge(view.coverage);
     }
     layers.coverPipes(flowDamage);
     worldTransform(overlay,dynamicRatio);
-    for(const item of view.units) stats.unitParticles+=drawInside(item);
-    for(const item of view.diagrams) if(item.node && item.quota>0) stats.referenceParticles+=drawInside(item);
+    for(const item of view.units) {
+      const n=item.node;
+      const drawContents=c=>{
+        clipOccluders(c,n,item.masks);
+        drawCutawayOverlay(c,n,presentation,item.detail,{offline:item.offline,teaching:item.teaching});
+      };
+      if(item.local) detailLayer.paint(drawContents);
+      else {
+        overlay.save();overlay.translate(n.x,n.y);drawContents(overlay);overlay.restore();
+        markWorld(overlayDamage,n.x-49,n.y-82,n.x+49,n.y+16);
+      }
+    }
     ctx=overlay;
-    for(const {node:n,chosen} of view.gauges) {
-      ctx.save();ctx.translate(n.x,n.y);
+    for(const {node:n,chosen,masks} of view.gauges) {
+      ctx.save();ctx.translate(n.x,n.y);clipOccluders(ctx,n,masks);
       paintGauge(n,chosen);ctx.restore();
       markWorld(overlayDamage,n.x-29,n.y+4,n.x+65,n.y+19);
     }
@@ -586,21 +604,21 @@ export function createScene(canvas,world,handlers={}) {
         p.x+placement.width/2+5/scale,p.y+placement.height/2+5/scale);
     }
     ctx=base;
-    return erased || overlayDamage.count>0 || flowDamage.count>0;
+    return erased || overlayDamage.count>0 || flowDamage.count>0 || (detailLayer.ratio>0 && view.units.some(n=>n.local));
   }
 
-  function draw(interpolationSeconds=world.remainder ?? 0) {
+  function draw(interpolationSeconds=world.remainder ?? 0,presentation=world.time+interpolationSeconds) {
     updateSize();
     if(!width || !height) return false;
     updateRoutes();
     if(!sceneDirty && cached && plantStateChanged(cached)) sceneDirty=true;
     const subtick=clamp(Number.isFinite(interpolationSeconds)?interpolationSeconds:0,0,1);
     const time=world.time+subtick;
-    if(!sceneDirty && !overlayDirty && time===lastDrawTime) return false;
+    if(!sceneDirty && !overlayDirty && time===lastDrawTime && presentation===lastPresentation) return false;
     const rebuilt=sceneDirty || !cached;
     if(rebuilt) {cached=makeVisibleScene();sceneDirty=false;}
-    const painted=repaintDynamics(cached,subtick,time);
-    lastDrawTime=time;overlayDirty=false;
+    const painted=repaintDynamics(cached,presentation);
+    lastDrawTime=time;lastPresentation=presentation;overlayDirty=false;
     if(rebuilt || painted) stats.frames++;
     return rebuilt || painted;
   }
@@ -693,7 +711,12 @@ export function createScene(canvas,world,handlers={}) {
   updateSize();
   return {
     draw,invalidate,setRenderBudget,
-    getRenderStats() {return {...stats,compact:layers.compact,pixelRatio:ratio,particlePixelRatio:dynamicRatio};},
+    getRenderStats() {return {...stats,compact:layers.compact,pixelRatio:ratio,flowPixelRatio:dynamicRatio,selectedPixelRatio:detailLayer.ratio};},
+    setWorld(nextWorld) {
+      world=nextWorld;selected=null;hover=null;press=null;pinch=null;lastPointer=null;
+      pointers.clear();placement=null;placementSprites=[];mode='select';canvas.style.cursor='grab';
+      cached=null;lastDrawTime=-1;lastPresentation=-1;focus(null);
+    },
     zoomBy(factor) {if (factor>0) zoom(factor);},
     fit() {focus(null);},
     focus, focusGroup:focus, focusNode:focus,
@@ -701,6 +724,8 @@ export function createScene(canvas,world,handlers={}) {
     setMode(next) {
       mode=next || 'select';invalidate();
       placement=isBlueprintType(mode) ? designGroupSpec(mode) : GROUP_TYPES[mode] || null;
+      placementSprites=(placement?.nodes || placement?.units || []).map(unit=>({x:unit.x,y:unit.y,
+        art:equipmentArtKey({...unit,type:mode,offsiteId:placement.offsiteId})}));
       canvas.style.cursor=mode==='select' || mode==='pan'?'grab':'crosshair';}
   };
 }

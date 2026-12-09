@@ -1,62 +1,9 @@
-// Isolate transport in parallel pipes. Every tick moves the material one section.
-// Both kernels use packed typed arrays and start with the same component masses.
+// Measure the actual finite-volume simulation of the pre-filled starter plant.
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
-import { createWorld, step, totals, MATERIALS } from '../engine.mjs'
+import { createWorld, step, totals } from '../engine.mjs'
 
-const pipes = 256
-const sections = 4
-const components = MATERIALS.length
 const ticks = 101
-
-function particles(perSection) {
-  const count = pipes * sections * perSection
-  const position = new Uint8Array(count)
-  const material = new Uint8Array(count)
-  for (let i = 0; i < count; i++) {
-    position[i] = Math.floor(i / perSection) % sections
-    material[i] = (i % perSection + position[i]) % components
-  }
-  return {
-    bytes: position.byteLength + material.byteLength,
-    tick() {
-      for (let i = 0; i < count; i++) position[i] = (position[i] + 1) % sections
-    },
-    histogram() {
-      const result = new Float64Array(pipes * sections * components)
-      for (let i = 0; i < count; i++) {
-        const pipe = Math.floor(i / (sections * perSection))
-        result[(pipe * sections + position[i]) * components + material[i]]++
-      }
-      return result
-    },
-  }
-}
-
-function sectionsModel(perSection) {
-  const masses = new Float64Array(pipes * sections * components)
-  let next = new Float64Array(masses.length)
-  let current = masses
-  for (let i = 0; i < pipes * sections; i++) {
-    for (let n = 0; n < perSection; n++) current[i * components + (n + i % sections) % components]++
-  }
-  return {
-    bytes: current.byteLength + next.byteLength,
-    tick() {
-      for (let p = 0; p < pipes; p++) {
-        for (let s = 0; s < sections; s++) {
-          const from = (p * sections + s) * components
-          const to = (p * sections + (s + 1) % sections) * components
-          for (let c = 0; c < components; c++) next[to + c] = current[from + c]
-        }
-      }
-      const scratch = current
-      current = next
-      next = scratch
-    },
-    histogram: () => current,
-  }
-}
 
 function measure(model) {
   for (let i = 0; i < 20; i++) model.tick()
@@ -67,17 +14,6 @@ function measure(model) {
     samples.push((performance.now() - start) / ticks)
   }
   return samples.sort((a, b) => a - b)[3]
-}
-
-console.log(`${pipes} pipes, ${sections} sections, ${components} components. Median ms/tick and typed-array bytes.`)
-for (const perSection of [4, 64, 256]) {
-  const a = particles(perSection)
-  const b = sectionsModel(perSection)
-  const individual = measure(a)
-  const grouped = measure(b)
-  assert.deepEqual(a.histogram(), b.histogram())
-  console.log({ particles: pipes * sections * perSection, individualMs: +individual.toFixed(4),
-    groupedMs: +grouped.toFixed(4), individualBytes: a.bytes, groupedBytes: b.bytes })
 }
 
 // Repeat the exact, pre-filled starter plant, including its material-specific

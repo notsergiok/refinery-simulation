@@ -1,4 +1,4 @@
-import { GROUP_TYPES, MATERIALS, MATERIAL_PHASES, connectionOptions, connect } from './engine.mjs';
+import { GROUP_TYPES, MATERIALS, MATERIAL_PHASES, connectionOptions, connect, redirectMaterial, removeEdge, lineCost, portMaterials } from './engine.mjs';
 
 const lineLabels = {gas:'Газопровод', liquid:'Жидкостная линия', heavy:'Линия тяжёлого продукта', solid:'Транспорт твёрдого продукта'};
 const format = new Intl.NumberFormat('ru-RU');
@@ -8,7 +8,7 @@ function portNodes(world,group,direction) {
   return world.nodes.filter(node=>node.groupId===group.id && node[direction].length && (!keys || keys.includes(node.key)));
 }
 
-function possibleRoutes(world,group,incoming,direct) {
+export function possibleRoutes(world,group,incoming,direct) {
   const local=incoming?'inputs':'outputs', remote=incoming?'outputs':'inputs';
   const ends=direct ? [direct.from] : portNodes(world,group,local);
   const others=direct ? [direct.to] : world.groups.filter(g=>g.id!==group.id&&!g.qualitative).flatMap(g=>portNodes(world,g,remote));
@@ -27,6 +27,18 @@ function possibleRoutes(world,group,incoming,direct) {
   return options;
 }
 
+// Bulk wiring is available for distinct, unambiguous streams between the same
+// two blocks. Any new branch or choice of interchangeable ports stays manual.
+export function unambiguousRoutes(world, options, remoteId) {
+  const byMaterial = new Map();
+  for(const route of options.filter(r=>r.b.groupId===remoteId)){
+    const routes=byMaterial.get(route.i) || [];
+    routes.push(route);byMaterial.set(route.i,routes);
+  }
+  return [...byMaterial.values()].filter(routes=>routes.length===1).map(([route])=>route)
+    .filter(route=>!world.edges.some(edge=>!edge.groupId && edge.from===route.from.id && edge.materials.includes(route.i)));
+}
+
 function populate(select,pairs) {
   const previous=select.value;
   select.replaceChildren(...Array.from(new Map(pairs), ([value,label])=>new Option(label,value)));
@@ -35,7 +47,8 @@ function populate(select,pairs) {
 
 // Keep the editor open for successive feeds. Options are rebuilt only when the
 // direction or topology changes; normal simulation ticks don't touch its fields.
-export function renderConnections(panel,world,group,editor,onClose,onConnected,onError) {
+export function renderConnections(panel,world,group,editor,onClose,onConnected,onError,beforeChange=()=>{}) {
+  const redraw=()=>renderConnections(panel,world,group,editor,onClose,onConnected,onError,beforeChange);
   const direct=editor.direct;
   let incoming=!direct && editor.direction==='in';
   let options=possibleRoutes(world,group,incoming,direct);
@@ -44,17 +57,20 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     if(outbound.length){incoming=false;editor.direction='out';options=outbound;}
   }
   editor.firstOpen=false;
+  const previousLine=world.edges.find(e=>e.id===editor.replaceEdgeId);
+  if(previousLine && !incoming)
+    options=options.filter(r=>r.from.id===previousLine.from && previousLine.materials.includes(r.i) && r.to.id!==previousLine.to);
   panel.innerHTML='<button class="crumb" id="close-connections">← К установке</button><h3 id="connection-title"></h3>'+
     (direct?'':'<div class="build-subtabs"><button id="incoming-routes">Входы</button><button id="outgoing-routes">Выходы</button></div>')+
     '<div class="wizard-form"><label>Аппарат установки<select id="local-port"></select></label><label>Среда<select id="pipe-material"></select></label><label id="remote-group-label"><span></span><select id="remote-group"></select></label><label>Аппарат подключения<select id="remote-port"></select></label></div>'+
-    '<p class="quiet" id="path-description"></p><div class="wizard-actions"><button class="action" id="connect-route">Соединить</button><button id="finish-connections">Готово</button></div><div id="connected-paths"></div>';
+    '<div id="port-status"></div><p class="quiet" id="path-description"></p><div class="wizard-actions"><button class="action" id="connect-route">Соединить</button><button id="finish-connections">Готово</button></div><div id="connection-batch"></div><div id="connected-paths"></div>';
   byId('connection-title').textContent=group.label+' · '+group.id;
   byId('close-connections').onclick=onClose;byId('finish-connections').onclick=onClose;
   if(!direct){
     for(const [id,direction] of [['incoming-routes','in'],['outgoing-routes','out']]){
       const button=byId(id);
       button.classList.toggle('active',editor.direction===direction);
-      button.onclick=()=>{editor.direction=direction;renderConnections(panel,world,group,editor,onClose,onConnected,onError);};
+      button.onclick=()=>{editor.direction=direction;editor.replaceEdgeId=null;redraw();};
     }
   }
   const action=byId('connect-route'),local=byId('local-port'),material=byId('pipe-material'),neighbour=byId('remote-group'),port=byId('remote-port');
@@ -65,30 +81,103 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
   if(!direct){
     const byNode=new Map(world.nodes.map(n=>[n.id,n]));
     const lines=world.edges.filter(edge=>!edge.groupId && byNode.get(incoming?edge.to:edge.from)?.groupId===group.id);
+    if(previousLine){
+      const cancel=document.createElement('button');
+      cancel.textContent='Отменить перенаправление';
+      cancel.onclick=()=>{editor.replaceEdgeId=null;redraw();};
+      byId('port-status').append(cancel);
+    }
+    const direction=incoming?'inputs':'outputs';
+    const ports=portNodes(world,group,direction);
+    const open=ports.flatMap(n=>portMaterials(n,direction)
+      .filter(i=>!lines.some(e=>e[incoming?'to':'from']===n.id && e.materials.includes(i)))
+      .map(i=>n.label+' · '+MATERIALS[i]));
+    if(open.length){
+      const details=document.createElement('details'), summary=document.createElement('summary');
+      summary.textContent=(incoming?'Неподключённые входы':'Неподключённые выходы')+' · '+open.length;
+      details.className='recipe'; details.append(summary);
+      for(const entry of open){
+        const row=document.createElement('p');row.className='quiet';row.textContent=entry;details.append(row);
+      }
+      byId('port-status').append(details);
+    }
     if(lines.length){
       const details=document.createElement('details'), summary=document.createElement('summary');
       details.className='recipe';summary.textContent='Подключённые линии · '+lines.length;details.append(summary);
+      details.open=Boolean(editor.showConnected || previousLine);
+      details.ontoggle=()=>{editor.showConnected=details.open;};
       for(const line of lines){
         const row=document.createElement('p'), a=byNode.get(line.from), b=byNode.get(line.to);
-        const media=(line.materials || []).map(i=>MATERIALS[i]).join(', ');
-        row.className='quiet';row.textContent=media+' · '+a.label+' ('+a.id+') → '+b.label+' ('+b.id+')';details.append(row);
+        const media=line.materials.map(i=>MATERIALS[i]).join(', ');
+        row.className='quiet';row.textContent=media+' · '+groups.get(a.groupId).label+' / '+a.label+' → '+groups.get(b.groupId).label+' / '+b.label;
+        details.append(row);
+        const controls=document.createElement('div');controls.className='wizard-actions';
+        if(!incoming && !previousLine){
+          const replace=document.createElement('button');replace.textContent='Перенаправить';replace.dataset.reroute=line.id;
+          replace.onclick=()=>{editor.replaceEdgeId=line.id;editor.showConnected=false;redraw();};
+          controls.append(replace);
+        }
+        const disconnect=document.createElement('button');disconnect.textContent='Отключить';disconnect.dataset.disconnect=line.id;
+        disconnect.onclick=()=>{
+          const inventory=line.cells.reduce((m,cell)=>m+cell.reduce((t,v)=>t+v,0),0);
+          if(!window.confirm('Снять линию '+line.id+'? Запас '+format.format(inventory)+' т будет выведен при демонтаже.'))return;
+          try {
+            beforeChange();const removed=removeEdge(world,line.id);
+            removed.label=media;editor.replaceEdgeId=null;onConnected(removed,'Отключено');redraw();
+          } catch(error) {onError(error.message);}
+        };
+        controls.append(disconnect);details.append(controls);
       }
       byId('connected-paths').append(details);
     }
   }
   const showEmpty=()=>{
     action.disabled=true;panel.querySelector('.wizard-form').hidden=true;
-    description.textContent=direct?'У этой пары аппаратов нет свободной совместимой среды для выбранной линии.':incoming?'Свободных совместимых источников для входов нет. Проверьте уже подключённые линии или выберите «Выходы».':'Свободных совместимых получателей для выходов нет. Выберите другую установку или разместите получателя.';
+    description.textContent=previousLine?'Для этой среды пока нет другого совместимого получателя. Постройте приёмную установку или вернитесь к текущему подключению.':direct?'У этой пары аппаратов нет свободной совместимой среды для выбранной линии.':incoming?'Свободных совместимых источников для входов нет. Проверьте уже подключённые линии или выберите «Выходы».':'Свободных совместимых получателей для выходов нет. Выберите другую установку или разместите получателя.';
   };
   if(!options.length){showEmpty();return;}
   let route;
+  function showBatch() {
+    const box=byId('connection-batch');
+    box.replaceChildren();
+    if(direct||previousLine)return;
+    const batch=unambiguousRoutes(world,options,neighbour.value);
+    if(batch.length<2)return;
+    const details=document.createElement('details'), summary=document.createElement('summary');
+    const total=batch.reduce((sum,r)=>sum+lineCost(r.from,r.to),0);
+    details.className='recipe';
+    summary.textContent='Однозначные линии с этим блоком · '+batch.length;
+    details.append(summary);
+    for(const r of batch){
+      const row=document.createElement('p');row.className='quiet';
+      row.textContent=MATERIALS[r.i]+' · '+r.from.label+' → '+r.to.label;details.append(row);
+    }
+    const button=document.createElement('button');button.id='connect-batch';
+    button.textContent='Соединить '+batch.length+' потоков за '+format.format(total)+' ₽';
+    button.onclick=()=>{
+      try{
+        beforeChange();
+        if(world.cash<total)throw new Error('Для всех выбранных линий требуется '+format.format(total)+' ₽.');
+        const added=batch.map(r=>{
+          const e=connect(world,r.from.id,r.to.id,r.kind,[r.i]);e.label=MATERIALS[r.i];return e;
+        });
+        onConnected({label:added.map(e=>e.label).join(', ')},'Подключены линии');
+        redraw();
+      }catch(error){onError(error.message);}
+    };
+    details.append(button);box.append(details);
+  }
   function showPath() {
     route=options.find(r=>r.a.id===local.value && r.i===Number(material.value) && r.b.id===port.value);
     if(!route){showEmpty();return;}
     const endpoint=node=>(groups.get(node.groupId)?.label || '')+' / '+node.label+' ('+node.id+')';
-    const cost=Math.round(10000+Math.hypot(route.from.x-route.to.x,route.from.y-route.to.y)*90);
-    description.textContent=endpoint(route.from)+' → '+endpoint(route.to)+'. '+(lineLabels[route.kind] || 'Линия')+' · '+format.format(cost)+' ₽';
+    const cost=lineCost(route.from,route.to);
+    description.textContent=(previousLine?'Замена линии '+previousLine.id+'. ':'')+endpoint(route.from)+' → '+endpoint(route.to)+'. '+(lineLabels[route.kind] || 'Линия')+' · '+format.format(cost)+' ₽';
+    if(previousLine) action.textContent='Перенаправить поток';
+    else if(world.edges.some(edge=>!edge.groupId && edge.from===route.from.id && edge.materials.includes(route.i)))
+      description.textContent+=' У источника уже есть получатель. Новая линия разделит поток между выходами.';
     action.title='Проложить линию для среды «'+MATERIALS[route.i]+'»';
+    showBatch();
   }
   function changeGroup() {
     const matches=options.filter(r=>r.a.id===local.value && r.i===Number(material.value) && r.b.groupId===neighbour.value);
@@ -105,10 +194,17 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
   local.onchange=changeLocal;material.onchange=changeMedium;neighbour.onchange=changeGroup;port.onchange=showPath;
   action.onclick=()=>{
     try {
-      const edge=connect(world,route.from.id,route.to.id,route.kind,[route.i]);
-      edge.label=MATERIALS[route.i];onConnected(edge);
+      if(previousLine){
+        const stored=previousLine.cells.reduce((m,cell)=>m+cell[route.i],0);
+        if(stored>0 && !window.confirm('Перенаправить поток «'+MATERIALS[route.i]+'»? Остаток в старой линии ('+format.format(stored)+' т) будет выведен при демонтаже.'))return;
+      }
+      beforeChange();
+      const edge=previousLine?redirectMaterial(world,previousLine.id,route.i,route.to.id,route.kind):
+        connect(world,route.from.id,route.to.id,route.kind,[route.i]);
+      edge.label=MATERIALS[route.i];editor.replaceEdgeId=null;
+      onConnected(edge,previousLine?'Перенаправлено':'Подключено');
       if(direct)onClose();
-      else renderConnections(panel,world,group,editor,onClose,onConnected,onError);
+      else redraw();
     } catch (error) {onError(error.message);}
   };
 }

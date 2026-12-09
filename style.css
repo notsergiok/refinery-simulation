@@ -266,3 +266,21 @@ main{width:100%;max-width:none;flex:1;min-height:0;padding:0;display:flex;flex-d
 #fps-readout{position:absolute;bottom:51px;right:12px;padding:3px 6px;border-radius:4px;background:#1c272bed;color:#b9c9c4;font:10px var(--mono);pointer-events:none}
 .fps-setting{display:flex;align-items:center;gap:7px;margin:12px 0;font-size:13px}
 .fps-setting input{accent-color:var(--accent)}
+#workspace-menu{flex:none;padding:2px 6px;min-height:25px;height:25px;font-size:11px;white-space:nowrap;color:#c5cfca}
+#speed{font-variant-numeric:tabular-nums;white-space:nowrap}
+#clock{display:inline-flex;align-items:center;gap:.45em;line-height:1.15;white-space:nowrap}
+#empty-site{position:absolute;left:50%;top:48%;max-width:80%;transform:translate(-50%,-50%);padding:21px 24px;text-align:center;background:#182225f5;border:1px solid var(--line);border-radius:7px}
+#empty-site h2{font-size:18px}#empty-site p{margin:7px 0 14px;font-size:12px;color:var(--muted)}
+#empty-site button{margin:auto;white-space:nowrap}
+.time-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:17px 0}
+.time-fields label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+.time-fields select{width:100%;padding:7px;background:#172024;color:var(--ink);border:1px solid var(--line);border-radius:4px}
+dialog .workspace-options{display:grid;grid-template-columns:1fr}
+.workspace-options button:nth-child(-n+2){display:grid;gap:3px;padding:10px 12px;text-align:left}
+.workspace-options button[aria-current="true"]{border-color:#827145;opacity:.85}
+.workspace-options button small{color:var(--muted);font-size:11px}
+.workspace-options button:last-child{justify-self:end}
+@media(max-width:740px){#clock{flex-direction:column;align-items:flex-end;gap:0}#elapsed-days{color:var(--muted)}#workspace-menu{font-size:10px}}
+@media(max-width:380px){.time-controls button{padding-inline:4px}.control-bar .nav-tab{min-width:26px;padding-inline:4px}.control-bar .commands{gap:3px}.map-nav{gap:4px}.map-nav select{max-width:40%}}
+.ledger-parts{margin:0 0 5px 8px;padding-left:9px;border-left:1px solid var(--line)}
+.ledger-parts .kv{font-size:11px;color:var(--muted)}

@@ -1,4 +1,4 @@
-import { drawCutawayStatic, drawCutawayOverlay } from './cutaway-particles.mjs';
+import { drawCutawayStatic, drawCutawayOverlay } from './flow-renderer.mjs';
 import { drawPipePreview } from './pipe-preview.mjs';
 
 function drawGrid(ctx, width, height, density) {
@@ -28,14 +28,15 @@ function prepareSurface(target, width, height, density) {
     target.surface={backdrop};
     return;
   }
-  const scale=Math.min(width/104,height/104);
-  const x=width/2, y=height/2+34*scale;
+  const extent=object.offsiteId ? {left:-64,top:-97,right:64,bottom:29} : {left:-48,top:-81,right:48,bottom:9};
+  const scale=Math.min(width/(extent.right-extent.left+5),height/(extent.bottom-extent.top+5));
+  const x=width/2,y=height/2-(extent.bottom+extent.top)*scale/2;
   ctx.setTransform(scale,0,0,scale,x,y);
   drawCutawayStatic(ctx,object);
-  const left=Math.max(0,Math.floor(x-48*scale));
-  const top=Math.max(0,Math.floor(y-81*scale));
-  const right=Math.min(width,Math.ceil(x+48*scale));
-  const bottom=Math.min(height,Math.ceil(y+16*scale));
+  const left=Math.max(0,Math.floor(x+extent.left*scale));
+  const top=Math.max(0,Math.floor(y+extent.top*scale));
+  const right=Math.min(width,Math.ceil(x+extent.right*scale));
+  const bottom=Math.min(height,Math.ceil(y+extent.bottom*scale));
   const backdrop=canvas.ownerDocument.createElement('canvas');
   backdrop.width=right-left;
   backdrop.height=bottom-top;
@@ -74,34 +75,33 @@ export function createInspectorPreview(onChange) {
     clear,
     set(canvas, object, isPipe, offline, teaching) {
       clear();
-      target={canvas,ctx:canvas.getContext('2d',{alpha:false}),surface:null,object,isPipe,options:{offline,teaching,time:0,allowance:0}};
+      target={canvas,ctx:canvas.getContext('2d',{alpha:false}),surface:null,object,isPipe,options:{offline,teaching,detail:2}};
       resize.observe(canvas);
       visibility.observe(canvas);
       dirty=true;
     },
     invalidate(){dirty=true;},
-    draw(world,animating,budget){
+    draw(world,animating,budget,visualTime){
       if(!visible || !target || width<=0 || height<=0)return;
-      if(!dirty && (!animating || target.options.offline))return;
+      if(!dirty && (!animating || target.options.offline || target.object.offsiteId))return;
       const {canvas,ctx,object,isPipe,options}=target;
       const ratio=Math.min(window.devicePixelRatio || 1,budget.maxPixelRatio);
       const w=Math.max(1,Math.round(width*ratio)), h=Math.max(1,Math.round(height*ratio));
       if(!target.surface || canvas.width!==w || canvas.height!==h){
         prepareSurface(target,w,h,ratio);
       }
-      options.time=world.time+world.remainder;
+      options.detail=(budget.flowDetail ?? 1)+1;
       if(isPipe){
         ctx.setTransform(1,0,0,1,0,0);
         ctx.drawImage(target.surface.backdrop,0,0);
         ctx.setTransform(w/width,0,0,h/height,0,0);
-        options.allowance=budget.previewPipe;
-        drawPipePreview(ctx,object,world.remainder,width,height,options);
+        drawPipePreview(ctx,object,visualTime,width,height,options);
       }else{
         const {scale,x,y,left,top,backdrop}=target.surface;
         ctx.setTransform(1,0,0,1,0,0);
         ctx.drawImage(backdrop,left,top);
         ctx.setTransform(scale,0,0,scale,x,y);
-        drawCutawayOverlay(ctx,object,world.remainder,budget.previewUnit,options);
+        drawCutawayOverlay(ctx,object,visualTime,options.detail,options);
       }
       dirty=false;
     }

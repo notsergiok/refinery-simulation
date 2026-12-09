@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 
 
 # On the first real paint by each monitored canvas in an animation frame, remove
-# the per-instance wrappers. Thousands of parcel draws then run at native speed.
+# the per-instance wrappers. Remaining strokes then run at native speed.
 # Dedupe all visible map layers using the browser's rAF timestamp, count the
 # inspector independently, and record actual paint-call times for the intervals.
 PROBE = """
@@ -120,13 +120,24 @@ def exercise(browser, html, args):
         page.goto(url)
         selector = page.locator('#installation-select')
         option = selector.locator('option').filter(has_text='Комбинированная бензиновая').first
-        selector.select_option(option.get_attribute('value'))
+        group=option.get_attribute('value')
+        selector.select_option(group)
         page.locator('#inspector button[data-object]').filter(has_text='Реактор гидроочистки нафты').first.click()
         page.locator('#specimen').scroll_into_view_if_needed()
         scenes = {}
-        for scene in ["detail", "overview", "paused"]:
-            if scene == "overview":
+        sequence = ["day/detail", "day/overview", "month/overview", "month/detail", "paused"] if args.calendar else ["detail", "overview", "paused"]
+        for scene in sequence:
+            if scene in ("overview", "day/overview"):
                 page.locator("#fit").click()
+            elif scene == "month/overview":
+                page.locator("#speed").click()
+                page.locator("#time-period").select_option("month")
+                page.locator("#time-duration").select_option("10")
+                page.locator("#time-dialog button.action").click()
+            elif scene == "month/detail":
+                selector.select_option(group)
+                page.locator('#inspector button[data-object]').filter(has_text='Реактор гидроочистки нафты').first.click()
+                page.locator('#specimen').scroll_into_view_if_needed()
             elif scene == "paused":
                 page.locator("#pause").click()
             page.wait_for_timeout(args.warmup_ms)
@@ -143,6 +154,8 @@ def exercise(browser, html, args):
                     raise ValueError(f"{scene}: simulation clock did not advance")
                 if not all(times for times in events.values()):
                     raise ValueError(f"{scene}: map or inspector did not paint")
+            if args.calendar and scene == "paused" and (any(events.values()) or result["initialClock"] != result["finalClock"]):
+                raise ValueError("Paused scene drew another frame or advanced its clock")
             scenes[scene] = result
         if page_errors:
             raise RuntimeError(page_errors)
@@ -154,7 +167,8 @@ def exercise(browser, html, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
-    parser.add_argument("after", type=Path)
+    parser.add_argument("after", type=Path, nargs="?", help="second build to compare against the first")
+    parser.add_argument("--calendar", action="store_true", help="measure day/60 s and month/10 s in flow-enabled builds")
     parser.add_argument("--browser", choices=["chromium", "webkit"], default="chromium")
     parser.add_argument("--executable")
     parser.add_argument("--dpr", type=float, default=2)
@@ -171,7 +185,8 @@ def main():
         parser.error("CPU throttling is only supported by Chromium")
     if min(args.runs,args.sample_ms,args.pause_ms,args.width,args.height,args.dpr) <= 0:
         parser.error("runs, sample times and viewport dimensions must be positive")
-    files = {"before": args.before.read_bytes(), "after": args.after.read_bytes()}
+    files = ({"before": args.before.read_bytes(), "after": args.after.read_bytes()} if args.after
+             else {"current": args.before.read_bytes()})
     with sync_playwright() as pw:
         browser = getattr(pw,args.browser).launch(executable_path=args.executable)
         report = {"browser":args.browser, "version":browser.version, "width":args.width, "height":args.height,
@@ -179,7 +194,7 @@ def main():
                   "warmup_ms":args.warmup_ms,
                   "sha256":{k:hashlib.sha256(v).hexdigest() for k,v in files.items()}, "samples":[]}
         for run in range(args.runs):
-            order = ["before","after"] if run % 2 == 0 else ["after","before"]
+            order = list(files) if run % 2 == 0 else list(reversed(files))
             for name in order:
                 scenes = exercise(browser, files[name], args)
                 report["samples"].append({"run":run+1,"build":name,"scenes":scenes})
