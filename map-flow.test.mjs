@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPipeFlows,markUnderpasses,visibleSections} from './map-flow.mjs';
+import {flowHighlight} from './flow-renderer.mjs';
 import {COLORS} from './scenario-data.mjs';
 import {temperatureColor} from './thermal.mjs';
 
@@ -40,6 +41,9 @@ test('every populated visible line draws its actual material, temperature and do
   assert.equal(flows.update(1),false);
   const first=recorder(),moving=recorder(),frozen=recorder();
   flows.paintFronts(first,0);flows.paintFronts(moving,.1);flows.paintFronts(frozen,.1);
+  assert.notEqual(flowHighlight(COLORS[0]),flowHighlight(COLORS[1]));
+  assert.deepEqual(new Set(first.strokes.map(s=>s.ink)),new Set([flowHighlight(COLORS[0]),flowHighlight(COLORS[1])]));
+  assert.equal(first.strokes.length,2,'fronts are batched by material across all 17 lines');
   assert.notDeepEqual(first.strokes,moving.strokes);assert.deepEqual(moving.strokes,frozen.strokes);
   const isolated=recorder();
   for(const item of items) item.edge.travelRate.fill(0);

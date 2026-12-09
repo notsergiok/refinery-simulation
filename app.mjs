@@ -33,6 +33,7 @@ window.addEventListener('storage',event=>{
   if(event.key===keyFor(inactive))sessionSaves.delete(inactive);
 });
 const fmt = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
+const hourlyRate = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 1});
 const money = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 0});
 const sum = numbers => numbers.reduce((a,b) => a+b, 0);
 const amount = (n, unit) => (unit === '₽' ? money : fmt).format(n) + ' ' + unit;
@@ -62,11 +63,8 @@ const iconPaths = {
 function icon(name){return '<i data-icon="'+name+'" aria-hidden="true"></i>';}
 function paintIcons(root=document){
   for(const holder of root.querySelectorAll('i[data-icon]:empty')){
-    const canvas=document.createElement('canvas');
-    canvas.width=canvas.height=48;
-    const c=canvas.getContext('2d'); c.scale(2,2);
-    c.strokeStyle=getComputedStyle(holder).color; c.lineWidth=1.6; c.lineJoin=c.lineCap='round';
-    c.stroke(new Path2D(iconPaths[holder.dataset.icon] || iconPaths.map));holder.append(canvas);
+    const path=iconPaths[holder.dataset.icon] || iconPaths.map;
+    holder.innerHTML='<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="'+path+'"></path></svg>';
   }
 }
 function restore(site){
@@ -229,7 +227,10 @@ function setView(next){
   view=next;
   for(const name of ['scheme','balance','library']){
     $(name==='scheme'?'workspace':name).hidden=name!==next;
-    $(name+'-tab').classList.toggle('active',name===next);
+    const tab=$(name+'-tab');
+    tab.classList.toggle('active',name===next);
+    if(name===next)tab.setAttribute('aria-current','page');
+    else tab.removeAttribute('aria-current');
   }
   if(next!=='scheme'&&construction)build(false);
   if(next==='library')library.render();
@@ -334,7 +335,7 @@ $('remove-dialog').addEventListener('close',()=>{
   }
   removeId=null;
 });
-const kv=(label,value)=>'<div class="kv"><span>'+escapeText(label)+'</span><strong>'+escapeText(value)+'</strong></div>';
+const kv=(label,value,color)=>'<div class="kv"><span>'+(color?'<i class="dot" style="background:'+color+'" aria-hidden="true"></i>':'')+escapeText(label)+'</span><strong>'+escapeText(value)+'</strong></div>';
 const heading=(label,unit='')=>'<div class="subhead"><h3>'+label+'</h3><small>'+unit+'</small></div>';
 function recipeDetails(type){
   const recipe=TYPES[type].recipe;
@@ -584,12 +585,22 @@ function setMetric(id,value,unit){
   const html=(unit==='₽'?money:fmt).format(value)+' <small>'+unit+'</small>';
   setMarkup($(id),html);
 }
+function updateMapRates(){
+  let feed=0, shipped=0;
+  for(const node of world.nodes){
+    if(node.process==='source' && node.outputs[0]===M.crude)feed+=node.rate;
+    else if(node.process==='sale')shipped+=node.rate;
+  }
+  setText($('map-feed-rate'),hourlyRate.format(feed*3600)+' т/ч');
+  setText($('map-sale-rate'),hourlyRate.format(shipped*3600)+' т/ч');
+}
 function updateReadouts(){
   lastReadoutTick=world.time;
   const elapsed=elapsedTime(world.time);
   setText($('elapsed-days'),elapsed.days+' д');setText($('elapsed-time'),elapsed.clock);
   setText($('map-count'),'Установки '+world.groups.length+'  /  Аппараты '+world.nodes.length);
   if(view==='library')return;
+  if(view==='scheme')updateMapRates();
   if(view==='balance'){
   const a=totals(world);
   setMetric('metric-input',world.inputByMaterial[M.crude],'т');setMetric('metric-sold',a.sold,'т');
@@ -600,7 +611,14 @@ function updateReadouts(){
       (inboundParts?'<div class="ledger-parts" aria-label="Состав прочих поступлений">'+inboundParts+'</div>':'');
     setMarkup($('mass-ledger'),kv('Начальный запас',amount(a.initial,'т'))+kv('Нефть Urals',amount(world.inputByMaterial[M.crude],'т'))+otherInputs+kv('Запас в установках и линиях',amount(a.stored,'т'))+kv('Отгружено продукции',amount(a.sold,'т'))+kv('Выведено при демонтаже',amount(a.recovered,'т'))+kv('Собственные нужды и вывод',amount(a.offsite,'т'))+kv('Невязка баланса',amount(Math.abs(a.error),'т')));
     setMarkup($('cash-ledger'),kv('Начальный капитал',amount(world.cash-a.revenue+a.expenses,'₽'))+kv('Выручка',amount(a.revenue,'₽'))+kv('Закупка сырья и ресурсов',amount(a.purchases,'₽'))+kv('Эксплуатационные затраты',amount(a.operating,'₽'))+kv('Капитальные затраты',amount(a.construction,'₽'))+kv('Денежный остаток',amount(world.cash,'₽')));
-    const materialRows=amounts=>MATERIALS.map((name,i)=>amounts[i]>0?kv(name,amount(amounts[i],'т')):'').join('') || '<p class="quiet">С начала моделирования поток ещё не поступал.</p>';
+    const materialRows=amounts=>MATERIALS.map((name,i)=>amounts[i]>0?kv(name,amount(amounts[i],'т'),COLORS[i]):'').join('') || '<p class="quiet">С начала моделирования поток ещё не поступал.</p>';
+    const totalShipped=sum(world.soldByMaterial);
+    const proportions=world.soldByMaterial.map((tonnes,i)=>{
+      if(tonnes<=0)return '';
+      return '<i style="width:'+(tonnes*100/totalShipped).toFixed(2)+'%;background:'+COLORS[i]+'"></i>';
+    });
+    setMarkup($('shipment-mix'),proportions.join(''));
+    $('shipment-mix').hidden=totalShipped<=0;
     setMarkup($('products-ledger'),materialRows(world.soldByMaterial));
     setMarkup($('offsite-ledger'),materialRows(world.offsiteByMaterial));
     renderProductionComparison($('production-impact'),world);
@@ -652,6 +670,8 @@ function updateReadouts(){
   });
 }
 function updateTransport(){
+  setText($('map-run-state'),paused?'Пауза':'Работа');
+  $('map-run-state').dataset.state=paused?'paused':'running';
   $('clock').title=paused?'Модель на паузе':'Модельное время';
   const period=PERIODS[timing.period];
   $('speed').textContent=period.short+'/'+timing.duration+'с';

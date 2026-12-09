@@ -65,14 +65,17 @@ test('pipe view paints connected bands of correct width, empty sections stay cle
   const ctx=context();assert.equal(drawPipeFlow(ctx,route,edge,2,2),0);assert.deepEqual(ctx.ink,[]);
 });
 
-test('thermal shading interpolates adjacent occupied temperatures and leaves empty volumes clear',()=>{
+test('a narrow thermal rail interpolates adjacent occupied temperatures and leaves empty volumes clear',()=>{
   const edge=pipe();edge.displayCellC=[30,300,490,60];
   const ctx=context();drawPipeFlow(ctx,route,edge,0,2,2);
   assert.equal(pipeSectionState(edge,2,0).temperature,null);
   const fills=ctx.ink.filter(ink=>ink.color?.stops);
   assert.ok(fills.every(ink=>ink.x!==100));
+  assert.ok(fills.every(ink=>ink.h<1 && ink.y>0));
   const first=fills.find(ink=>ink.x===0);
   assert.deepEqual(first.color.stops,[[0,temperatureColor(30)],[1,temperatureColor(165)]]);
   const next=fills.find(ink=>ink.x===50);
   assert.deepEqual(next.color.stops,[[0,temperatureColor(165)],[1,temperatureColor(300)]]);
+  const separate=context();drawPipeFlow(separate,route,edge,0,2,2,{thermalRailY:13});
+  assert.ok(separate.ink.filter(ink=>ink.color?.stops).every(ink=>ink.y>12 && ink.y+ink.h===13));
 });

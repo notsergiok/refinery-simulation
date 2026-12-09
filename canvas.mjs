@@ -1,4 +1,4 @@
-import { COLORS, MATERIALS, TYPES, fillPercent, effectiveGroupOnline } from './engine.mjs';
+import { COLORS, TYPES, fillPercent, effectiveGroupOnline } from './engine.mjs';
 import { drawEquipment, equipmentArtKey } from './sprites.mjs';
 import { GROUP_TYPES } from './plant.mjs';
 import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
@@ -6,7 +6,9 @@ import { layoutPipes } from './pipe-routing.mjs';
 import { createMapLayers, createDetailLayer, MapDamage } from './map-layers.mjs';
 import { createPipeFlows, markUnderpasses } from './map-flow.mjs';
 import { drawCutawayStatic, drawCutawayOverlay } from './flow-renderer.mjs';
+import { cutawayGeometry } from './cutaway-shell.mjs';
 import { streamColor } from './qualitative-animation.mjs';
+import { layoutAnnotations, paintAnnotations, watchStreamNames, streamName } from './map-labels.mjs';
 
 const WIDTH = 124;
 const HEIGHT = 120;
@@ -15,7 +17,7 @@ const TOP = -95;
 const GRID = 25;
 const MIN_SCALE = 0.04;
 const MAX_SCALE = 4;
-const PIPE_INK = { design: '#718790', gas: '#76beab', liquid: '#b69663', all: '#7897a4' };
+const PIPE_INK = {design:'#a08bce',gas:'#69d2c8',liquid:'#729dc9',heavy:'#be8db5',solid:'#b99e8d',all:'#8297b2'};
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 function makeSprite(type,density) {
@@ -47,13 +49,13 @@ const pipeInk = e => e.schematic ? streamColor(e.streamType)
 function drawPipe(ctx,route,edge,active,scale) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = active ? '#d9af66' : '#0a1216';
+  ctx.strokeStyle = active ? '#54d9ed' : '#040914';
   ctx.lineWidth = active ? 9 : 8;
   ctx.stroke(route.path);
-  ctx.strokeStyle = active ? '#ffe399' : pipeInk(edge);
+  ctx.strokeStyle = active ? '#9bf0ff' : pipeInk(edge);
   ctx.lineWidth = 5;
   ctx.stroke(route.path);
-  ctx.strokeStyle = '#283b40';
+  ctx.strokeStyle = '#202e43';
   ctx.lineWidth = 2.2;
   ctx.stroke(route.path);
   // Flanges and flow chevrons keep the direction legible when paused or empty.
@@ -63,16 +65,16 @@ function drawPipe(ctx,route,edge,active,scale) {
     ctx.save();
     ctx.translate(x,y);
     ctx.transform(span.ux,span.uy,-span.uy,span.ux,0,0);
-    ctx.fillStyle = '#586e73';
+    ctx.fillStyle = '#52677e';
     ctx.fillRect(-6,-4,2,8);
-    ctx.strokeStyle = '#b8c2bd';
+    ctx.strokeStyle = '#c7d7e9';
     ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.moveTo(-1,-2); ctx.lineTo(2,0); ctx.lineTo(-1,2); ctx.stroke();
     ctx.restore();
   }
 }
 
-function brackets(ctx,color='#eed096') {
+function brackets(ctx,color='#70e9ff') {
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -92,7 +94,7 @@ export function createScene(canvas,world,handlers={}) {
   const detailLayer=createDetailLayer(canvas);
   let ctx=base;
   const budget={flowDetail:2,maxPixelRatio:2};
-  const stats={frames:0,staticRedraws:0,visiblePipes:0,drawnPipes:0,occupiedSections:0,visibleCutaways:0};
+  const stats={frames:0,staticRedraws:0,visiblePipes:0,drawnPipes:0,occupiedSections:0,visibleCutaways:0,streamLabels:0,visibleStreams:0,groupLabels:0,labelLayoutRuns:0};
   const flowDamage=new MapDamage(), overlayDamage=new MapDamage();
   let sceneDirty=true, overlayDirty=true, sizeDirty=true, dynamicRatio=1, wantedRatio=0, lastDrawTime=-1, lastPresentation=-1;
   let cached=null;
@@ -234,7 +236,7 @@ export function createScene(canvas,world,handlers={}) {
 
   function grid() {
     ctx.lineCap='butt';ctx.lineJoin='miter';
-    ctx.fillStyle='#111c23'; ctx.fillRect(0,0,width,height);
+    ctx.fillStyle='#0a101d'; ctx.fillRect(0,0,width,height);
     let pitch=GRID*scale;
     while (pitch<13) pitch*=2;
     const ox=width/2-cx*scale, oy=height/2-cy*scale;
@@ -245,31 +247,28 @@ export function createScene(canvas,world,handlers={}) {
       for (;y<=height;y+=spacing) {ctx.moveTo(0,y);ctx.lineTo(width,y);}
       ctx.stroke();
     }
-    lines(pitch,'#1a2830'); lines(pitch*4,'#23343c');
-    ctx.strokeStyle='#40515a'; ctx.beginPath();
+    lines(pitch,'#121d30'); lines(pitch*4,'#19273d');
+    ctx.strokeStyle='#304158'; ctx.beginPath();
     for(let x=ox%(pitch*4);x<width;x+=pitch*4) for(let y=oy%(pitch*4);y<height;y+=pitch*4) {
       ctx.moveTo(x-2,y);ctx.lineTo(x+2,y);ctx.moveTo(x,y-2);ctx.lineTo(x,y+2);
     }
     ctx.stroke();
   }
 
-  const palette = {
-    avt:['#172932','#46636f','#a5c7d2'], intermediate:['#1b2b2b','#506c65','#a7c7b9'],
-    gasoline:['#1b2b30','#466b74','#a6cfd1'], blend:['#252923','#5a715a','#b9ceaa'],
-    diesel:['#1d2831','#4d6883','#afc6db'], coker:['#2d2726','#836549','#e1bf90'],
-    utility:['#1f272c','#546674','#adc1d0'],offsites:['#202c29','#516f65','#acc5b7'],
-    source: ['#19292c','#45675e','#a6c4a4'],
-    column: ['#172932','#46636f','#a5c7d2'],
-    cracker:['#292827','#71624b','#e2c68d'],
-    tank:   ['#1b2b2b','#506c65','#a7c7b9'],
-    market: ['#272a28','#6b6957','#d6c6a5'],
-    design: ['#232631','#625d73','#c7b9d1']
+  const palette={
+    avt:['#102033','#344d65','#74bdda'],intermediate:['#111e32','#3b4c69','#9bb9e7'],
+    gasoline:['#161d34','#48476b','#b6a1e2'],blend:['#162036','#414e71','#a5b7f0'],
+    diesel:['#101f36','#364d73','#85b6ef'],coker:['#201c2b','#534252','#cd9bb3'],
+    utility:['#112130','#314e5f','#80c7ce'],offsites:['#141f30','#35495d','#9eb6cc'],
+    source:['#11232e','#355760','#7ccad0'],column:['#102033','#344d65','#74bdda'],
+    cracker:['#201c2b','#534252','#cd9bb3'],tank:['#141e33','#3b4b68','#a1b6d5'],
+    market:['#171f30','#404b64','#adbad5'],design:['#1b1c31','#4c476c','#beacf0']
   };
   function drawLot(g,offline) {
     const colors=palette[g.type] || palette.design;
     const left=g.x-g.width/2, top=g.y-g.height/2;
     const active=g.id===selected || g.id===hover?.group;
-    ctx.fillStyle=offline?'#272428':colors[0]; ctx.strokeStyle=active?'#ceab72':offline?'#a56f63':colors[1];
+    ctx.fillStyle=offline?'#271c2a':colors[0]; ctx.strokeStyle=active?'#55dcef':offline?'#96566c':colors[1];
     ctx.lineWidth=(active?1.8:1)/scale;
     const cut=Math.min(g.width/12,g.height/12,13);
     const right=left+g.width, bottom=top+g.height;
@@ -283,29 +282,6 @@ export function createScene(canvas,world,handlers={}) {
       ctx.strokeRect(left+7,top+7,g.width-14,g.height-14);
       ctx.setLineDash([]);ctx.globalAlpha=1;
     }
-  }
-
-  function drawLotName(g,offline) {
-    const colors=palette[g.type] || palette.design;
-    const w=g.width*scale;
-    if(w<30) return;
-    const size=clamp(w/16,9,13), left=g.x-g.width/2, top=g.y-g.height/2;
-    ctx.save();ctx.translate(left,top);ctx.scale(1/scale,1/scale);
-    let title=(offline?'Стоп · ':'')+(g.label || g.type);
-    const available=Math.max(12,w-17);
-    ctx.font='600 '+size+'px Inter, system-ui, sans-serif';
-    if(ctx.measureText(title).width>available) {
-      const shortened={source:'Приём',column:'Атмосферная перегонка',cracker:'Висбрекинг',tank:'Товарный парк',market:'Отгрузка'};
-      title=offline ? 'Стоп · '+(g.shortLabel || g.label) : g.shortLabel || shortened[g.type] || title;
-    }
-    while(title.length>2 && ctx.measureText(title).width>available) title=title.slice(0,-2)+'…';
-    const tx=clamp(w*.03,4,10), tw=ctx.measureText(title).width+8;
-    ctx.fillStyle=colors[0];ctx.fillRect(tx,1,tw+4,size+9);
-    ctx.fillStyle=colors[1];ctx.fillRect(tx,4,2,size);
-    ctx.textAlign='left';ctx.textBaseline='top';
-    ctx.fillStyle=offline?'#e7ab95':colors[2];ctx.fillText(title,tx+6,3);
-    ctx.restore();
-    return [left+tx/scale,top,left+(tx+tw+4)/scale,top+(size+11)/scale];
   }
 
   function tile(type) {
@@ -329,67 +305,76 @@ export function createScene(canvas,world,handlers={}) {
     ctx.globalAlpha=idle && !highlight ? .45 : 1;
     if(scale<.3 || edge.schematic) {
       ctx.lineWidth=(highlight?3.5:edge.groupId?1:1.5)/scale;
-      ctx.strokeStyle=highlight?'#ffe399':pipeInk(edge);
+      ctx.strokeStyle=highlight?'#9bf0ff':pipeInk(edge);
       if(edge.schematic) ctx.setLineDash([6/scale,3/scale]);
       ctx.stroke(r.path);ctx.setLineDash([]);
     } else drawPipe(ctx,r,edge,highlight,scale);
     if(highlight && r.spans.length) {
       const first=r.spans[0],end=r.spans[r.spans.length-1];
-      ctx.lineWidth=1.5/scale;ctx.strokeStyle='#ffe399';ctx.fillStyle='#13222b';
+      ctx.lineWidth=1.5/scale;ctx.strokeStyle='#9bf0ff';ctx.fillStyle='#13222b';
       ctx.beginPath();ctx.arc(first.x,first.y,3.8/scale,0,Math.PI*2);ctx.fill();ctx.stroke();
       const x=end.x+end.ux*end.length,y=end.y+end.uy*end.length;
       ctx.save();ctx.translate(x,y);ctx.transform(end.ux,end.uy,-end.uy,end.ux,0,0);
-      ctx.fillStyle='#ffe399';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-8/scale,-4/scale);
+      ctx.fillStyle='#9bf0ff';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-8/scale,-4/scale);
       ctx.lineTo(-8/scale,4/scale);ctx.closePath();ctx.fill();ctx.restore();
     }
     ctx.globalAlpha=1;
   }
 
-  function paintNodeLabels(n,chosen,idle,grouped,calloutPipe) {
+  function paintNodeLabels(n,chosen,idle,grouped,calloutPipe,pipes) {
       if(idle && scale>.25) {
-        ctx.fillStyle='#9e6652';ctx.fillRect(22,-45,15,14);
-        ctx.fillStyle='#f8e1c4';ctx.fillRect(26,-42,2,8);ctx.fillRect(31,-42,2,8);
+        ctx.fillStyle='#974f68';ctx.fillRect(22,-45,15,14);
+        ctx.fillStyle='#ffcbcf';ctx.fillRect(26,-42,2,8);ctx.fillRect(31,-42,2,8);
       }
       if (selected===n.id || hover?.node===n.id) brackets(ctx);
       else if(calloutPipe && (n.id===calloutPipe.from || n.id===calloutPipe.to)) {
         const source=n.id===calloutPipe.from;
-        brackets(ctx,source?'#9acbb8':'#e7c084');
+        brackets(ctx,source?'#57d2ee':'#b6a2ff');
       }
-      if (scale>(grouped ? .48 : .35) || ((selected===n.id || hover?.node===n.id) && scale>.2)) {
-        const labelScale=clamp(1.05/scale,.78,1.45);
-        ctx.translate(0,22);ctx.scale(labelScale,labelScale);
-        ctx.textAlign='center';ctx.textBaseline='top';
-        ctx.font='600 10px "IBM Plex Mono", ui-monospace, monospace';
-        ctx.strokeStyle='#111c23';ctx.lineWidth=3;
-        const id=String(n.id);
-        ctx.strokeText(id,0,0);ctx.fillStyle=selected===n.id?'#ffd18a':'#a7c7c7';ctx.fillText(id,0,0);
-        ctx.font='500 12px "Inter", system-ui, sans-serif';
-        const label=n.label || TYPES[n.type]?.label || n.type;
-        if(scale>.72 || selected===n.id || hover?.node===n.id) {
-          const words=label.split(' '), maxWidth=137/labelScale;
-          const rows=[''];
-          for (const word of words) {
-            const row=rows.length-1, joined=rows[row] ? rows[row]+' '+word : word;
-            if(row===0 && rows[row] && ctx.measureText(joined).width>maxWidth) rows.push(word);
-            else rows[row]=joined;
-          }
-          ctx.fillStyle='#d3dedd';
-          for (const [i,row] of rows.entries()) {
-            ctx.strokeText(row,0,12+i*12,maxWidth);ctx.fillText(row,0,12+i*12,maxWidth);
-          }
+      if(scale<=(grouped ? .48 : .35) && !((chosen || hover?.node===n.id) && scale>.2)) return;
+      const labelScale=clamp(1.05/scale,.33,1.45),id=String(n.id);
+      ctx.translate(0,22);ctx.scale(labelScale,labelScale);
+      ctx.textAlign='center';ctx.textBaseline='top';
+      const idFont='600 10px ui-monospace, monospace',nameFont='500 12px Inter, system-ui, sans-serif';
+      ctx.font=idFont;
+      let textWidth=ctx.measureText(id).width;
+      const rows=[],maxWidth=Math.min(137/labelScale,176/(labelScale*scale));
+      if(scale>.72 || chosen || hover?.node===n.id) {
+        ctx.font=nameFont;
+        let line='';
+        for(const word of (n.label || TYPES[n.type]?.label || n.type).split(' ')) {
+          const joined=line?line+' '+word:word;
+          if(line && rows.length===0 && ctx.measureText(joined).width>maxWidth) {rows.push(line);line=word;}
+          else line=joined;
         }
+        if(line)rows.push(line);
+        for(const row of rows) textWidth=Math.max(textWidth,Math.min(maxWidth,ctx.measureText(row).width));
       }
+      const textHeight=12+rows.length*12;
+      const box=[n.x-(textWidth/2+3)*labelScale,n.y+22-labelScale,
+        n.x+(textWidth/2+3)*labelScale,n.y+22+(textHeight+1)*labelScale];
+      // Give type a quiet backing wherever a process line runs under it.
+      if(pipes.some(({r})=>r.minX<box[2] && r.maxX>box[0] && r.minY<box[3] && r.maxY>box[1] &&
+        r.spans.some(v=>{const x=v.x+v.ux*v.length,y=v.y+v.uy*v.length;
+          return Math.min(v.x,x)<box[2] && Math.max(v.x,x)>box[0] && Math.min(v.y,y)<box[3] && Math.max(v.y,y)>box[1];}))) {
+        ctx.fillStyle='#0c1525';ctx.fillRect(-textWidth/2-3,-1,textWidth+6,textHeight+2);
+      }
+      ctx.font=idFont;ctx.strokeStyle='#0a101d';ctx.lineWidth=2.6;
+      ctx.strokeText(id,0,0);ctx.fillStyle=chosen?'#8aefff':'#9ab9d9';ctx.fillText(id,0,0);
+      ctx.font=nameFont;ctx.fillStyle='#d3deef';
+      rows.forEach((row,i)=>{ctx.strokeText(row,0,12+i*12,maxWidth);ctx.fillText(row,0,12+i*12,maxWidth);});
+      return box;
   }
 
   function paintGauge(n,chosen) {
       if(storesMaterial(n) && n.capacity>0 && scale>.18) {
         const percent=fillPercent(n), color=COLORS[n.inputs?.[0]] || '#accebb';
         // Physical fill in tonnes/capacity, visible even for isolated tanks.
-        ctx.fillStyle='#122128';ctx.fillRect(-27,9,54,4);
+        ctx.fillStyle='#0c1629';ctx.fillRect(-27,9,54,4);
         ctx.fillStyle=color;ctx.fillRect(-27,9,54*percent/100,4);
-        ctx.lineWidth=.8;ctx.strokeStyle='#859e9b';ctx.strokeRect(-27,9,54,4);
+        ctx.lineWidth=.8;ctx.strokeStyle='#667c98';ctx.strokeRect(-27,9,54,4);
         if(scale>.48 || chosen) {
-          ctx.fillStyle='#d5e0dc';ctx.strokeStyle='#132025';ctx.lineWidth=2.8;
+          ctx.fillStyle='#c7d9eb';ctx.strokeStyle='#0b1423';ctx.lineWidth=2.8;
           ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='600 10px ui-monospace, monospace';
           const value=(percent>0 && percent<1 ? '<1' : Math.round(percent))+'%';ctx.strokeText(value,31,11);ctx.fillText(value,31,11);
         }
@@ -400,17 +385,17 @@ export function createScene(canvas,world,handlers={}) {
     if(calloutPipe && !placement) {
       const source=byId.get(calloutPipe.from),dest=byId.get(calloutPipe.to);
       if(source && dest) {
-        const stream=calloutPipe.label || calloutPipe.materials?.map(i=>MATERIALS[i]).join(', ') || calloutPipe.kind;
+        const stream=streamName(calloutPipe).text;
         const rows=[calloutPipe.id+' · '+stream,'Из  '+source.id+' · '+source.label,'В    '+dest.id+' · '+dest.label];
         ctx.save();ctx.setTransform(ratio,0,0,ratio,0,0);
         const panelWidth=Math.max(120,Math.min(width-24,400)), top=height-88;
         ctx.font='500 11px Inter, system-ui, sans-serif';
         const content=Math.min(panelWidth,Math.max(...rows.map(t=>ctx.measureText(t).width))+20);
-        ctx.fillStyle='#132027f2';ctx.fillRect(10,top,content,51);
-        ctx.fillStyle='#d2af72';ctx.fillRect(10,top,2,51);
+        ctx.fillStyle='#0c192cf7';ctx.fillRect(10,top,content,51);
+        ctx.fillStyle='#56d9ef';ctx.fillRect(10,top,2,51);
         ctx.textAlign='left';ctx.textBaseline='top';
         rows.forEach((text,i)=>{
-          ctx.fillStyle=i?'#cedbd7':'#ead09c';
+          ctx.fillStyle=i?'#cfddf1':'#a1f2ff';
           ctx.fillText(text,19,top+5+14*i,content-16);
         });
         ctx.restore();
@@ -427,7 +412,7 @@ export function createScene(canvas,world,handlers={}) {
       const overlaps=(world.groups || []).some(g =>
         Math.abs(g.x-p.x)*2 < g.width+placement.width &&
         Math.abs(g.y-p.y)*2 < g.height+placement.height);
-      const tint=overlaps?'#cd8c7d':'#a3c8ac';
+      const tint=overlaps?'#fb99ac':'#78d8ea';
       ctx.save();ctx.translate(p.x,p.y);
       ctx.strokeStyle=tint;ctx.fillStyle=tint;ctx.lineWidth=1.5/scale;
       ctx.globalAlpha=.09;ctx.fillRect(-placement.width/2,-placement.height/2,placement.width,placement.height);
@@ -449,7 +434,9 @@ export function createScene(canvas,world,handlers={}) {
     const teaching=new Set(visibleGroups.filter(g=>g.showProcess).map(g=>g.id));
     const calloutPipe=world.edges.find(e=>e.id===selected) || world.edges.find(e=>e.id===hover?.edge);
     const pipes=[], units=[], gauges=[];
-    const occluders=[];
+    const occluders=[],obstacles=[];
+    const screenX=x=>(x-cx)*scale+width/2,screenY=y=>(y-cy)*scale+height/2;
+    const project=b=>[screenX(b[0]),screenY(b[1]),screenX(b[2]),screenY(b[3])];
     let closeup=null;
     ctx=base;ctx.setTransform(ratio,0,0,ratio,0,0);grid();worldTransform(ctx,ratio);
     for(const g of visibleGroups) drawLot(g,offGroups.has(g.id));
@@ -482,7 +469,7 @@ export function createScene(canvas,world,handlers={}) {
       if(magnify) closeup={n,kind,idle,cutaway,dpr:localDpr};
       ctx.save();ctx.translate(n.x,n.y);
       if(far && (!grouped || scale<.07) && !chosen) {
-        ctx.fillStyle=idle?'#726765':n.type==='source'?'#bc8b5a':n.type==='market'?'#d8b576':'#9cb9b3';
+        ctx.fillStyle=idle?'#89596f':n.type==='source'?'#53cee1':n.type==='market'?'#a793ee':'#86a6c8';
         ctx.fillRect(-18,-16,36,22);
       } else if(cutaway) {
         if(!magnify) drawCutawayStatic(ctx,n);
@@ -496,17 +483,39 @@ export function createScene(canvas,world,handlers={}) {
         ctx.globalAlpha=1;
       }
       if(storesMaterial(n) && n.capacity>0 && scale>.18) gauges.push({node:n,chosen});
-      paintNodeLabels(n,chosen,idle,grouped,calloutPipe);
+      const textBounds=paintNodeLabels(n,chosen,idle,grouped,calloutPipe,pipes);
+      const small=isPort(n);
+      if(cutaway) {
+        const [gx,gy,gw,gh]=cutawayGeometry(n).box;
+        obstacles.push(project([n.x+gx-6,n.y+gy-5,n.x+gx+gw+6,n.y+gy+gh+9]));
+      } else obstacles.push(project(small?[n.x-16,n.y-18,n.x+16,n.y+15]:[n.x-47,n.y-79,n.x+47,n.y+17]));
+      if(textBounds) obstacles.push(project(textBounds));
+      if(storesMaterial(n) && n.capacity>0 && scale>.18) obstacles.push(project([n.x-29,n.y+7,n.x+61,n.y+16]));
       ctx.restore();
     }
-    for(const g of visibleGroups) {
-      const box=drawLotName(g,offGroups.has(g.id));
-      if(box) {occluders.push(box);occupied(...box);}
+    const controls=[];
+    const canvasRect=canvas.getBoundingClientRect();
+    for(const tool of canvas.parentElement.querySelectorAll('.map-tools,.layout-tools,.map-zoom,#map-hint,#fps-readout')) {
+      const r=tool.getBoundingClientRect();
+      if(r.width && r.height) controls.push([r.left-canvasRect.left-2,r.top-canvasRect.top-2,
+        r.right-canvasRect.left+2,r.bottom-canvasRect.top+2]);
     }
-    // Occlusion of animated material by an equipment badge, a lot name or
-    // the selected-line caption is resolved once per view.
     const captionBox=paintCaption(calloutPipe);
-    if(captionBox) {occluders.push(captionBox);occupied(...captionBox);}
+    if(captionBox) {controls.push(project(captionBox));occluders.push(captionBox);occupied(...captionBox);}
+    ctx.save();ctx.setTransform(ratio,0,0,ratio,0,0);
+    const annotations=layoutAnnotations(ctx,{width,height,scale,screenX,screenY,pipes,obstacles,controls,
+      groups:visibleGroups.map(group=>({group,offline:offGroups.has(group.id),active:group.id===selected || group.id===hover?.group,
+        color:(palette[group.type] || palette.design)[2]}))});
+    paintAnnotations(ctx,annotations);
+    ctx.restore();
+    for(const tag of [...annotations.plots,...annotations.streams]) {
+      const b=tag.box,p=screenToWorld(b[0]-1,b[1]-1),q=screenToWorld(b[2]+1,b[3]+1);
+      occluders.push([p.x,p.y,q.x,q.y]);occupied(p.x,p.y,q.x,q.y);
+      if(tag.edge) layers.markArtwork(Math.min(tag.x,tag.fx)-2,Math.min(tag.y,tag.fy)-2,
+        Math.max(tag.x,tag.fx)+2,Math.max(tag.y,tag.fy)+2);
+    }
+    stats.streamLabels=annotations.streams.length;stats.visibleStreams=annotations.watched.length;
+    stats.groupLabels=annotations.plots.length;stats.labelLayoutRuns++;
     for(const unit of units) {
       const n=unit.node;
       unit.masks=occluders.filter(b=>b[0]<n.x+50 && b[2]>n.x-50 && b[1]<n.y+18 && b[3]>n.y-82);
@@ -541,10 +550,15 @@ export function createScene(canvas,world,handlers={}) {
     const pad=8/scale, bounds={x0:x0-pad,y0:y0-pad,x1:x1+pad,y1:y1+pad};
     const ribbons=createPipeFlows(pipes,scale,budget.flowDetail,bounds);
     const coverage=new MapDamage();coverage.resize(width,height);
-    return {ribbons,coverage,units,gauges,groupStates,nodeStates,dependencies,cachedBands:false};
+    return {ribbons,coverage,units,gauges,groupStates,nodeStates,dependencies,cachedBands:false,
+      namesChanged:watchStreamNames(annotations.watched,calloutPipe),labelTick:world.time};
   }
 
   function plantStateChanged(view) {
+    if(view.labelTick!==world.time) {
+      view.labelTick=world.time;
+      if(view.namesChanged()) return true;
+    }
     const groups=world.groups || [],deps=world.serviceDependencies || [];
     if(deps.length!==view.dependencies.length || deps.some((d,i)=>d!==view.dependencies[i])) return true;
     for(let i=0;i<groups.length;i++) if(groups[i].online!==view.groupStates[i][0] ||
@@ -710,7 +724,11 @@ export function createScene(canvas,world,handlers={}) {
 
   function onResize() {sizeDirty=true;invalidate();}
   const resizeObserver=typeof ResizeObserver==='function' ? new ResizeObserver(onResize) : null;
-  if(resizeObserver) resizeObserver.observe(canvas);
+  if(resizeObserver) {
+    resizeObserver.observe(canvas);
+    for(const element of canvas.parentElement.querySelectorAll('.map-zoom,.map-tools,.layout-tools,#map-hint,#fps-readout'))
+      resizeObserver.observe(element);
+  }
   window.addEventListener('resize',onResize);
   updateSize();
   return {

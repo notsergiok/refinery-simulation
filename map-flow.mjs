@@ -1,4 +1,5 @@
 import {flowPhase, materialBands, mixtureColor} from './flow-fields.mjs';
+import {flowHighlight} from './flow-renderer.mjs';
 import {pipeTemperature, temperatureColor} from './thermal.mjs';
 import {streamColor} from './qualitative-animation.mjs';
 
@@ -65,7 +66,7 @@ export function visibleSections(route,n,bounds) {
 function batch(passes,layer,color,width,path,idle) {
   const pass=passes[layer]??=new Map(),key=color+'|'+width+'|'+idle;
   let ink=pass.get(key);
-  if(!ink) {ink={color,width,opacity:idle ? .5 : 1,path:new Path2D()};pass.set(key,ink);}
+  if(!ink) {ink={color,width,opacity:(idle ? .5 : 1)*(layer===0 ? .68 : .93),path:new Path2D()};pass.set(key,ink);}
   ink.path.addPath(path);
 }
 
@@ -83,9 +84,21 @@ export function createPipeFlows(pipes,scale,detail,bounds) {
     // One wave remains visible on short connections. Long lines carry a train
     // of broad fronts, all connected by the permanent material band.
     const period=Math.min(length/1.5,Math.max(27,(item.highlight?48:68)/scale));
-    visible.push({...item,cells,reference,core,shell,period});
+    const detailed=item.highlight || (detail>0 && scale>.68);
+    visible.push({...item,cells,reference,core,shell,period,detailed});
   }
   let passes=[],lastTick=NaN,occupied=0,occupiedSections=0;
+  const frontBrushes=new Map();
+  function frontBrush(color,detailed,idle) {
+    const key=color+(detailed?' wave':' face')+(idle?' idle':'');
+    let brush=frontBrushes.get(key);
+    if(!brush) {
+      brush={color:flowHighlight(color),path:null,cap:detailed?'round':'butt',opacity:idle ? .52 : 1,
+        width:detailed?Math.max(.7,Math.min(2.2,.9/scale)):Math.max(.85,Math.min(3.2,.7/scale))};
+      frontBrushes.set(key,brush);
+    }
+    return brush;
+  }
   function update(worldTime) {
     if(worldTime===lastTick) return false;
     lastTick=worldTime;
@@ -104,7 +117,15 @@ export function createPipeFlows(pipes,scale,detail,bounds) {
         const heat=Number.isFinite(temp)?temperatureColor(Math.round(temp/step)*step):null;
         const layers=[];
         if(present) {
-          if(line.reference) layers.push([streamColor(line.edge.streamType),line.core]);
+          let crestColor;
+          if(line.reference) crestColor=streamColor(line.edge.streamType);
+          else {
+            let dominant=b[0];
+            for(let i=1;i<b.length;i++) if(b[i].mass>dominant.mass) dominant=b[i];
+            crestColor=dominant.color;
+          }
+          section.brush=frontBrush(crestColor,line.detailed,line.idle);
+          if(line.reference) layers.push([crestColor,line.core]);
           else if(!line.highlight && (scale<.65 || detail===0)) layers.push([mixtureColor(b),line.core]);
           else {
             let remaining=1;
@@ -149,25 +170,24 @@ export function createPipeFlows(pipes,scale,detail,bounds) {
       }
     },
     paintFronts(c,time) {
-      const normal=new Path2D(),emphasis=new Path2D(),streamlines=new Path2D();
+      for(const brush of frontBrushes.values()) brush.path=null;
       for(const line of visible) for(const cell of line.cells) {
         if(!cell.present) continue;
         const e=line.edge, rate=line.reference?1:(e.travelRate?.[cell.i] || 0)*e.transit/e.cells.length;
         const speed=line.idle || e.gateClosed ? 0 : rate;
         const phase=flowPhase(e,time,speed,cell.i);
-        const path=line.highlight?emphasis:normal;
+        const path=cell.brush.path??=new Path2D();
         const spacing=line.period,offset=phase*spacing,face=spacing*(detail===0?.22:.29);
         // On wide pipes the highlight is a connected, asymmetric wave. At a
         // distance only its broad leading faces are perceptible on the band.
-        const detailed=line.highlight || (detail>0 && scale>.68);
         for(const s of cell.parts) {
-          if(detailed) {
+          if(line.detailed) {
             const length=s.end-s.start,steps=Math.max(1,Math.ceil(length/(spacing/10)));
             for(let k=0;k<=steps;k++) {
               const d=length*k/steps,angle=((s.start+d)/spacing-phase)*2*Math.PI;
               const lift=line.core*(.23*Math.sin(angle)-.055*Math.sin(2*angle));
               const x=s.x+s.ux*d-s.uy*lift,y=s.y+s.uy*d+s.ux*lift;
-              if(k===0) streamlines.moveTo(x,y);else streamlines.lineTo(x,y);
+              if(k===0) path.moveTo(x,y);else path.lineTo(x,y);
             }
             continue;
           }
@@ -180,10 +200,10 @@ export function createPipeFlows(pipes,scale,detail,bounds) {
           }
         }
       }
-      c.lineCap='butt';c.strokeStyle='rgba(243,252,238,.66)';
-      c.lineWidth=Math.max(.85,Math.min(3.2,.7/scale));c.stroke(normal);
-      c.strokeStyle='rgba(255,255,234,.9)';c.lineWidth=Math.max(1.4,Math.min(3.7,1.05/scale));c.stroke(emphasis);
-      c.lineCap='round';c.strokeStyle='rgba(250,255,237,.72)';c.lineWidth=Math.max(.65,Math.min(2.2,.9/scale));c.stroke(streamlines);
+      for(const brush of frontBrushes.values()) if(brush.path) {
+        c.lineCap=brush.cap;c.lineWidth=brush.width;c.strokeStyle=brush.color;c.globalAlpha=brush.opacity;c.stroke(brush.path);
+      }
+      c.globalAlpha=1;
     }
   };
 }

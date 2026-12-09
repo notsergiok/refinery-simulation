@@ -2,12 +2,14 @@ import { drawCutawayStatic, drawCutawayOverlay } from './flow-renderer.mjs';
 import { drawPipePreview } from './pipe-preview.mjs';
 
 function drawGrid(ctx, width, height, density) {
-  ctx.fillStyle='#121e22';
+  ctx.fillStyle='#0c1527';
   ctx.fillRect(0,0,width,height);
-  ctx.fillStyle='#182428';
   const unit=Math.max(1,Math.round(density));
-  for(let x=0;x<width;x+=18*density)ctx.fillRect(Math.round(x),0,unit,height);
-  for(let y=height-1;y>=0;y-=18*density)ctx.fillRect(0,Math.round(y),width,unit);
+  for(const [spacing,ink] of [[18,'#15243a'],[72,'#20324b']]) {
+    ctx.fillStyle=ink;
+    for(let x=0;x<width;x+=spacing*density)ctx.fillRect(Math.round(x),0,unit,height);
+    for(let y=height-1;y>=0;y-=spacing*density)ctx.fillRect(0,Math.round(y),width,unit);
+  }
 }
 
 // The shell, fraction outlets and grid are static until the selection or

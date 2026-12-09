@@ -40,7 +40,7 @@ export function materialBands(stock, allowed) {
 }
 
 export function mixtureColor(bands) {
-  if(!bands.length) return '#78908d';
+  if(!bands.length) return '#667b98';
   if(bands.length===1) return bands[0].color;
   let r=0,g=0,b=0;
   for(const band of bands) {

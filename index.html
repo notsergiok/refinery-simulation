@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#11181c">
+  <meta name="theme-color" content="#0a101d">
   <title>Фракция — симулятор НПЗ</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
   <header class="masthead control-bar">
-    <h1 class="brand" title="Фракция · симулятор НПЗ"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>ФРАКЦИЯ</strong></h1>
-    <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button><button id="balance-tab" class="nav-tab" title="Баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button><button id="library-tab" class="nav-tab" title="Инженерный справочник" aria-label="Инженерный справочник"><i data-icon="book"></i><span>Справочник</span></button></nav>
+    <h1 class="brand" title="Фракция · симулятор НПЗ"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Фракция</strong></h1>
+    <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active" aria-current="page" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button><button id="balance-tab" class="nav-tab" title="Баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button><button id="library-tab" class="nav-tab" title="Инженерный справочник" aria-label="Инженерный справочник"><i data-icon="book"></i><span>Справочник</span></button></nav>
     <div class="commands">
-      <div class="clock"><i data-icon="clock"></i><time id="clock"><span id="elapsed-days">0 д</span> <span id="elapsed-time">00:00:00</span></time></div>
-      <div class="time-controls"><button id="pause" aria-label="Приостановить моделирование" title="Пауза · Пробел"><i data-icon="pause"></i></button><button id="speed" aria-haspopup="dialog" title="Настроить модельное время">1д/60с</button></div>
+      <div class="transport"><div class="clock" title="Модельное время"><i data-icon="clock"></i><time id="clock"><span id="elapsed-days">0 д</span> <span id="elapsed-time">00:00:00</span></time></div>
+      <div class="time-controls"><button id="pause" aria-label="Приостановить моделирование" title="Пауза · Пробел"><i data-icon="pause"></i></button><button id="speed" aria-haspopup="dialog" title="Настроить модельное время">1д/60с</button></div></div>
       <button id="build-toggle" class="action" aria-label="Строительство" title="Строительство"><i data-icon="build"></i><span>Строительство</span></button>
       <button class="help-icon" id="help" title="Управление" aria-label="Справка по управлению">?</button>
     </div>
@@ -22,7 +22,7 @@
   <main>
     <section id="workspace">
       <div class="panel map-panel">
-        <div class="map-nav"><button id="workspace-menu" title="Выбрать площадку" aria-label="Выбрать площадку" aria-haspopup="dialog">Площадки ▾</button><select id="installation-select" aria-label="Перейти к установке"></select><span class="subtle mono" id="map-count"></span><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i></button></div>
+        <div class="map-nav"><div class="map-location"><button id="workspace-menu" title="Выбрать площадку" aria-label="Выбрать площадку" aria-haspopup="dialog">Площадки ▾</button><select id="installation-select" aria-label="Перейти к установке"></select></div><span class="subtle mono" id="map-count"></span><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i><span>Инспектор</span></button></div>
         <div class="map-area">
           <canvas id="plant" tabindex="0" aria-label="Карта НПЗ. Выберите установку или трубопровод для осмотра."></canvas>
           <div class="map-tools" aria-label="Инструменты карты"><button class="selected" id="select-tool" title="Выбрать объект" aria-label="Выбрать объект"><i data-icon="cursor"></i></button><button id="pan-tool" title="Перемещать карту" aria-label="Перемещать карту"><i data-icon="pan"></i></button></div>
@@ -35,28 +35,48 @@
           <div id="empty-site" hidden><h2>Пустая площадка</h2><p>Разместите первый комплект оборудования.</p><button id="empty-build" class="action">Открыть строительство</button></div>
           <div id="map-hint" hidden><span id="hint-text"></span><button id="place-nearby" hidden>Разместить рядом</button></div>
         </div>
-        <div class="legend" id="legend" aria-label="Условные обозначения"></div>
+        <footer class="map-footer">
+          <div class="legend" id="legend" aria-label="Условные обозначения"></div>
+          <div class="live-stats" aria-label="Текущая производительность">
+            <span class="live-rate"><span>Приём нефти</span><output id="map-feed-rate" aria-live="off">0 т/ч</output></span>
+            <span class="live-rate"><span>Отгрузка</span><output id="map-sale-rate" aria-live="off">0 т/ч</output></span>
+            <output id="map-run-state">Работа</output>
+          </div>
+        </footer>
       </div>
       <aside class="panel inspector">
         <div class="panel-head"><h2><i data-icon="inspect"></i><span id="aside-title">Инспектор</span></h2><span id="aside-tag" class="tag">ОБЪЕКТ</span><button id="close-inspector" title="Скрыть панель" aria-label="Скрыть панель">×</button></div>
         <div id="inspector"></div>
       </aside>
     </section>
-    <section class="panel" id="balance" hidden>
-      <div class="panel-head"><h2><i data-icon="chart"></i>Баланс завода</h2></div>
-          <section class="metrics" aria-label="Показатели завода">
-      <div class="metric"><label><i data-icon="input"></i>Приём нефти Urals</label><strong id="metric-input">0 <small>т</small></strong></div>
-      <div class="metric"><label><i data-icon="output"></i>Отгружено</label><strong id="metric-sold">0 <small>т</small></strong></div>
-      <div class="metric"><label><i data-icon="tank"></i>Запас на заводе</label><strong id="metric-stock">0 <small>т</small></strong></div>
-      <div class="metric"><label><i data-icon="finance"></i>Денежный остаток</label><strong id="metric-cash">0 <small>₽</small></strong></div>
-    </section>
-      <div class="balance-grid"><div><h3>Материальный баланс</h3><div id="mass-ledger"></div></div><div><h3>Экономика</h3><div id="cash-ledger"></div></div><div><h3>Ресурсы атмосферной перегонки</h3><p class="ledger-note">С начала моделирования</p><div id="utility-ledger"></div></div><div><h3>Отгрузка по продуктам</h3><div id="products-ledger"></div></div><div><h3>Собственные нужды и вывод</h3><div id="offsite-ledger"></div></div></div>
+    <section class="data-screen" id="balance" hidden>
+      <header class="screen-heading"><h2><i data-icon="chart" aria-hidden="true"></i>Баланс завода</h2></header>
+      <section class="metrics" aria-label="Показатели завода">
+        <div class="metric"><label><i data-icon="input"></i>Приём нефти Urals</label><strong id="metric-input">0 <small>т</small></strong></div>
+        <div class="metric"><label><i data-icon="output"></i>Отгружено</label><strong id="metric-sold">0 <small>т</small></strong></div>
+        <div class="metric"><label><i data-icon="tank"></i>Запас на заводе</label><strong id="metric-stock">0 <small>т</small></strong></div>
+        <div class="metric"><label><i data-icon="finance"></i>Денежный остаток</label><strong id="metric-cash">0 <small>₽</small></strong></div>
+      </section>
+      <div class="balance-grid">
+        <section><h3>Материальный баланс</h3><div id="mass-ledger"></div></section>
+        <section><h3>Экономика</h3><div id="cash-ledger"></div></section>
+        <section><h3>Ресурсы атмосферной перегонки</h3><p class="ledger-note">С начала моделирования</p><div id="utility-ledger"></div></section>
+        <section><h3>Отгрузка по продуктам</h3><div id="shipment-mix" aria-hidden="true"></div><div id="products-ledger"></div></section>
+        <section><h3>Собственные нужды и вывод</h3><div id="offsite-ledger"></div></section>
+      </div>
       <div id="production-impact" hidden></div>
     </section>
-    <section class="panel" id="library" hidden>
-      <div class="panel-head"><h2><i data-icon="book"></i>Инженерный справочник</h2><span class="mono subtle" id="library-count"></span></div>
+    <section class="data-screen" id="library" hidden>
+      <header class="screen-heading"><h2><i data-icon="book" aria-hidden="true"></i>Инженерный справочник</h2><span class="mono subtle" id="library-count"></span></header>
       <div class="library-grid">
-        <div class="reference-index"><div class="library-filters"><select id="library-kind" aria-label="Раздел справочника"><option value="cards">Технологические установки</option><option value="offsites">Общезаводское хозяйство</option></select><select id="library-group" aria-label="Категория справочника"></select><input id="library-search" type="search" placeholder="Поиск по названию, аппарату, сырью…" aria-label="Поиск по справочнику"></div><div id="library-results"></div></div>
+        <div class="reference-index">
+          <div class="library-filters">
+            <label class="search-control"><span aria-hidden="true"></span><input id="library-search" type="search" placeholder="Поиск по названию, аппарату, сырью…" aria-label="Поиск по справочнику"></label>
+            <select id="library-kind" aria-label="Раздел справочника"><option value="cards">Технологические установки</option><option value="offsites">Общезаводское хозяйство</option></select>
+            <select id="library-group" aria-label="Категория справочника"></select>
+          </div>
+          <div id="library-results"></div>
+        </div>
         <article id="library-detail"></article>
       </div>
     </section>
@@ -69,7 +89,7 @@
     <p id="save-status" class="quiet"></p>
     <div id="prior-save" hidden><button id="download-prior">Скачать сохранение предыдущей версии</button></div>
     <label class="fps-setting"><input type="checkbox" id="show-fps">Показывать частоту кадров</label>
-    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом или кнопками + и −.</dd><dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. После размещения выберите вход установки, среду и подходящий источник. Во вкладке «Выходы» можно подключить продукт к получателю. Открыть это меню повторно можно из инспектора.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Нажмите кнопку рядом с паузой, чтобы выбрать модельные сутки, неделю или месяц и их длительность на экране. Месяц равен 30 суткам.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
+    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом, жестом двумя пальцами или кнопками + и −. При приближении видны названия установок и потоки у труб.</dd><dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. После размещения выберите вход установки, среду и подходящий источник. Во вкладке «Выходы» можно подключить продукт к получателю. Открыть это меню повторно можно из инспектора.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Нажмите кнопку рядом с паузой, чтобы выбрать модельные сутки, неделю или месяц и их длительность на экране. Месяц равен 30 суткам.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
   <dialog id="time-dialog" role="dialog" aria-modal="true" aria-labelledby="time-title">
     <h2 id="time-title">Модельное время</h2>
     <div class="time-fields"><label for="time-period">Модельный период<select id="time-period"><option value="day">Сутки</option><option value="week">Неделя</option><option value="month">Месяц · 30 суток</option></select></label>

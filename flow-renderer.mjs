@@ -9,6 +9,21 @@ export {flowPhase,materialBands} from './flow-fields.mjs';
 const zero=Object.freeze([]);
 const sum=bands=>bands.reduce((total,b)=>total+b.mass,0);
 const TAU=Math.PI*2;
+const crestColors=new Map();
+
+// Keep the crest identifiable by its material even on short, thin pipe runs.
+// Only fixed palette swatches are cached. Live blends keep their own ink.
+export function flowHighlight(color) {
+  if(typeof color!=='string' || color[0]!=='#' || color.length!==7) return color;
+  if(crestColors.has(color)) return crestColors.get(color);
+  const rgb=Number.parseInt(color.slice(1),16);
+  const channels=[rgb>>16,(rgb>>8)&255,rgb&255];
+  const lift=Math.max(...channels)<128 ? .44 : .32;
+  const hex=channels.map(channel=>Math.round(channel+(255-channel)*lift).toString(16).padStart(2,'0'));
+  const result='#'+hex.join('');
+  crestColors.set(color,result);
+  return result;
+}
 
 function displayState(node,options) {
   if(node.process==='design') {
@@ -36,14 +51,14 @@ function gradient(ctx,x,y,endX,endY,a,b) {
 function stream(ctx,mesh,color,width,phase,detail) {
   if(!mesh?.length || width<=0) return;
   const alpha=ctx.globalAlpha;
-  ctx.lineWidth=width;ctx.globalAlpha=alpha*.50;
+  ctx.lineWidth=width;ctx.globalAlpha=alpha*.56;
   flowWave(ctx,mesh,0,0,color);
   if(detail>0) {
-    ctx.globalAlpha=alpha*.87;ctx.lineWidth=Math.max(.56,width*.24);
+    ctx.globalAlpha=alpha*.94;ctx.lineWidth=Math.max(.56,width*.24);
     flowWave(ctx,mesh,phase,width*.22,color,0,12+width*1.6);
     if(detail>1 && width>3.5) {
-      ctx.globalAlpha=alpha*.46;ctx.lineWidth=Math.max(.45,width*.11);
-      flowWave(ctx,mesh,phase,width*.14,'#e1e9d8',width*.13,12+width*1.6);
+      ctx.globalAlpha=alpha*.82;ctx.lineWidth=Math.max(.45,width*.11);
+      flowWave(ctx,mesh,phase,width*.14,flowHighlight(color),width*.13,12+width*1.6);
     }
   }
   ctx.globalAlpha=alpha;
@@ -56,9 +71,10 @@ function heatLayer(ctx,box,temperature,direction) {
   const g=horizontal ? gradient(ctx,x,y,x+w,y,first,last) :
     gradient(ctx,x,direction==='up'?y+h:y,x,direction==='up'?y:y+h,first,last);
   const alpha=ctx.globalAlpha;
-  ctx.fillStyle=g;ctx.globalAlpha=alpha*.15;ctx.fillRect(x,y,w,h);
-  ctx.globalAlpha=alpha*.76;
-  if(horizontal) ctx.fillRect(x,y+h-2,w,1.35);else ctx.fillRect(x+1.6,y,1.3,h);
+  ctx.fillStyle='#0a1528';ctx.globalAlpha=alpha*.94;
+  if(horizontal) ctx.fillRect(x,y+h-3.1,w,3.1);else ctx.fillRect(x+1,y,2.7,h);
+  ctx.fillStyle=g;
+  if(horizontal) ctx.fillRect(x,y+h-2.2,w,1.35);else ctx.fillRect(x+1.7,y,1.3,h);
   ctx.globalAlpha=alpha;
 }
 function liquidSurface(ctx,x,y,width,wave,amplitude,color) {
@@ -77,7 +93,7 @@ function storeLayers(ctx,box,bands,level,wave,detail) {
     top+=layer;
   }
   ctx.globalAlpha=alpha;
-  if(height>0) liquidSurface(ctx,x,y+h-height,w,wave,detail>0?Math.min(1.2,height*.14):0,'#c9d6c6');
+  if(height>0 && bands.length) liquidSurface(ctx,x,y+h-height,w,wave,detail>0?Math.min(1.2,height*.14):0,flowHighlight(bands[0].color));
 }
 function catalystFlow(c,g,state,wave,detail) {
   const [x,y,w,h]=g.box;
@@ -139,7 +155,7 @@ function settlerFlow(c,g,state,wave,detail) {
   c.globalAlpha=alpha;
   if(upper.length)stream(c,g.paths.up,upper[0].color,4,wave,detail);
   if(lower.length)stream(c,g.paths.down,lower[0].color,3,wave,detail);
-  if(lower.length && upper.length) liquidSurface(c,x,split,w,wave,detail>.5?1:0,'#b7c9bd');
+  if(lower.length && upper.length) liquidSurface(c,x,split,w,wave,detail>.5?1:0,flowHighlight(lower[0].color));
 }
 function cokerFlow(c,g,node,state,wave,detail) {
   const [x,y,w,h]=g.box, retained=node.stock?.[M.coke] || 0;
@@ -219,12 +235,12 @@ export function drawPipeFlow(ctx,route,edge,visualTime=0,detail=2,radius=1.8,opt
         ctx.fillStyle=band.color;ctx.fillRect(a,y,b-a,height);
         if(detail>0 && height>.85) {
           ctx.save();ctx.beginPath();ctx.rect(a,y,b-a,height);ctx.clip();
-          ctx.globalAlpha=alpha*(band.phase==='gas'?.80:.71);ctx.strokeStyle='#e2edda';
+          ctx.globalAlpha=alpha*(band.phase==='gas'?.88:.85);ctx.strokeStyle=flowHighlight(band.color);
           ctx.lineWidth=Math.max(.65,Math.min(1.7,height*.11));
           const period=clamp(half*2.9,12,52);
           channelWave(ctx,a,b,base,y+height*.48,Math.min(height*.21,4.2),period,state.phase);
           if(detail>1 && height>7) {
-            ctx.globalAlpha=alpha*.47;ctx.strokeStyle='#1f3839';ctx.lineWidth=Math.min(1.6,height*.13);
+            ctx.globalAlpha=alpha*.45;ctx.strokeStyle='#152940';ctx.lineWidth=Math.min(1.6,height*.13);
             channelWave(ctx,a,b,base,y+height*.76,Math.min(height*.12,3),period,state.phase+.15);
           }
           ctx.restore();
@@ -235,8 +251,12 @@ export function drawPipeFlow(ctx,route,edge,visualTime=0,detail=2,radius=1.8,opt
         const prev=states[j-1]?.temperature ?? state.temperature, next=states[j+1]?.temperature ?? state.temperature;
         const g=gradient(ctx,j*cellLength-base,0,(j+1)*cellLength-base,0,
           temperatureColor((prev+state.temperature)/2),temperatureColor((next+state.temperature)/2));
-        ctx.globalAlpha=alpha*.26;ctx.fillStyle=g;ctx.fillRect(a,top,b-a,depth);
-        ctx.globalAlpha=alpha*.87;ctx.fillRect(a,half-Math.min(depth,1.8),b-a,Math.min(depth,1.8));
+        // The narrow temperature rail has its own dark separator. The body
+        // of the pipe remains available for composition and phase.
+        const rail=Math.min(depth*.21,1.8),railBottom=options.thermalRailY ?? half;
+        const backing=Math.min(depth,rail*1.75);
+        ctx.globalAlpha=alpha*.94;ctx.fillStyle='#0a1528';ctx.fillRect(a,railBottom-backing,b-a,backing);
+        ctx.fillStyle=g;ctx.fillRect(a,railBottom-rail,b-a,rail);
       }
       ctx.restore();
     }

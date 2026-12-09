@@ -24,7 +24,7 @@ const processes = {
 };
 const display = new WeakMap();
 const unknown = Object.freeze({inlet:null,outlet:null});
-const stops = [[20,[90,170,222]], [110,[97,205,177]], [250,[248,195,98]], [380,[248,127,81]], [510,[228,78,99]]];
+const stops = [[20,[77,161,255]], [110,[54,221,200]], [250,[255,204,94]], [380,[255,139,84]], [510,[255,75,105]]];
 const palette = Array.from({length:511},(_,t)=>{
   const right=stops.findIndex(([limit])=>t<=limit);
   const a=stops[Math.max(0,right-1)], b=stops[right];
@@ -32,7 +32,7 @@ const palette = Array.from({length:511},(_,t)=>{
   return '#'+a[1].map((v,i)=>Math.round(v+(b[1][i]-v)*f).toString(16).padStart(2,'0')).join('');
 });
 export function temperatureColor(t) {
-  return Number.isFinite(t) ? palette[Math.max(0,Math.min(510,Math.round(t)))] : '#718183';
+  return Number.isFinite(t) ? palette[Math.max(0,Math.min(510,Math.round(t)))] : '#64758d';
 }
 function weighted(stock, value, fallback) {
   let total=0, heat=0;
