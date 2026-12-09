@@ -291,6 +291,13 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
 @media(max-width:380px){.time-controls button{padding-inline:4px}.control-bar .nav-tab{min-width:26px;padding-inline:4px}.control-bar .commands{gap:3px}.map-nav{gap:4px}.map-nav select{max-width:40%}}
 .ledger-parts{margin:0 0 5px 8px;padding-left:9px;border-left:1px solid var(--line)}
 .ledger-parts .kv{font-size:11px;color:var(--muted)}
+.layout-tools{position:absolute;top:12px;left:86px;max-width:calc(100% - 98px);display:flex;align-items:flex-start;flex-direction:column;gap:4px;pointer-events:none}
+.layout-buttons{display:flex;gap:4px;pointer-events:auto}
+.layout-buttons button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;min-height:32px;padding:0 8px;font-size:11px;white-space:nowrap;background:#20292cf5}
+.layout-buttons button i,.layout-buttons button i canvas{width:15px;height:15px}
+#layout-status,#layout-requirement{padding:4px 7px;border-radius:4px;background:#1a2225f5;color:#d4dcd7;font-size:11px;line-height:1.35}
+@media(max-width:1000px){#map-hint{top:73px}}
+@media(max-width:700px){.layout-buttons button{font-size:10px;padding-inline:6px}}
 </style>
   
 </head>
@@ -312,6 +319,10 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         <div class="map-area">
           <canvas id="plant" tabindex="0" aria-label="Карта НПЗ. Выберите установку или трубопровод для осмотра."></canvas>
           <div class="map-tools" aria-label="Инструменты карты"><button class="selected" id="select-tool" title="Выбрать объект" aria-label="Выбрать объект"><i data-icon="cursor"></i></button><button id="pan-tool" title="Перемещать карту" aria-label="Перемещать карту"><i data-icon="pan"></i></button></div>
+          <div class="layout-tools" role="group" aria-label="Компоновка схемы">
+            <div class="layout-buttons"><button id="arrange-layout" aria-describedby="layout-requirement layout-status"><i data-icon="arrange" aria-hidden="true"></i>Упорядочить схему</button><button id="cancel-layout" hidden title="Отменить расчёт" aria-label="Отменить расчёт компоновки">Прервать</button><button id="undo-layout" hidden title="Вернуть прежнюю компоновку" aria-label="Отменить компоновку"><i data-icon="undo" aria-hidden="true"></i>Отменить</button></div>
+            <small id="layout-requirement" hidden>Для компоновки нужны хотя бы два объекта.</small><output id="layout-status" role="status" hidden></output>
+          </div>
           <output id="fps-readout" hidden aria-live="off" title="Отрисованные кадры карты за секунду"></output>
           <div class="map-zoom"><button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button><span id="zoom-value" class="mono">100%</span><button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button><button id="fit" title="Показать весь завод" aria-label="Показать весь завод"><i data-icon="fit"></i></button></div>
           <div id="empty-site" hidden><h2>Пустая площадка</h2><p>Разместите первый комплект оборудования.</p><button id="empty-build" class="action">Открыть строительство</button></div>
@@ -351,7 +362,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     <p id="save-status" class="quiet"></p>
     <div id="prior-save" hidden><button id="download-prior">Скачать сохранение предыдущей версии</button></div>
     <label class="fps-setting"><input type="checkbox" id="show-fps">Показывать частоту кадров</label>
-    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом или кнопками + и −.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. После размещения выберите вход установки, среду и подходящий источник. Во вкладке «Выходы» можно подключить продукт к получателю. Открыть это меню повторно можно из инспектора.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Нажмите кнопку рядом с паузой, чтобы выбрать модельные сутки, неделю или месяц и их длительность на экране. Месяц равен 30 суткам.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
+    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом или кнопками + и −.</dd><dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Справочные компоновки можно разместить из инженерного справочника. После размещения выберите вход установки, среду и подходящий источник. Во вкладке «Выходы» можно подключить продукт к получателю. Открыть это меню повторно можно из инспектора.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Нажмите кнопку рядом с паузой, чтобы выбрать модельные сутки, неделю или месяц и их длительность на экране. Месяц равен 30 суткам.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
   <dialog id="time-dialog" role="dialog" aria-modal="true" aria-labelledby="time-title">
     <h2 id="time-title">Модельное время</h2>
     <div class="time-fields"><label for="time-period">Модельный период<select id="time-period"><option value="day">Сутки</option><option value="week">Неделя</option><option value="month">Месяц · 30 суток</option></select></label>
@@ -1299,8 +1310,8 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     market: rail
   };
   var START_LINKS = [];
-  function route(from, node, to, port, kind, keys) {
-    START_LINKS.push([from, node, to, port, kind, materials2(keys)]);
+  function route(from, node, to, port2, kind, keys) {
+    START_LINKS.push([from, node, to, port2, kind, materials2(keys)]);
   }
   for (const train of ["avt1", "avt2"]) {
     route("source", "out", train, "feed", "liquid", crude);
@@ -19796,7 +19807,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     function makePort(stream2, inlet) {
       const index = inlet ? inputIndex++ : outputIndex++;
       const count = inlet ? inputCount : outputCount;
-      const port = {
+      const port2 = {
         key: (inlet ? "in:" : "out:") + index,
         label: stream2.name,
         stageName: inlet ? "Входной поток" : "Выходной поток",
@@ -19805,8 +19816,8 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         x: (inlet ? -1 : 1) * (width / 2 - MARGIN_X),
         y: (index - (count - 1) / 2) * PORT_Y
       };
-      nodes.push(port);
-      return port.key;
+      nodes.push(port2);
+      return port2.key;
     }
     const links = card.streams.map((stream2) => ({
       from: stream2.a === "+" ? makePort(stream2, true) : stream2.a,
@@ -20155,7 +20166,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     return [...new Set(materials3)];
   }
   function makePipe(world2, a, b, kind, groupId, spec = {}) {
-    const length = Math.hypot(a.x - b.x, a.y - b.y);
+    const length = siteDistance(a, b);
     const transit = Math.max(4, length / 24);
     const materials3 = selectedProducts(transportable(a, b, kind), spec.materials);
     let throughput = spec.throughput ?? (kind === "gas" ? 0.12 : 0.32);
@@ -20186,8 +20197,11 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     world2.edges.push(edge);
     return edge;
   }
+  function siteDistance(a, b) {
+    return Math.hypot((a.siteX ?? a.x) - (b.siteX ?? b.x), (a.siteY ?? a.y) - (b.siteY ?? b.y));
+  }
   function lineCost(from, to) {
-    return Math.round(1e4 + Math.hypot(from.x - to.x, from.y - to.y) * 90);
+    return Math.round(1e4 + siteDistance(from, to) * 90);
   }
   function connect(world2, from, to, kind = "all", materials3, options = {}) {
     const a = requireNode(world2, from);
@@ -21795,6 +21809,589 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     ctx.restore();
   }
 
+  // layout-quality.mjs
+  var EPS = 1e-7;
+  function apparatusBounds(node) {
+    const port2 = node.equipmentType === "inlet" || node.equipmentType === "outlet";
+    const halfWidth = port2 ? 16 : 46;
+    return {
+      left: node.x - halfWidth,
+      right: node.x + halfWidth,
+      top: node.y - (port2 ? 19 : 76),
+      bottom: node.y + (port2 ? 15 : 19)
+    };
+  }
+  function groupBounds(group) {
+    return {
+      left: group.x - group.width / 2,
+      right: group.x + group.width / 2,
+      top: group.y - group.height / 2,
+      bottom: group.y + group.height / 2
+    };
+  }
+  function pointKey(x, y) {
+    return Math.round(x / EPS) + "," + Math.round(y / EPS);
+  }
+  function centerline(route2) {
+    if (route2.centerline) return route2.centerline;
+    const points = route2.points || [];
+    if (!route2.bridges?.length) return points;
+    const bridges = new Set(route2.bridges.map(([x, y]) => pointKey(x, y)));
+    const axis = [];
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[i + 4];
+      axis.push(a);
+      if (!b) continue;
+      const dx = Math.abs(b[0] - a[0]), dy = Math.abs(b[1] - a[1]);
+      if ((dx < EPS && Math.abs(dy - 10) < EPS || dy < EPS && Math.abs(dx - 10) < EPS) && bridges.has(pointKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))) {
+        i += 4;
+        axis.push(b);
+      }
+    }
+    return axis;
+  }
+  function segments(points, route2) {
+    const result = [];
+    let previous = null;
+    for (const point of points) {
+      if (previous) {
+        const dx = point[0] - previous[0], dy = point[1] - previous[1], length = Math.hypot(dx, dy);
+        if (length < EPS) continue;
+        result.push({
+          route: route2,
+          x: previous[0],
+          y: previous[1],
+          dx,
+          dy,
+          length,
+          left: Math.min(previous[0], point[0]),
+          right: Math.max(previous[0], point[0]),
+          top: Math.min(previous[1], point[1]),
+          bottom: Math.max(previous[1], point[1])
+        });
+      }
+      previous = point;
+    }
+    return result;
+  }
+  function sharedBoxes(a, b, nodeBoxes) {
+    const boxes = [];
+    for (const id of [a.edge.from, a.edge.to])
+      if ((id === b.edge.from || id === b.edge.to) && nodeBoxes.has(id)) boxes.push(nodeBoxes.get(id));
+    return boxes;
+  }
+  function inBox(x, y, box) {
+    return x >= box.left - EPS && x <= box.right + EPS && y >= box.top - EPS && y <= box.bottom + EPS;
+  }
+  function clip(segment2, box) {
+    let lo = 0, hi = 1;
+    for (const [origin2, delta, min, max] of [
+      [segment2.x, segment2.dx, box.left, box.right],
+      [segment2.y, segment2.dy, box.top, box.bottom]
+    ]) {
+      if (Math.abs(delta) < EPS) {
+        if (origin2 <= min + EPS || origin2 >= max - EPS) return null;
+        continue;
+      }
+      const a = (min - origin2) / delta, b = (max - origin2) / delta;
+      lo = Math.max(lo, Math.min(a, b));
+      hi = Math.min(hi, Math.max(a, b));
+      if ((hi - lo) * segment2.length <= EPS) return null;
+    }
+    return [lo, hi];
+  }
+  function commonPort(a, b, x, y) {
+    for (const [id, point] of a.terminals) {
+      if (Math.hypot(point[0] - x, point[1] - y) > EPS) continue;
+      for (const [other, q] of b.terminals)
+        if (other === id && Math.hypot(q[0] - x, q[1] - y) <= EPS) return true;
+    }
+    return false;
+  }
+  function overlapLength(a, b, boxes) {
+    const projection = (x, y) => ((x - a.x) * a.dx + (y - a.y) * a.dy) / (a.length * a.length);
+    const t0 = projection(b.x, b.y), t1 = projection(b.x + b.dx, b.y + b.dy);
+    const from = Math.max(0, Math.min(t0, t1)), to = Math.min(1, Math.max(t0, t1));
+    if ((to - from) * a.length <= EPS) return 0;
+    let uncovered = from, length = 0;
+    const inside = boxes.map((box) => clip(a, box)).filter(Boolean).sort((p, q) => p[0] - q[0]);
+    for (const [start, end] of inside) {
+      if (start >= to) break;
+      if (end <= uncovered) continue;
+      length += Math.max(0, start - uncovered);
+      uncovered = Math.max(uncovered, end);
+    }
+    return (length + Math.max(0, to - uncovered)) * a.length;
+  }
+  function compareSegments(a, b, nodeBoxes, crossings) {
+    const rx = b.x - a.x, ry = b.y - a.y, det = a.dx * b.dy - a.dy * b.dx;
+    if (Math.abs(det) <= EPS * a.length * b.length) {
+      if (Math.abs(rx * a.dy - ry * a.dx) > EPS * a.length) return 0;
+      return overlapLength(a, b, sharedBoxes(a.route, b.route, nodeBoxes));
+    }
+    const t = (rx * b.dy - ry * b.dx) / det, u = (rx * a.dy - ry * a.dx) / det;
+    if (t < -EPS / a.length || t > 1 + EPS / a.length || u < -EPS / b.length || u > 1 + EPS / b.length) return 0;
+    const x = a.x + t * a.dx, y = a.y + t * a.dy;
+    if (sharedBoxes(a.route, b.route, nodeBoxes).some((box) => inBox(x, y, box)) || commonPort(a.route, b.route, x, y)) return 0;
+    const i = a.route.index, j = b.route.index;
+    crossings.add(Math.min(i, j) + "/" + Math.max(i, j) + "/" + pointKey(x, y));
+    return 0;
+  }
+  function intersectionArea(a, b) {
+    const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return width > EPS && height > EPS ? width * height : 0;
+  }
+  function flowDirections(world2) {
+    const adj = /* @__PURE__ */ new Map(), reverse = /* @__PURE__ */ new Map(), incomingSides = /* @__PURE__ */ new Map();
+    const nodes = new Map((world2.nodes || []).map((n) => [n.id, n]));
+    for (const id of nodes.keys()) {
+      adj.set(id, []);
+      reverse.set(id, []);
+    }
+    for (const e of world2.edges) {
+      const a = nodes.get(e.from), b = nodes.get(e.to);
+      if (!a || !b) continue;
+      adj.get(a.id).push(b.id);
+      reverse.get(b.id).push(a.id);
+      const side = a.x < b.x - EPS ? 1 : a.x > b.x + EPS ? 2 : 0;
+      incomingSides.set(b.id, (incomingSides.get(b.id) || 0) | side);
+    }
+    const seen = /* @__PURE__ */ new Set(), order = [];
+    for (const id of nodes.keys()) {
+      if (seen.has(id)) continue;
+      const stack = [{ id, next: 0 }];
+      seen.add(id);
+      while (stack.length) {
+        const current = stack[stack.length - 1], neighbors = adj.get(current.id);
+        if (current.next === neighbors.length) {
+          order.push(current.id);
+          stack.pop();
+          continue;
+        }
+        const next = neighbors[current.next++];
+        if (!seen.has(next)) {
+          seen.add(next);
+          stack.push({ id: next, next: 0 });
+        }
+      }
+    }
+    const component = /* @__PURE__ */ new Map();
+    for (let i = order.length - 1; i >= 0; i--) {
+      const id = order[i];
+      if (component.has(id)) continue;
+      const stack = [id];
+      component.set(id, id);
+      while (stack.length) {
+        for (const previous of reverse.get(stack.pop())) if (!component.has(previous)) {
+          component.set(previous, id);
+          stack.push(previous);
+        }
+      }
+    }
+    let backwards = 0, backwardWeight = 0, backwardLength = 0;
+    for (const edge of world2.edges) {
+      const a = nodes.get(edge.from), b = nodes.get(edge.to);
+      if (!a || !b || a.x - b.x <= EPS) continue;
+      backwards++;
+      const weight = component.get(a.id) === component.get(b.id) || incomingSides.get(b.id) === 3 ? 0.25 : 1;
+      backwardWeight += weight;
+      backwardLength += weight * (a.x - b.x);
+    }
+    return { backwards, backwardWeight, backwardLength };
+  }
+  function measureLayout(world2, routes2) {
+    const owners = new Map((world2.groups || []).map((g) => [g.id, groupBounds(g)]));
+    const groups = [...owners.values()];
+    const nodes = world2.nodes || [];
+    const nodeBoxes = new Map(nodes.map((n) => [n.id, apparatusBounds(n)]));
+    const obstacles2 = [...nodeBoxes.entries()].sort((a, b) => a[1].left - b[1].left);
+    const all = [], crossingPoints = /* @__PURE__ */ new Set(), penetrations = /* @__PURE__ */ new Set();
+    const metrics = {
+      crossings: 0,
+      overlaps: 0,
+      intrusions: 0,
+      intrusionLength: 0,
+      bends: 0,
+      length: 0,
+      area: 0,
+      groupOverlaps: 0,
+      groupOverlapArea: 0,
+      nodeOverlaps: 0,
+      nodeOverlapArea: 0,
+      outsideGroups: 0,
+      outsideGroupArea: 0,
+      unroutedEdges: 0,
+      ...flowDirections(world2)
+    };
+    let left = Infinity, top2 = Infinity, right = -Infinity, bottom2 = -Infinity;
+    function include(box) {
+      left = Math.min(left, box.left);
+      top2 = Math.min(top2, box.top);
+      right = Math.max(right, box.right);
+      bottom2 = Math.max(bottom2, box.bottom);
+    }
+    for (const box of nodeBoxes.values()) include(box);
+    groups.forEach((g, i) => {
+      include(g);
+      for (let j = 0; j < i; j++) {
+        const area = intersectionArea(g, groups[j]);
+        if (area > 0) {
+          metrics.groupOverlaps++;
+          metrics.groupOverlapArea += area;
+        }
+      }
+    });
+    for (let i = 0; i < obstacles2.length; i++) {
+      const a = obstacles2[i][1];
+      for (let j = i + 1; j < obstacles2.length && obstacles2[j][1].left < a.right; j++) {
+        const area = intersectionArea(a, obstacles2[j][1]);
+        if (area > 0) {
+          metrics.nodeOverlaps++;
+          metrics.nodeOverlapArea += area;
+        }
+      }
+    }
+    for (const n of nodes) {
+      const owner = owners.get(n.groupId);
+      if (!owner) continue;
+      const box = nodeBoxes.get(n.id);
+      const area = (box.right - box.left) * (box.bottom - box.top) - intersectionArea(box, owner);
+      if (area > EPS) {
+        metrics.outsideGroups++;
+        metrics.outsideGroupArea += area;
+      }
+    }
+    for (const [index, edge] of world2.edges.entries()) {
+      const path2 = routes2.get(edge.id), points = path2 ? centerline(path2) : [];
+      const route2 = { edge, index, terminals: [[edge.from, points[0]], [edge.to, points[points.length - 1]]] };
+      const spans = segments(points, route2);
+      if (!spans.length) {
+        metrics.unroutedEdges++;
+        continue;
+      }
+      spans.forEach((s, i) => {
+        include(s);
+        all.push(s);
+        metrics.length += s.length;
+        const prev = spans[i - 1];
+        if (prev && (Math.abs(prev.dx * s.dy - prev.dy * s.dx) > EPS * prev.length * s.length || prev.dx * s.dx + prev.dy * s.dy < 0)) metrics.bends++;
+        for (const [id, box] of obstacles2) {
+          if (box.left >= s.right) break;
+          if (id === edge.from || id === edge.to || box.right <= s.left || box.top >= s.bottom || box.bottom <= s.top) continue;
+          const interval = clip(s, box);
+          if (!interval) continue;
+          penetrations.add(index + "/" + id);
+          metrics.intrusionLength += (interval[1] - interval[0]) * s.length;
+        }
+      });
+    }
+    all.sort((a, b) => a.left - b.left);
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i];
+      for (let j = i + 1; j < all.length; j++) {
+        const b = all[j];
+        if (b.left > a.right + EPS) break;
+        if (a.route === b.route || b.top > a.bottom + EPS || b.bottom < a.top - EPS) continue;
+        metrics.overlaps += compareSegments(a, b, nodeBoxes, crossingPoints);
+      }
+    }
+    metrics.crossings = crossingPoints.size;
+    metrics.intrusions = penetrations.size;
+    if (left <= right && top2 <= bottom2) metrics.area = (right - left) * (bottom2 - top2);
+    return metrics;
+  }
+  function scoreLayout(m) {
+    return 1e8 * (m.unroutedEdges + m.groupOverlaps) + 1e7 * m.nodeOverlaps + 1e6 * m.outsideGroups + 2 * (m.groupOverlapArea + m.nodeOverlapArea + m.outsideGroupArea) + 1e4 * m.intrusions + 20 * m.intrusionLength + 20 * m.overlaps + 800 * m.crossings + 60 * m.backwardWeight + 0.03 * m.backwardLength + 20 * m.bends + 0.1 * m.length + 0.25 * Math.sqrt(m.area);
+  }
+
+  // optimized-routing.mjs
+  var TILE = 32;
+  var STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  var axisOf = (side) => side < 2 ? 0 : 1;
+  var clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  var port = (n) => n.equipmentType === "inlet" || n.equipmentType === "outlet";
+  function makeSockets(world2, nodes, bodies, pitch) {
+    const snap = (v) => Math.round(v / pitch) * pitch;
+    const outside = (v, sign) => pitch * (sign > 0 ? Math.ceil(v / pitch) : Math.floor(v / pitch));
+    const sockets = /* @__PURE__ */ new Map(), fans = /* @__PURE__ */ new Map();
+    for (const n of world2.nodes) fans.set(n.id, [[], [], [], []]);
+    function socket(node, other, edge) {
+      const fan2 = fans.get(node.id), box = bodies.get(node.id);
+      const dx = other.x - node.x, dy = other.y - node.y, d = Math.max(1, Math.hypot(dx, dy));
+      let side = 0, best = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const [vx, vy] = STEPS[i], axis = axisOf(i), isPort2 = port(node);
+        const count = fan2[i].length, capacity = isPort2 ? 2 : axis === 0 ? 6 : 5;
+        const score = 80 * (1 - (vx * dx + vy * dy) / d) + count * 5 + Math.max(0, count - capacity + 1) * 95;
+        if (score < best) {
+          best = score;
+          side = i;
+        }
+      }
+      const s = { node, other, edge, side, box };
+      fan2[side].push(s);
+      return s;
+    }
+    for (const edge of world2.edges) {
+      const a = nodes.get(edge.from), b = nodes.get(edge.to);
+      if (a && b) sockets.set(edge.id, [socket(a, b, edge), socket(b, a, edge)]);
+    }
+    const claimed = /* @__PURE__ */ new Map();
+    for (const fan2 of fans.values()) for (const group of fan2) {
+      if (!group.length) continue;
+      const { node, side, box } = group[0], axis = axisOf(side), sign = STEPS[side][axis];
+      const small = port(node), elevation = node.y - (small ? 6 : 25), cx = node.x;
+      group.sort((a, b) => (axis === 0 ? a.other.y - b.other.y : a.other.x - b.other.x) || String(a.edge.id).localeCompare(String(b.edge.id)));
+      const center = axis === 0 ? elevation : cx;
+      const first2 = snap(center - (group.length - 1) * pitch / 2);
+      group.forEach((s, i) => {
+        const slot = first2 + i * pitch, offset = slot - center;
+        let radial = outside((axis === 0 ? sign > 0 ? box.right : box.left : sign > 0 ? box.bottom : box.top) + sign * 4, sign);
+        const xy = (r, t) => axis === 0 ? [r, t] : [t, r];
+        let gate = xy(radial, slot);
+        while (claimed.has(gate.join(",")) && claimed.get(gate.join(",")) !== s.edge.id) {
+          radial += sign * pitch;
+          gate = xy(radial, slot);
+        }
+        claimed.set(gate.join(","), s.edge.id);
+        const origin2 = axis === 0 ? cx : elevation;
+        const halfTap = small ? 5 : axis === 0 ? 17 : /column|stripper|splitter|absorber/.test(node.equipmentType || "") ? 9 : 19;
+        if (Math.abs(offset) <= halfTap) s.lead = [xy(origin2 + sign * (small ? 2 : 6), slot), gate];
+        else {
+          const inner = center + clamp(offset, -halfTap, halfTap), elbow = origin2 + sign * ((small ? 6 : 13) + i * 0.8);
+          s.lead = [xy(origin2 + sign * (small ? 2 : 6), inner), xy(elbow, inner), xy(elbow, slot), gate];
+        }
+        s.gate = gate;
+      });
+    }
+    return sockets;
+  }
+  function lowerBound(a, v) {
+    let l = 0, r = a.length;
+    while (l < r) {
+      const m = l + r >>> 1;
+      if (a[m] < v) l = m + 1;
+      else r = m;
+    }
+    return l;
+  }
+  function terrain(world2, sockets, bodies, pitch) {
+    const coordinates2 = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()], boxes = [], plots = [], zoneIds = /* @__PURE__ */ new Map();
+    function addRange(axis, lo, hi) {
+      const c2 = coordinates2[axis];
+      for (let i = Math.floor(lo / pitch) - 3; i <= Math.ceil(hi / pitch) + 3; i++) c2.add(i * pitch);
+    }
+    for (const b of bodies.values()) {
+      addRange(0, b.left, b.right);
+      addRange(1, b.top, b.bottom);
+      boxes.push({ left: b.left - 3, right: b.right + 3, top: b.top - 3, bottom: b.bottom + 3 });
+    }
+    for (const pair of sockets.values()) for (const s of pair) {
+      addRange(0, s.gate[0], s.gate[0]);
+      addRange(1, s.gate[1], s.gate[1]);
+    }
+    for (const g of world2.groups || []) {
+      const left = g.x - g.width / 2, right = g.x + g.width / 2, top2 = g.y - g.height / 2, bottom2 = g.y + g.height / 2;
+      addRange(0, left, left);
+      addRange(0, right, right);
+      addRange(1, top2, top2);
+      addRange(1, bottom2, bottom2);
+      zoneIds.set(g.id, plots.length + 1);
+      plots.push({ left, right, top: top2, bottom: bottom2, zone: plots.length + 1 });
+    }
+    const [xs, ys] = coordinates2.map((values) => {
+      const a = [...values].sort((a2, b) => a2 - b);
+      const n = Math.min(19, 3 + Math.ceil(Math.sqrt(sockets.size)));
+      const left = a[0] ?? 0, right = a[a.length - 1] ?? 0;
+      for (let i = 1; i <= n; i++) {
+        a.unshift(left - i * pitch);
+        a.push(right + i * pitch);
+      }
+      return a;
+    });
+    const width = xs.length, height = ys.length, tiles = /* @__PURE__ */ new Map(), cols = Math.ceil(width / TILE);
+    function indexed(b) {
+      return {
+        x0: lowerBound(xs, b.left),
+        x1: lowerBound(xs, b.right + 1e-6) - 1,
+        y0: lowerBound(ys, b.top),
+        y1: lowerBound(ys, b.bottom + 1e-6) - 1,
+        zone: b.zone
+      };
+    }
+    const solids = boxes.map(indexed), areas = plots.map(indexed);
+    function buildTile(tx, ty, w = TILE, h = TILE) {
+      const size = w * h, blocked = new Uint8Array(size), zones = new Uint32Array(size);
+      function raster(b, array, value) {
+        const x0 = Math.max(b.x0, tx), y0 = Math.max(b.y0, ty), x1 = Math.min(b.x1, tx + w - 1), y1 = Math.min(b.y1, ty + h - 1);
+        if (x0 > x1) return;
+        for (let y = y0; y <= y1; y++) {
+          const p = (y - ty) * w - tx;
+          array.fill(value, p + x0, p + x1 + 1);
+        }
+      }
+      for (const b of solids) raster(b, blocked, 1);
+      for (const b of areas) raster(b, zones, b.zone);
+      return {
+        blocked,
+        zones,
+        traffic: new Uint8Array(size),
+        taps: new Uint8Array(size),
+        owner: new Uint32Array(size),
+        stamp: new Uint32Array(2 * size),
+        cost: new Float64Array(2 * size),
+        parent: new Float64Array(2 * size)
+      };
+    }
+    function sparseTile(x, y) {
+      const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), key = ty * cols + tx;
+      let t = tiles.get(key);
+      if (!t) {
+        t = buildTile(tx * TILE, ty * TILE);
+        tiles.set(key, t);
+      }
+      return t;
+    }
+    const dense = width * height <= 24e4 ? buildTile(0, 0, width, height) : null;
+    const tile = dense ? () => dense : sparseTile;
+    const cell = dense ? (x, y) => y * width + x : (x, y) => y % TILE * TILE + x % TILE;
+    for (const [index, edge] of world2.edges.entries()) for (const s of sockets.get(edge.id) || []) {
+      const x = lowerBound(xs, s.gate[0]), y = lowerBound(ys, s.gate[1]);
+      s.x = x;
+      s.y = y;
+      tile(x, y).owner[cell(x, y)] = index + 1;
+      const inward = s.side ^ 1, axis = axisOf(inward), sign = STEPS[inward][axis];
+      const end = s.lead[s.lead.length - 2][axis], coords = axis === 0 ? xs : ys;
+      let ix = x, iy = y;
+      while ((end - coords[axis === 0 ? ix : iy]) * sign > 0) {
+        const nx = ix + STEPS[inward][0], ny = iy + STEPS[inward][1];
+        tile(ix, iy).taps[cell(ix, iy)] |= 1 << inward;
+        tile(nx, ny).taps[cell(nx, ny)] |= 1 << (inward ^ 1);
+        ix = nx;
+        iy = ny;
+      }
+    }
+    return { xs, ys, width, height, tile, cell, zoneIds };
+  }
+  var Frontier = class {
+    scores = [];
+    states = [];
+    push(state, score) {
+      let i = this.states.length;
+      while (i > 0) {
+        const parent = i - 1 >> 1;
+        if (this.scores[parent] <= score) break;
+        this.states[i] = this.states[parent];
+        this.scores[i] = this.scores[parent];
+        i = parent;
+      }
+      this.states[i] = state;
+      this.scores[i] = score;
+    }
+    pop() {
+      const state = this.states[0], tail = this.states.pop(), score = this.scores.pop();
+      const n = this.states.length;
+      if (n) {
+        let i = 0;
+        while (i * 2 + 1 < n) {
+          let c2 = i * 2 + 1;
+          if (c2 + 1 < n && this.scores[c2 + 1] < this.scores[c2]) c2++;
+          if (this.scores[c2] >= score) break;
+          this.states[i] = this.states[c2];
+          this.scores[i] = this.scores[c2];
+          i = c2;
+        }
+        this.states[i] = tail;
+        this.scores[i] = score;
+      }
+      return state;
+    }
+  };
+  function findPath(grid, from, to, owner, stamp, relax) {
+    const { xs, ys, width, height, cell, tile, zoneIds } = grid;
+    const start = from.y * width + from.x, goal = to.y * width + to.x;
+    const az = zoneIds.get(from.node.groupId), bz = zoneIds.get(to.node.groupId);
+    const estimate = (x, y) => 1.24 * (Math.abs(xs[x] - xs[to.x]) + Math.abs(ys[y] - ys[to.y]));
+    const open = new Frontier(), axis = axisOf(from.side), at = tile(from.x, from.y), slot = cell(from.x, from.y) * 2 + axis;
+    at.stamp[slot] = stamp;
+    at.cost[slot] = 0;
+    at.parent[slot] = -1;
+    open.push(start * 2 + axis, 0);
+    let expansions = 0;
+    while (open.states.length && expansions++ < (relax ? 85e3 : 42e3)) {
+      const state = open.pop(), p = Math.floor(state / 2), x = p % width, y = Math.floor(p / width), arrival = state % 2;
+      const t = tile(x, y), ci = cell(x, y), si = ci * 2 + arrival, g = t.cost[si];
+      if (g < 0) continue;
+      t.cost[si] = -g - 1;
+      if (p === goal) {
+        const path2 = [];
+        let n = state;
+        while (n !== -1) {
+          const pos = Math.floor(n / 2), ix = pos % width, iy = Math.floor(pos / width);
+          path2.push([ix, iy]);
+          n = tile(ix, iy).parent[cell(ix, iy) * 2 + n % 2];
+        }
+        return path2.reverse();
+      }
+      for (let dir = 0; dir < 4; dir++) {
+        const nextAxis = axisOf(dir), nx = x + STEPS[dir][0], ny = y + STEPS[dir][1];
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+        const nt = tile(nx, ny), nc = cell(nx, ny), np = ny * width + nx;
+        const traffic = t.traffic[ci], ahead = nt.traffic[nc], link2 = (traffic & 1 << dir) !== 0;
+        if (t.taps[ci] & 1 << dir) continue;
+        if (link2 && relax < 3 || nt.blocked[nc] && np !== goal && relax < 2) continue;
+        if (nt.owner[nc] && nt.owner[nc] !== owner && relax < 1) continue;
+        const goesAcross = nextAxis === 0 ? 12 : 3;
+        if (!relax && (traffic && (traffic !== goesAcross || arrival !== nextAxis) || ahead && ahead !== goesAcross)) continue;
+        const length = nextAxis === 0 ? Math.abs(xs[x] - xs[nx]) : Math.abs(ys[y] - ys[ny]);
+        const zone = nt.zones[nc], foreign = zone && zone !== az && zone !== bz;
+        const cost = g + length * (1 + (foreign ? 7 : 0) + (nt.blocked[nc] && np !== goal ? 180 : 0) + (link2 ? 90 : 0)) + (arrival === nextAxis ? 0 : 25) + (ahead ? 170 : 0) + (nt.owner[nc] && nt.owner[nc] !== owner ? 100 : 0);
+        const ns = nc * 2 + nextAxis;
+        if (nt.stamp[ns] === stamp && nt.cost[ns] <= cost) continue;
+        nt.stamp[ns] = stamp;
+        nt.cost[ns] = cost;
+        nt.parent[ns] = state;
+        open.push(np * 2 + nextAxis, cost + estimate(nx, ny));
+      }
+    }
+    return null;
+  }
+  function optimizedCenterlines(world2, nodes) {
+    const bodies = new Map(world2.nodes.map((n) => [n.id, apparatusBounds(n)]));
+    const pitch = world2.edges.length > world2.nodes.length * 2 ? 8 : 12;
+    const sockets = makeSockets(world2, nodes, bodies, pitch), grid = terrain(world2, sockets, bodies, pitch), result = /* @__PURE__ */ new Map();
+    const order = [];
+    for (const [i, e] of world2.edges.entries()) {
+      const pair = sockets.get(e.id);
+      if (!pair) continue;
+      const [a, b] = pair;
+      order.push({
+        i,
+        e,
+        a,
+        b,
+        external: a.node.groupId !== b.node.groupId ? 1 : 0,
+        length: Math.abs(a.gate[0] - b.gate[0]) + Math.abs(a.gate[1] - b.gate[1])
+      });
+    }
+    order.sort((a, b) => a.external - b.external || a.length - b.length || a.i - b.i);
+    let stamp = 0;
+    for (const { i, e, a, b } of order) {
+      let cells = null;
+      for (let relax = 0; relax < 4 && !cells; relax++) cells = findPath(grid, a, b, i + 1, ++stamp, relax);
+      if (!cells) continue;
+      for (let j = 1; j < cells.length; j++) {
+        const [x, y] = cells[j - 1], [nx, ny] = cells[j];
+        const dir = nx > x ? 0 : nx < x ? 1 : ny > y ? 2 : 3;
+        grid.tile(x, y).traffic[grid.cell(x, y)] |= 1 << dir;
+        grid.tile(nx, ny).traffic[grid.cell(nx, ny)] |= 1 << (dir ^ 1);
+      }
+      result.set(e.id, [...a.lead, ...cells.map(([x, y]) => [grid.xs[x], grid.ys[y]]), ...b.lead.slice().reverse()]);
+    }
+    return result;
+  }
+
   // pipe-routing.mjs
   var PITCH = 12;
   var portNode = (n) => n.equipmentType === "inlet" || n.equipmentType === "outlet";
@@ -21818,13 +22415,13 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     }
     for (const terminals of sides.values()) {
       terminals.sort((a, b) => a.other.y - b.other.y || a.other.x - b.other.x || a.edge.id.localeCompare(b.edge.id));
-      const port = portNode(terminals[0].node);
-      const spacing = Math.min(port ? 6 : 11, (port ? 16 : 44) / Math.max(1, terminals.length - 1));
+      const port2 = portNode(terminals[0].node);
+      const spacing = Math.min(port2 ? 6 : 11, (port2 ? 16 : 44) / Math.max(1, terminals.length - 1));
       terminals.forEach((t, index) => {
         const offset = (index - (terminals.length - 1) / 2) * spacing;
-        const elevation = port ? -6 : t.node.equipmentType === "rackSolid" ? -21 : -25;
-        t.anchor = [t.node.x + t.side * (port ? 8 : 7), t.node.y + elevation + offset * 0.38 + 2.7];
-        t.start = [t.node.x + t.side * (port ? 27 : 55), t.node.y + elevation + offset];
+        const elevation = port2 ? -6 : t.node.equipmentType === "rackSolid" ? -21 : -25;
+        t.anchor = [t.node.x + t.side * (port2 ? 8 : 7), t.node.y + elevation + offset * 0.38 + 2.7];
+        t.start = [t.node.x + t.side * (port2 ? 27 : 55), t.node.y + elevation + offset];
       });
     }
     return ends;
@@ -21883,8 +22480,8 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     }
     for (const n of world2.nodes) {
       if (n === a || n === b || n.groupId !== a.groupId && n.groupId !== b.groupId) continue;
-      const port = portNode(n);
-      box(n.x - (port ? 16 : 46), n.y - (port ? 19 : 76), n.x + (port ? 16 : 46), n.y + (port ? 15 : 19));
+      const port2 = portNode(n);
+      box(n.x - (port2 ? 16 : 46), n.y - (port2 ? 19 : 76), n.x + (port2 ? 16 : 46), n.y + (port2 ? 15 : 19));
     }
     return boxes;
   }
@@ -22027,19 +22624,23 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     }
     return { points, spans, bridges, length, minX, minY, maxX, maxY };
   }
-  function layoutPipes(world2) {
+  function layoutPipes(world2, { mode = world2.layoutRouting } = {}) {
     const nodes = new Map(world2.nodes.map((n) => [n.id, n]));
+    const optimized = mode === "optimized" ? optimizedCenterlines(world2, nodes) : null;
     const ports = contacts(world2, nodes), tracks = trackIndex(), earlier = [[], []], routes2 = /* @__PURE__ */ new Map();
     for (const e of world2.edges) {
       const pair = ports.get(e.id);
       if (!pair) continue;
-      const [source2, target] = pair, boxes = obstacles(world2, source2.node, target.node);
-      const stacked = source2.side === target.side;
-      const guides = guide(source2.start, target.start, boxes, tracks, stacked);
-      const line3 = reserve(guides, tracks, boxes);
-      const corners = simplify([source2.anchor, ...line3, target.anchor]);
+      let centerline2 = optimized?.get(e.id);
+      if (!centerline2) {
+        const [source2, target] = pair, boxes = obstacles(world2, source2.node, target.node);
+        const stacked = source2.side === target.side;
+        const guides = guide(source2.start, target.start, boxes, tracks, stacked);
+        centerline2 = [source2.anchor, ...reserve(guides, tracks, boxes), target.anchor];
+      }
+      const corners = simplify(centerline2);
       const jumps = jumpCrossings(corners, earlier);
-      routes2.set(e.id, geometry(jumps.points, jumps.bridges));
+      routes2.set(e.id, { ...geometry(jumps.points, jumps.bridges), centerline: corners });
       for (let i = 1; i < corners.length; i++) {
         const a = corners[i - 1], b = corners[i];
         if (a[0] !== b[0] && a[1] !== b[1]) continue;
@@ -22283,7 +22884,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   // flow-fields.mjs
   var clockState = /* @__PURE__ */ new WeakMap();
   var densityOrder = { gas: 0, liquid: 1, heavy: 2, water: 3, solid: 4 };
-  var clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+  var clamp2 = (value, low, high) => Math.min(high, Math.max(low, value));
   var phaseOf = (i) => i === M.water || i === M.brine ? "water" : MATERIAL_PHASES[i] || "liquid";
   function flowPhase(object, visualTime, relativeRate, channel = 0) {
     let fields = clockState.get(object);
@@ -22297,7 +22898,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       wave = { time, phase: 0 };
       fields.set(channel, wave);
     }
-    const seconds = clamp(time - wave.time, 0, 0.12);
+    const seconds = clamp2(time - wave.time, 0, 0.12);
     wave.time = time;
     if (relativeRate > 0) {
       const cycles = 0.48 * Math.min(1.7, Math.sqrt(relativeRate));
@@ -22518,8 +23119,8 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   function thermalReadout(object) {
     const values = object.cells ? (object.displayCellC || []).filter(Number.isFinite) : Object.values(thermalRange(object)).filter(Number.isFinite);
     if (!values.length) return "Нет данных о потоке";
-    const first = Math.round(values[0]), last2 = Math.round(values[values.length - 1]);
-    return (first === last2 ? first : first + " → " + last2) + " °C";
+    const first2 = Math.round(values[0]), last2 = Math.round(values[values.length - 1]);
+    return (first2 === last2 ? first2 : first2 + " → " + last2) + " °C";
   }
   function thermalLegendHTML() {
     const gradient2 = stops.map(([t]) => temperatureColor(t)).join(",");
@@ -22647,24 +23248,24 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
           const temp = present && !line3.reference ? pipeTemperature(line3.edge, section.i) : null;
           const step2 = line3.highlight || scale > 1 ? 4 : 12;
           const heat = Number.isFinite(temp) ? temperatureColor(Math.round(temp / step2) * step2) : null;
-          const layers = [];
+          const layers2 = [];
           if (present) {
-            if (line3.reference) layers.push([streamColor(line3.edge.streamType), line3.core]);
-            else if (!line3.highlight && (scale < 0.65 || detail === 0)) layers.push([mixtureColor(b), line3.core]);
+            if (line3.reference) layers2.push([streamColor(line3.edge.streamType), line3.core]);
+            else if (!line3.highlight && (scale < 0.65 || detail === 0)) layers2.push([mixtureColor(b), line3.core]);
             else {
               let remaining = 1;
               for (const band2 of b) {
-                if (band2.share > 0.015) layers.push([band2.color, line3.core * Math.round(remaining * 64) / 64]);
+                if (band2.share > 0.015) layers2.push([band2.color, line3.core * Math.round(remaining * 64) / 64]);
                 remaining -= band2.share;
               }
-              if (!layers.length) layers.push([mixtureColor(b), line3.core]);
+              if (!layers2.length) layers2.push([mixtureColor(b), line3.core]);
             }
           }
-          const stamp = String(heat) + "|" + layers.join("|");
+          const stamp = String(heat) + "|" + layers2.join("|");
           if (section.stamp !== stamp) {
             changed = true;
             section.stamp = stamp;
-            section.layers = layers;
+            section.layers = layers2;
             section.heat = heat;
           }
           section.present = present;
@@ -22730,9 +23331,9 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
             }
             let a = Math.floor((s.start - offset) / spacing) * spacing + offset;
             for (; a < s.end; a += spacing) {
-              const first = Math.max(s.start, a), last2 = Math.min(s.end, a + face);
-              if (first >= last2) continue;
-              path2.moveTo(s.x + s.ux * (first - s.start), s.y + s.uy * (first - s.start));
+              const first2 = Math.max(s.start, a), last2 = Math.min(s.end, a + face);
+              if (first2 >= last2) continue;
+              path2.moveTo(s.x + s.ux * (first2 - s.start), s.y + s.uy * (first2 - s.start));
               path2.lineTo(s.x + s.ux * (last2 - s.start), s.y + s.uy * (last2 - s.start));
             }
           }
@@ -23012,7 +23613,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         for (let xx = a + 3; xx < b - 2; xx += 5.5) line2(c2, xx, row + 0.2, xx + 1.6, row + 0.2, "#344e53", 0.95);
       }
     } else if (f === "bed") {
-      const layers = kind === "iso" ? [[0.22, 0.58]] : kind === "dewax" ? [[0.16, 0.13], [0.38, 0.4]] : kind === "psa" ? [[0.17, 0.23], [0.4, 0.19], [0.59, 0.2]] : [[0.18, 0.24], [0.52, 0.24]];
+      const layers2 = kind === "iso" ? [[0.22, 0.58]] : kind === "dewax" ? [[0.16, 0.13], [0.38, 0.4]] : kind === "psa" ? [[0.17, 0.23], [0.4, 0.19], [0.59, 0.2]] : [[0.18, 0.24], [0.52, 0.24]];
       if (kind === "reform") {
         for (const [a, b] of [[0.22, 0.43], [0.57, 0.78]]) {
           c2.fillStyle = "#685441";
@@ -23024,7 +23625,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         line2(c2, u(0.54), v(0.17), u(0.54), v(0.91), "#99a9a0", 1);
         return;
       }
-      for (const [start, fraction] of layers) {
+      for (const [start, fraction] of layers2) {
         const by = v(start), bh = h * fraction;
         c2.fillStyle = kind === "dewax" ? "#464e46" : "#504b3a";
         c2.fillRect(x, by, w, bh);
@@ -23258,7 +23859,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       bands,
       feed: choose(node.recipe?.inputs),
       product: choose(node.recipe?.outputs),
-      level: node.capacity > 0 ? clamp(total3 / node.capacity, 0, 1) : 0,
+      level: node.capacity > 0 ? clamp2(total3 / node.capacity, 0, 1) : 0,
       rate
     };
   }
@@ -23290,8 +23891,8 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     const { inlet, outlet } = temperature;
     if (!Number.isFinite(inlet) && !Number.isFinite(outlet)) return;
     const [x, y, w, h] = box, horizontal2 = direction === "horizontal";
-    const first = temperatureColor(inlet ?? outlet), last2 = temperatureColor(outlet ?? inlet);
-    const g = horizontal2 ? gradient(ctx, x, y, x + w, y, first, last2) : gradient(ctx, x, direction === "up" ? y + h : y, x, direction === "up" ? y : y + h, first, last2);
+    const first2 = temperatureColor(inlet ?? outlet), last2 = temperatureColor(outlet ?? inlet);
+    const g = horizontal2 ? gradient(ctx, x, y, x + w, y, first2, last2) : gradient(ctx, x, direction === "up" ? y + h : y, x, direction === "up" ? y : y + h, first2, last2);
     const alpha = ctx.globalAlpha;
     ctx.fillStyle = g;
     ctx.globalAlpha = alpha * 0.15;
@@ -23415,7 +24016,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   function cokerFlow(c2, g, node, state, wave, detail) {
     const [x, y, w, h] = g.box, retained = node.stock?.[M.coke] || 0;
     const solids = state.bands.filter((b) => b.material === M.coke);
-    if (retained > 0) storeLayers(c2, g.box, solids.map((b) => ({ ...b, share: 1 })), clamp(retained / node.capacity, 0, 1), wave, 0);
+    if (retained > 0) storeLayers(c2, g.box, solids.map((b) => ({ ...b, share: 1 })), clamp2(retained / node.capacity, 0, 1), wave, 0);
     const vapour = state.product.find((b) => b.phase === "gas"), heavy = state.bands.find((b) => b.phase === "heavy" || b.phase === "solid");
     if (vapour && node.drumPhase !== "unload") stream(c2, g.paths.up, vapour.color, 3.8, wave, detail);
     if (heavy) stream(c2, g.paths.down, heavy.color, 4.6, wave, detail);
@@ -23454,7 +24055,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     return {
       bands,
       mass: total3,
-      fill: clamp(total3 / capacity, 0, 1),
+      fill: clamp2(total3 / capacity, 0, 1),
       phase: flowPhase(edge, visualTime, rate, index),
       temperature: total3 ? pipeTemperature(edge, index) : null
     };
@@ -23511,7 +24112,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
             ctx.globalAlpha = alpha * (band2.phase === "gas" ? 0.8 : 0.71);
             ctx.strokeStyle = "#e2edda";
             ctx.lineWidth = Math.max(0.65, Math.min(1.7, height * 0.11));
-            const period = clamp(half * 2.9, 12, 52);
+            const period = clamp2(half * 2.9, 12, 52);
             channelWave(ctx, a, b, base, y + height * 0.48, Math.min(height * 0.21, 4.2), period, state.phase);
             if (detail > 1 && height > 7) {
               ctx.globalAlpha = alpha * 0.47;
@@ -23556,7 +24157,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   var MIN_SCALE = 0.04;
   var MAX_SCALE = 4;
   var PIPE_INK = { design: "#718790", gas: "#76beab", liquid: "#b69663", all: "#7897a4" };
-  var clamp2 = (x, min, max) => Math.min(max, Math.max(min, x));
+  var clamp3 = (x, min, max) => Math.min(max, Math.max(min, x));
   function makeSprite(type, density) {
     const tile = document.createElement("canvas");
     tile.width = WIDTH * density;
@@ -23571,7 +24172,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     if (x < route2.minX - margin || x > route2.maxX + margin || y < route2.minY - margin || y > route2.maxY + margin) return Infinity;
     let best = Infinity;
     for (const s of route2.spans) {
-      const t = clamp2((x - s.x) * s.ux + (y - s.y) * s.uy, 0, s.length);
+      const t = clamp3((x - s.x) * s.ux + (y - s.y) * s.uy, 0, s.length);
       best = Math.min(best, Math.hypot(x - s.x - t * s.ux, y - s.y - t * s.uy));
     }
     return best;
@@ -23623,8 +24224,8 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   }
   function createScene(canvas, world2, handlers = {}) {
     const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Android/.test(navigator.userAgent);
-    const layers = createMapLayers(canvas, webkit);
-    const [base, flow, art, overlay] = layers.contexts;
+    const layers2 = createMapLayers(canvas, webkit);
+    const [base, flow, art, overlay] = layers2.contexts;
     const detailLayer = createDetailLayer(canvas);
     let ctx = base;
     const budget = { flowDetail: 2, maxPixelRatio: 2 };
@@ -23645,7 +24246,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       let changed = false;
       for (const key of Object.keys(budget)) {
         if (!Number.isFinite(values[key])) continue;
-        const value = key === "maxPixelRatio" ? clamp2(values[key], 0.65, 2) : clamp2(Math.floor(values[key]), 0, 2);
+        const value = key === "maxPixelRatio" ? clamp3(values[key], 0.65, 2) : clamp3(Math.floor(values[key]), 0, 2);
         if (value !== budget[key]) {
           budget[key] = value;
           changed = true;
@@ -23656,9 +24257,9 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         invalidate();
       }
     }
-    const sprites = /* @__PURE__ */ new Map(), byId4 = /* @__PURE__ */ new Map();
+    const sprites = /* @__PURE__ */ new Map(), byId5 = /* @__PURE__ */ new Map();
     let routes2 = /* @__PURE__ */ new Map(), lastEdges = [], lastNodes = [], previousGroups = [], fitScale = 1, placement = null, placementSprites = [];
-    let locations = [], endpoints = [], lotBounds = [];
+    let locations = [], endpoints = [], lotBounds = [], routingMode;
     let width = 0, height = 0, ratio = 1;
     let cx = 0, cy = 0, scale = 1, autoFit = true, mode = "select", selected2 = null;
     let hover = null, lastPointer = null, press = null, pinch = null, focusId = null;
@@ -23671,13 +24272,13 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       wantedRatio = requested;
       const box = canvas.getBoundingClientRect();
       const area = Math.max(1, box.width * box.height);
-      const dpr = Math.min(requested, layers.compact ? 1.25 : 2, Math.sqrt(4e6 / area), 8192 / Math.max(1, box.width, box.height));
+      const dpr = Math.min(requested, layers2.compact ? 1.25 : 2, Math.sqrt(4e6 / area), 8192 / Math.max(1, box.width, box.height));
       if (box.width === width && box.height === height && dpr === ratio) return;
       width = box.width;
       height = box.height;
       ratio = dpr;
-      dynamicRatio = layers.compact ? ratio : Math.min(ratio, 1.5, Math.sqrt(18e5 / area));
-      layers.resize(width, height, ratio, dynamicRatio);
+      dynamicRatio = layers2.compact ? ratio : Math.min(ratio, 1.5, Math.sqrt(18e5 / area));
+      layers2.resize(width, height, ratio, dynamicRatio);
       for (const c2 of [flow, overlay]) {
         c2.setTransform(1, 0, 0, 1, 0, 0);
         c2.clearRect(0, 0, c2.canvas.width, c2.canvas.height);
@@ -23735,31 +24336,33 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     }
     function zoom(factor, x = width / 2, y = height / 2) {
       const anchor = screenToWorld(x, y);
-      scale = clamp2(scale * factor, Math.min(fitScale, MIN_SCALE), MAX_SCALE);
+      scale = clamp3(scale * factor, Math.min(fitScale, MIN_SCALE), MAX_SCALE);
       cx = anchor.x - (x - width / 2) / scale;
       cy = anchor.y - (y - height / 2) / scale;
       autoFit = false;
       invalidate();
       handlers.onZoom?.(scale);
     }
-    function updateRoutes() {
+    function updateRoutes(precomputed) {
       const groups = world2.groups || [];
-      if (lastEdges.length === world2.edges.length && lastEdges.every((e, i) => e === world2.edges[i] && endpoints[2 * i] === e.from && endpoints[2 * i + 1] === e.to) && lastNodes.length === world2.nodes.length && lastNodes.every((n, i) => n === world2.nodes[i] && locations[2 * i] === n.x && locations[2 * i + 1] === n.y) && previousGroups.length === groups.length && previousGroups.every((g, i) => g === groups[i] && lotBounds[4 * i] === g.x && lotBounds[4 * i + 1] === g.y && lotBounds[4 * i + 2] === g.width && lotBounds[4 * i + 3] === g.height)) return;
+      if (!precomputed && routingMode === world2.layoutRouting && lastEdges.length === world2.edges.length && lastEdges.every((e, i) => e === world2.edges[i] && endpoints[2 * i] === e.from && endpoints[2 * i + 1] === e.to) && lastNodes.length === world2.nodes.length && lastNodes.every((n, i) => n === world2.nodes[i] && locations[4 * i] === n.x && locations[4 * i + 1] === n.y && locations[4 * i + 2] === n.groupId && locations[4 * i + 3] === n.equipmentType) && previousGroups.length === groups.length && previousGroups.every((g, i) => g === groups[i] && lotBounds[4 * i] === g.x && lotBounds[4 * i + 1] === g.y && lotBounds[4 * i + 2] === g.width && lotBounds[4 * i + 3] === g.height)) return;
+      routingMode = world2.layoutRouting;
       lastEdges = world2.edges.slice();
       lastNodes = world2.nodes.slice();
       previousGroups = groups.slice();
-      locations = lastNodes.flatMap((n) => [n.x, n.y]);
+      locations = lastNodes.flatMap((n) => [n.x, n.y, n.groupId, n.equipmentType]);
       endpoints = lastEdges.flatMap((e) => [e.from, e.to]);
       lotBounds = groups.flatMap((g) => [g.x, g.y, g.width, g.height]);
-      byId4.clear();
-      for (const n of world2.nodes) byId4.set(n.id, n);
-      routes2 = layoutPipes(world2);
+      byId5.clear();
+      for (const n of world2.nodes) byId5.set(n.id, n);
+      routes2 = precomputed ? new Map(Array.from(precomputed, ([id, r]) => [id, { ...r, spans: r.spans.map((s) => ({ ...s })) }])) : layoutPipes(world2);
       markUnderpasses(routes2);
       for (const route2 of routes2.values()) {
         route2.path = new Path2D();
         route2.points.forEach(([x, y], i) => i ? route2.path.lineTo(x, y) : route2.path.moveTo(x, y));
       }
       sceneDirty = true;
+      return true;
     }
     function pick2(p) {
       for (let i = world2.nodes.length - 1; i >= 0; i--) {
@@ -23869,7 +24472,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       const colors = palette2[g.type] || palette2.design;
       const w = g.width * scale;
       if (w < 30) return;
-      const size = clamp2(w / 16, 9, 13), left = g.x - g.width / 2, top2 = g.y - g.height / 2;
+      const size = clamp3(w / 16, 9, 13), left = g.x - g.width / 2, top2 = g.y - g.height / 2;
       ctx.save();
       ctx.translate(left, top2);
       ctx.scale(1 / scale, 1 / scale);
@@ -23881,7 +24484,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         title = offline ? "Стоп · " + (g.shortLabel || g.label) : g.shortLabel || shortened[g.type] || title;
       }
       while (title.length > 2 && ctx.measureText(title).width > available) title = title.slice(0, -2) + "…";
-      const tx = clamp2(w * 0.03, 4, 10), tw = ctx.measureText(title).width + 8;
+      const tx = clamp3(w * 0.03, 4, 10), tw = ctx.measureText(title).width + 8;
       ctx.fillStyle = colors[0];
       ctx.fillRect(tx, 1, tw + 4, size + 9);
       ctx.fillStyle = colors[1];
@@ -23922,12 +24525,12 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         ctx.setLineDash([]);
       } else drawPipe(ctx, r, edge, highlight, scale);
       if (highlight && r.spans.length) {
-        const first = r.spans[0], end = r.spans[r.spans.length - 1];
+        const first2 = r.spans[0], end = r.spans[r.spans.length - 1];
         ctx.lineWidth = 1.5 / scale;
         ctx.strokeStyle = "#ffe399";
         ctx.fillStyle = "#13222b";
         ctx.beginPath();
-        ctx.arc(first.x, first.y, 3.8 / scale, 0, Math.PI * 2);
+        ctx.arc(first2.x, first2.y, 3.8 / scale, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         const x = end.x + end.ux * end.length, y = end.y + end.uy * end.length;
@@ -23959,7 +24562,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         brackets(ctx, source2 ? "#9acbb8" : "#e7c084");
       }
       if (scale > (grouped ? 0.48 : 0.35) || (selected2 === n.id || hover?.node === n.id) && scale > 0.2) {
-        const labelScale = clamp2(1.05 / scale, 0.78, 1.45);
+        const labelScale = clamp3(1.05 / scale, 0.78, 1.45);
         ctx.translate(0, 22);
         ctx.scale(labelScale, labelScale);
         ctx.textAlign = "center";
@@ -24014,7 +24617,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     }
     function paintCaption(calloutPipe) {
       if (calloutPipe && !placement) {
-        const source2 = byId4.get(calloutPipe.from), dest = byId4.get(calloutPipe.to);
+        const source2 = byId5.get(calloutPipe.from), dest = byId5.get(calloutPipe.to);
         if (source2 && dest) {
           const stream2 = calloutPipe.label || calloutPipe.materials?.map((i) => MATERIALS[i]).join(", ") || calloutPipe.kind;
           const rows = [calloutPipe.id + " · " + stream2, "Из  " + source2.id + " · " + source2.label, "В    " + dest.id + " · " + dest.label];
@@ -24087,9 +24690,9 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       }
       const selectedPipe = pipes.find((p) => p.highlight);
       if (selectedPipe) paintPipeSurface(selectedPipe);
-      layers.beginArtwork();
+      layers2.beginArtwork();
       function occupied(x02, y02, x12, y12) {
-        layers.markArtwork(
+        layers2.markArtwork(
           (x02 - cx) * scale + width / 2 - 2,
           (y02 - cy) * scale + height / 2 - 2,
           (x12 - cx) * scale + width / 2 + 2,
@@ -24174,7 +24777,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
           });
         } else detailLayer.hide();
       } else detailLayer.hide();
-      layers.sealArtwork();
+      layers2.sealArtwork();
       stats.visiblePipes = pipes.length;
       stats.staticRedraws++;
       const groupStates = groups.map((g) => [g.online, g.showProcess]);
@@ -24205,15 +24808,15 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       if (view2.ribbons.update(world2.time)) {
         view2.coverage.reset();
         view2.ribbons.markContents((x0, y0, x1, y1) => markWorld(view2.coverage, x0, y0, x1, y1));
-        const cacheBands = layers.compact && scale < 0.62 && view2.ribbons.occupiedSections >= 24;
-        if (cacheBands) layers.cacheBands((c2) => {
+        const cacheBands = layers2.compact && scale < 0.62 && view2.ribbons.occupiedSections >= 24;
+        if (cacheBands) layers2.cacheBands((c2) => {
           worldTransform(c2, dynamicRatio);
           view2.ribbons.paintBands(c2);
         });
-        else if (view2.cachedBands) layers.cacheBands(null);
+        else if (view2.cachedBands) layers2.cacheBands(null);
         view2.cachedBands = cacheBands;
       }
-      layers.beginMotion(flowDamage, overlayDamage, dynamicRatio);
+      layers2.beginMotion(flowDamage, overlayDamage, dynamicRatio);
       worldTransform(flow, dynamicRatio);
       stats.drawnPipes = view2.ribbons.occupied;
       stats.occupiedSections = view2.ribbons.occupiedSections;
@@ -24223,7 +24826,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         view2.ribbons.paintFronts(flow, presentation);
         flowDamage.merge(view2.coverage);
       }
-      layers.coverPipes(flowDamage);
+      layers2.coverPipes(flowDamage);
       worldTransform(overlay, dynamicRatio);
       for (const item2 of view2.units) {
         const n = item2.node;
@@ -24266,9 +24869,9 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     function draw(interpolationSeconds = world2.remainder ?? 0, presentation = world2.time + interpolationSeconds) {
       updateSize();
       if (!width || !height) return false;
-      updateRoutes();
+      if (updateRoutes() && autoFit) frameAll(focusId);
       if (!sceneDirty && cached && plantStateChanged(cached)) sceneDirty = true;
-      const subtick = clamp2(Number.isFinite(interpolationSeconds) ? interpolationSeconds : 0, 0, 1);
+      const subtick = clamp3(Number.isFinite(interpolationSeconds) ? interpolationSeconds : 0, 0, 1);
       const time = world2.time + subtick;
       if (!sceneDirty && !overlayDirty && time === lastDrawTime && presentation === lastPresentation) return false;
       const rebuilt = sceneDirty || !cached;
@@ -24313,7 +24916,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
       if (pinch && pointers.size >= 2) {
         const [a, b] = pointers.values();
-        scale = clamp2(pinch.scale * Math.hypot(b.x - a.x, b.y - a.y) / pinch.dist, Math.min(fitScale, MIN_SCALE), MAX_SCALE);
+        scale = clamp3(pinch.scale * Math.hypot(b.x - a.x, b.y - a.y) / pinch.dist, Math.min(fitScale, MIN_SCALE), MAX_SCALE);
         cx = pinch.anchor.x - ((a.x + b.x) / 2 - width / 2) / scale;
         cy = pinch.anchor.y - ((a.y + b.y) / 2 - height / 2) / scale;
         autoFit = false;
@@ -24378,7 +24981,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       const p = mousePoint(e), delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1);
-      zoom(Math.exp(-clamp2(delta, -200, 200) * 25e-4), p.x, p.y);
+      zoom(Math.exp(-clamp3(delta, -200, 200) * 25e-4), p.x, p.y);
     }, { passive: false });
     function onResize() {
       sizeDirty = true;
@@ -24393,7 +24996,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       invalidate,
       setRenderBudget,
       getRenderStats() {
-        return { ...stats, compact: layers.compact, pixelRatio: ratio, flowPixelRatio: dynamicRatio, selectedPixelRatio: detailLayer.ratio };
+        return { ...stats, compact: layers2.compact, pixelRatio: ratio, flowPixelRatio: dynamicRatio, selectedPixelRatio: detailLayer.ratio };
       },
       setWorld(nextWorld) {
         world2 = nextWorld;
@@ -24415,7 +25018,8 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       zoomBy(factor) {
         if (factor > 0) zoom(factor);
       },
-      fit() {
+      fit(precomputed) {
+        if (precomputed instanceof Map) updateRoutes(precomputed);
         focus(null);
       },
       focus,
@@ -24437,6 +25041,774 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
           art: equipmentArtKey({ ...unit2, type: mode, offsiteId: placement.offsiteId })
         }));
         canvas.style.cursor = mode === "select" || mode === "pan" ? "grab" : "crosshair";
+      }
+    };
+  }
+
+  // auto-layout.mjs
+  var idOrder = new Intl.Collator("en", { numeric: true });
+  function byId3(a, b) {
+    const x = String(a.id), y = String(b.id);
+    return idOrder.compare(x, y) || (x < y ? -1 : x > y ? 1 : 0);
+  }
+  var sum3 = (list) => list.reduce((total3, x) => total3 + x, 0);
+  var first = (set) => set.values().next().value;
+  var apparatusSpacing = { along: 34, across: 24, aspect: 1.75 };
+  var blockSpacing = { along: 125, across: 92, aspect: 1.9 };
+  function vertex(id, width, height) {
+    return { id, width, height, incoming: /* @__PURE__ */ new Map(), outgoing: /* @__PURE__ */ new Map() };
+  }
+  function join(a, b) {
+    if (!a || !b || a === b) return;
+    const weight = Math.min(4, (a.outgoing.get(b) || 0) + 1);
+    a.outgoing.set(b, weight);
+    b.incoming.set(a, weight);
+  }
+  function flowOrder(vertices) {
+    const sources = /* @__PURE__ */ new Set(), sinks = /* @__PURE__ */ new Set(), buckets = /* @__PURE__ */ new Map(), states = /* @__PURE__ */ new Map();
+    let largest = -Infinity;
+    function enqueue(v, state) {
+      const score = state.out - state.in;
+      if (!buckets.has(score)) buckets.set(score, /* @__PURE__ */ new Set());
+      buckets.get(score).add(v);
+      largest = Math.max(largest, score);
+      if (!state.in) sources.add(v);
+      if (!state.out) sinks.add(v);
+    }
+    function dequeue(v, state) {
+      buckets.get(state.out - state.in).delete(v);
+      sources.delete(v);
+      sinks.delete(v);
+    }
+    function decrease(v, direction, weight) {
+      const state = states.get(v);
+      if (!state) return;
+      dequeue(v, state);
+      state[direction] -= weight;
+      enqueue(v, state);
+    }
+    for (const v of vertices) {
+      const state = { in: sum3([...v.incoming.values()]), out: sum3([...v.outgoing.values()]) };
+      states.set(v, state);
+      enqueue(v, state);
+    }
+    const left = [], right = [];
+    while (states.size) {
+      let v;
+      if (sources.size) {
+        v = first(sources);
+        left.push(v);
+      } else if (sinks.size) {
+        v = first(sinks);
+        right.push(v);
+      } else {
+        while (!buckets.get(largest)?.size) largest--;
+        v = first(buckets.get(largest));
+        left.push(v);
+      }
+      dequeue(v, states.get(v));
+      states.delete(v);
+      for (const [w, weight] of v.outgoing) decrease(w, "in", weight);
+      for (const [w, weight] of v.incoming) decrease(w, "out", weight);
+    }
+    return left.concat(right.reverse());
+  }
+  function feedOrder(order) {
+    const starts = order.filter((v) => v.supply && !v.incoming.size);
+    if (!starts.length) return order;
+    const distance = new Map(starts.map((v) => [v, 0]));
+    const queue = starts.slice();
+    for (let i = 0; i < queue.length; i++) {
+      const v = queue[i];
+      for (const next of v.outgoing.keys()) if (!distance.has(next)) {
+        distance.set(next, distance.get(v) + 1);
+        queue.push(next);
+      }
+    }
+    function getPriority(v) {
+      if (v.supply) return 0;
+      if (v.sale) return order.length + 3;
+      if (v.outgoing.size && [...v.outgoing.keys()].every((next) => next.sale)) return order.length + 2;
+      return distance.get(v) ?? order.length + 1;
+    }
+    const priority = new Map(order.map((v) => [v, getPriority(v)]));
+    return order.sort((a, b) => priority.get(a) - priority.get(b));
+  }
+  function layers(vertices, options) {
+    const order = flowOrder(vertices);
+    if (options.feedFirst) feedOrder(order);
+    const position = new Map(order.map((v, i) => [v, i]));
+    const rank = /* @__PURE__ */ new Map(), rows = [];
+    for (const v of order) {
+      let r = 0;
+      for (const prev of v.incoming.keys()) {
+        if (position.get(prev) < position.get(v)) r = Math.max(r, rank.get(prev) + 1);
+      }
+      rank.set(v, r);
+      (rows[r] ??= []).push(v);
+    }
+    const ordinal = /* @__PURE__ */ new Map();
+    function index(row) {
+      row.forEach((v, i) => ordinal.set(v, (i + 0.5) / row.length));
+    }
+    for (const row of rows) {
+      row.sort(options.reversePeers ? (a, b) => byId3(b, a) : byId3);
+      index(row);
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      const forward = pass % 2 === 0;
+      for (let i = 0; i < rows.length; i++) {
+        const r = forward ? i : rows.length - 1 - i, row = rows[r];
+        const keys = /* @__PURE__ */ new Map();
+        for (const v of row) {
+          let n = 0, value = 0;
+          for (const [w, weight] of forward ? v.incoming : v.outgoing) {
+            if (forward ? rank.get(w) >= r : rank.get(w) <= r) continue;
+            n += weight;
+            value += weight * ordinal.get(w);
+          }
+          keys.set(v, n ? value / n : ordinal.get(v));
+        }
+        row.sort((a, b) => keys.get(a) - keys.get(b));
+        index(row);
+      }
+    }
+    return rows;
+  }
+  function arrange(vertices, spacing, options) {
+    if (!vertices.length) return { width: 0, height: 0, points: /* @__PURE__ */ new Map() };
+    const vertical = options.vertical;
+    const length = (v) => vertical ? v.height : v.width;
+    const depth = (v) => vertical ? v.width : v.height;
+    const rows = layers(vertices, options);
+    const expectedArea = sum3(vertices.map((v) => (length(v) + spacing.along) * (depth(v) + spacing.across)));
+    const aspect = vertical ? 1 / spacing.aspect : spacing.aspect;
+    const heightLimit = Math.sqrt(expectedArea / aspect) * options.laneLimit;
+    const columns = [];
+    for (const row of rows) {
+      let column2 = null;
+      for (const v of row) {
+        const d = depth(v);
+        if (!column2 || column2.height + spacing.across + d > heightLimit) {
+          column2 = { members: [], height: 0, width: 0 };
+          columns.push(column2);
+        }
+        if (column2.members.length) column2.height += spacing.across;
+        column2.members.push(v);
+        column2.height += d;
+        column2.width = Math.max(column2.width, length(v));
+      }
+    }
+    const naturalWidth = sum3(columns.map((c2) => c2.width)) + spacing.along * (columns.length - 1);
+    const widest = columns.reduce((m, c2) => Math.max(m, c2.width), 0);
+    const targetSpan = Math.sqrt(expectedArea * aspect) * (options.fold ? 1.3 : 3.3);
+    const bandLimit = Math.min(naturalWidth, Math.max(widest, targetSpan));
+    const bands = [];
+    let band2;
+    for (const col of columns) {
+      if (!band2 || band2.width + spacing.along + col.width > bandLimit + 1e-6) {
+        band2 = { columns: [], width: 0, height: 0 };
+        bands.push(band2);
+      }
+      if (band2.columns.length) band2.width += spacing.along;
+      band2.columns.push(col);
+      band2.width += col.width;
+      band2.height = Math.max(band2.height, col.height);
+    }
+    const width = bands.reduce((m, b) => Math.max(m, b.width), 0);
+    const points = /* @__PURE__ */ new Map();
+    let y = 0;
+    bands.forEach((b, bandIndex) => {
+      const reverse = bandIndex % 2 === 1;
+      let x = reverse ? width - b.width : 0;
+      for (const col of reverse ? b.columns.slice().reverse() : b.columns) {
+        let top2 = y + (b.height - col.height) / 2;
+        for (const v of col.members) {
+          const u = x + col.width / 2, z = top2 + depth(v) / 2;
+          points.set(v, vertical ? { x: z, y: u } : { x: u, y: z });
+          top2 += depth(v) + spacing.across;
+        }
+        x += col.width + spacing.along;
+      }
+      y += b.height + spacing.across;
+    });
+    const height = y - spacing.across;
+    return { width: vertical ? height : width, height: vertical ? width : height, points };
+  }
+  function components(vertices) {
+    const remaining = new Set(vertices), sets = [];
+    for (const v of vertices) {
+      if (!remaining.delete(v)) continue;
+      const queue = [v];
+      for (let i = 0; i < queue.length; i++) {
+        const next = (w) => {
+          if (remaining.delete(w)) queue.push(w);
+        };
+        for (const w of queue[i].outgoing.keys()) next(w);
+        for (const w of queue[i].incoming.keys()) next(w);
+      }
+      sets.push(queue.sort(byId3));
+    }
+    return sets;
+  }
+  function pack(networks, spacing) {
+    networks.sort((a, b) => b.height - a.height || b.width - a.width);
+    const widest = networks.reduce((m, b) => Math.max(m, b.width), 0);
+    const maxWidth = Math.max(widest, Math.sqrt(sum3(networks.map((b) => (b.width + spacing.along) * (b.height + spacing.across))) * spacing.aspect));
+    let x = 0, y = 0, rowHeight = 0, width = 0;
+    const points = /* @__PURE__ */ new Map();
+    for (const net of networks) {
+      if (x && x + net.width > maxWidth) {
+        x = 0;
+        y += rowHeight + spacing.across;
+        rowHeight = 0;
+      }
+      for (const [v, p] of net.points) points.set(v, { x: x + p.x, y: y + p.y });
+      width = Math.max(width, x + net.width);
+      rowHeight = Math.max(rowHeight, net.height);
+      x += net.width + spacing.along;
+    }
+    return { width, height: y + rowHeight, points };
+  }
+  function graphOf(world2) {
+    const groups = /* @__PURE__ */ new Map(), nodes = /* @__PURE__ */ new Map(), outer = [];
+    for (const g of (world2.groups ?? []).slice().sort(byId3)) {
+      const v = vertex(g.id, 0, 0);
+      v.members = [];
+      groups.set(g.id, v);
+      outer.push(v);
+    }
+    for (const n of world2.nodes.slice().sort(byId3)) {
+      const port2 = n.equipmentType === "inlet" || n.equipmentType === "outlet";
+      const v = vertex(n.id, 144, port2 ? 100 : 160);
+      v.anchor = port2 ? -24 : 15;
+      v.group = groups.get(n.groupId);
+      nodes.set(n.id, v);
+      if (n.process === "source") (v.group ?? v).supply = true;
+      if (n.process === "sale") (v.group ?? v).sale = true;
+      if (v.group) v.group.members.push(v);
+      else outer.push(v);
+    }
+    for (const e of world2.edges.slice().sort(byId3)) {
+      const from = nodes.get(e.from), to = nodes.get(e.to);
+      if (!from || !to) continue;
+      if (from.group && from.group === to.group) join(from, to);
+      else join(from.group ?? from, to.group ?? to);
+    }
+    return { groups, nodes, outer };
+  }
+  function candidate(graph2, options) {
+    const local = /* @__PURE__ */ new Map();
+    for (const group of graph2.groups.values()) {
+      const plan = arrange(group.members, apparatusSpacing, options.inner);
+      group.width = Math.max(210, plan.width + 64);
+      group.height = Math.max(142, plan.height + 77);
+      for (const [v, p] of plan.points) {
+        local.set(v, { x: p.x - plan.width / 2, y: p.y - plan.height / 2 + 12 });
+      }
+    }
+    const pieces = components(graph2.outer).map((set) => arrange(set, blockSpacing, options.outer));
+    const field = pack(pieces, blockSpacing);
+    function center(v) {
+      const p = field.points.get(v);
+      return { x: p.x - field.width / 2, y: p.y - field.height / 2 };
+    }
+    const groups = [...graph2.groups.values()].map((g) => ({ id: g.id, ...center(g), width: g.width, height: g.height }));
+    const nodes = [...graph2.nodes.values()].map((v) => {
+      const base = center(v.group ?? v), offset = local.get(v);
+      return { id: v.id, x: base.x + (offset?.x ?? 0), y: base.y + (offset?.y ?? 0) + v.anchor };
+    });
+    return { groups, nodes };
+  }
+  function refine(world2, original, relocate) {
+    const groups = original.groups.map((g) => ({ ...g })), nodes = original.nodes.map((n) => ({ ...n }));
+    const points = new Map(nodes.map((n) => [n.id, n]));
+    const sites2 = /* @__PURE__ */ new Map(), slots = /* @__PURE__ */ new Map(), adjacency = /* @__PURE__ */ new Map(), neighbors = /* @__PURE__ */ new Map();
+    const frames = [], groupTypes = new Map((world2.groups ?? []).map((g) => [g.id, g.type]));
+    for (const g of groups) {
+      const site = { box: g, members: [], type: groupTypes.get(g.id), lanes: [] };
+      sites2.set(g.id, site);
+      frames.push(site);
+      neighbors.set(site, /* @__PURE__ */ new Set());
+    }
+    for (const n of world2.nodes.slice().sort(byId3)) {
+      const point = points.get(n.id), port2 = ["inlet", "outlet"].includes(n.equipmentType);
+      const slot = { point, edges: [], internal: [], site: sites2.get(n.groupId), anchor: port2 ? -24 : 15 };
+      if (!slot.site) {
+        const site = { box: { ...point, y: point.y - slot.anchor, width: 144, height: port2 ? 100 : 160 }, members: [], lanes: [] };
+        slot.site = site;
+        frames.push(site);
+        neighbors.set(site, /* @__PURE__ */ new Set());
+      }
+      slot.site.members.push(slot);
+      slots.set(n.id, slot);
+    }
+    const lines = [];
+    for (const e of world2.edges.slice().sort(byId3)) {
+      const a = slots.get(e.from), b = slots.get(e.to);
+      if (!a || !b || a === b) continue;
+      const line3 = { a: a.point, b: b.point, index: lines.length };
+      lines.push(line3);
+      a.edges.push(line3);
+      b.edges.push(line3);
+      if (a.site === b.site) {
+        a.internal.push(b);
+        b.internal.push(a);
+      } else {
+        neighbors.get(a.site).add(b.site);
+        neighbors.get(b.site).add(a.site);
+      }
+    }
+    if (!lines.length) return { groups, nodes };
+    function cost(line3) {
+      const x = line3.b.x - line3.a.x, y = line3.b.y - line3.a.y;
+      return (Math.abs(x) + Math.abs(y)) / 540 + Math.max(-x, 0) / 950;
+    }
+    function intersects(e, f) {
+      if (e.a === f.a || e.a === f.b || e.b === f.a || e.b === f.b) return 0;
+      const ax = e.a.x, ay = e.a.y, bx = e.b.x, by = e.b.y, cx = f.a.x, cy = f.a.y, dx = f.b.x, dy = f.b.y;
+      if (Math.max(ax, bx) < Math.min(cx, dx) || Math.max(cx, dx) < Math.min(ax, bx) || Math.max(ay, by) < Math.min(cy, dy) || Math.max(cy, dy) < Math.min(ay, by)) return 0;
+      const u = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), v = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+      const r = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx), s = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+      if (u * v > 0 || r * s > 0) return 0;
+      if (!u && !v && !r && !s) return 0.85;
+      return 1;
+    }
+    const marked = new Uint32Array(lines.length);
+    let stamp = 0;
+    function affected(members) {
+      stamp++;
+      const changed = [];
+      for (const node of members) for (const e of node.edges) if (marked[e.index] !== stamp) {
+        marked[e.index] = stamp;
+        changed.push(e);
+      }
+      return changed;
+    }
+    function score(changed) {
+      let value = 0;
+      for (const e of changed) {
+        value += cost(e);
+        for (const f of lines) if (marked[f.index] !== stamp || f.index < e.index) value += intersects(e, f);
+      }
+      return value;
+    }
+    function translate(members, dx, dy) {
+      for (const { point } of members) {
+        point.x += dx;
+        point.y += dy;
+      }
+    }
+    function exchange(a, b, dx, dy) {
+      const edges = affected(a.concat(b)), old = score(edges);
+      translate(a, dx, dy);
+      translate(b, -dx, -dy);
+      if (score(edges) < old - 0.01) return true;
+      translate(a, -dx, -dy);
+      translate(b, dx, dy);
+      return false;
+    }
+    for (const site of frames) {
+      const seen = /* @__PURE__ */ new Set();
+      for (const node of site.members) {
+        if (seen.has(node)) continue;
+        const lane = { members: [node], links: /* @__PURE__ */ new Map() };
+        seen.add(node);
+        for (let i = 0; i < lane.members.length; i++) {
+          const member = lane.members[i];
+          adjacency.set(member.point, lane);
+          for (const peer of member.internal) if (!seen.has(peer)) {
+            seen.add(peer);
+            lane.members.push(peer);
+          }
+        }
+        lane.site = site;
+        site.lanes.push(lane);
+      }
+    }
+    for (const e of lines) {
+      const a = adjacency.get(e.a), b = adjacency.get(e.b);
+      if (a === b) continue;
+      for (const [from, to] of [[a, b], [b, a]]) {
+        const linked = from.links.get(to.site);
+        if (!linked) from.links.set(to.site, /* @__PURE__ */ new Set([to]));
+        else linked.add(to);
+      }
+    }
+    function lanesDelta(a, b) {
+      if (a.members.length !== b.members.length) return null;
+      const sorted = (lane) => lane.members.slice().sort((s, t) => s.point.x - t.point.x || s.point.y - t.point.y || s.anchor - t.anchor);
+      const p = sorted(a), q = sorted(b), dx = q[0].point.x - p[0].point.x, dy = q[0].point.y - p[0].point.y;
+      for (let i = 0; i < p.length; i++) if (p[i].anchor !== q[i].anchor || q[i].point.x - p[i].point.x !== dx || q[i].point.y - p[i].point.y !== dy) return null;
+      return { dx, dy };
+    }
+    function swapLanes(a, b) {
+      const d = lanesDelta(a, b);
+      if (!d) return;
+      const left = [...a.members], right = [...b.members], visited = /* @__PURE__ */ new Set([a.site]), queue = [[a, b]];
+      for (let i = 0; i < queue.length; i++) for (const [site, linked] of queue[i][0].links) {
+        const other = queue[i][1].links.get(site);
+        if (visited.has(site) || linked.size !== 1 || other?.size !== 1) continue;
+        const next = first(linked), peer = first(other);
+        if (next === peer || next.links.get(queue[i][0].site)?.size !== 1 || peer.links.get(queue[i][0].site)?.size !== 1) continue;
+        const delta2 = lanesDelta(next, peer);
+        if (!delta2 || delta2.dx !== d.dx || delta2.dy !== d.dy) continue;
+        visited.add(site);
+        queue.push([next, peer]);
+        left.push(...next.members);
+        right.push(...peer.members);
+      }
+      if (queue.length > 1) exchange(left, right, d.dx, d.dy);
+      const delta = lanesDelta(a, b);
+      exchange(a.members, b.members, delta.dx, delta.dy);
+    }
+    function improveRows(site) {
+      const lanes = site.lanes;
+      for (let i = 0; i < lanes.length; i++) for (let j = i + 1; j < lanes.length; j++) swapLanes(lanes[i], lanes[j]);
+      for (let i = 0; i < site.members.length; i++) for (let j = i + 1; j < site.members.length; j++) {
+        const a = site.members[i], b = site.members[j];
+        if (a.anchor !== b.anchor || a.point.x !== b.point.x && a.point.y !== b.point.y) continue;
+        exchange([a], [b], b.point.x - a.point.x, b.point.y - a.point.y);
+      }
+    }
+    function clear(site, x, y) {
+      return frames.every((other) => site === other || Math.abs(other.box.x - x) * 2 >= site.box.width + other.box.width + 64 || Math.abs(other.box.y - y) * 2 >= site.box.height + other.box.height + 64);
+    }
+    function position(site) {
+      const g = site.box, edges = affected(site.members);
+      if (!edges.length) return;
+      const peers = neighbors.get(site);
+      const parallel = site.type && frames.some((b) => b !== site && b.type === site.type && b.box.x === g.x && [...neighbors.get(b)].some((n) => peers.has(n)));
+      const old = score(edges);
+      let best = old, dx = 0, dy = 0;
+      function trial(x, y) {
+        if (x === g.x && y === g.y || !clear(site, x, y)) return;
+        const u = x - g.x, v = y - g.y;
+        translate(site.members, u, v);
+        const next = score(edges);
+        translate(site.members, -u, -v);
+        if (next < best - 0.01) {
+          best = next;
+          dx = u;
+          dy = v;
+        }
+      }
+      if (!parallel) {
+        for (const direction of [-1, 1]) {
+          for (const step2 of [92, 230]) trial(g.x, g.y + direction * step2);
+        }
+        if (relocate) for (const neighbor of peers) {
+          const b = neighbor.box, x = (b.width + g.width) / 2 + blockSpacing.along, y = (b.height + g.height) / 2 + blockSpacing.across;
+          for (const s of [-1, 1]) {
+            trial(b.x + s * x, b.y);
+            trial(b.x, b.y + s * y);
+          }
+        }
+      }
+      if (dx || dy) {
+        translate(site.members, dx, dy);
+        g.x += dx;
+        g.y += dy;
+      }
+    }
+    frames.sort((a, b) => neighbors.get(b).size - neighbors.get(a).size || byId3(a.box, b.box));
+    for (let i = 0; i < 3; i++) {
+      for (const site of frames) improveRows(site);
+      for (const site of frames) position(site);
+    }
+    return { groups, nodes };
+  }
+  function layoutCandidates(world2) {
+    const graph2 = graphOf(world2);
+    const variants = [
+      // Left-to-right train with parallel rows. Good for linear process islands.
+      { inner: { laneLimit: 2.2 }, outer: { laneLimit: 2.4 } },
+      // Place secondary units downstream of the primary intake, even if they
+      // recycle some products to the main interstage storage.
+      { inner: { laneLimit: 2.4 }, outer: { laneLimit: 2.7, feedFirst: true } },
+      // Shorten wide chains while retaining a left-to-right reading direction.
+      { inner: { laneLimit: 1.55, fold: true }, outer: { laneLimit: 1.7, fold: true, feedFirst: true } },
+      // Alternative entry direction for utility hubs and return-flow networks.
+      { inner: { laneLimit: 1.9, reversePeers: true }, outer: { laneLimit: 2, vertical: true, reversePeers: true, fold: true } }
+    ];
+    const plans = variants.map((variant) => candidate(graph2, variant));
+    if (world2.nodes.length <= 180 && world2.edges.length <= 250 && world2.edges.length) {
+      for (const relocate of [false, true]) {
+        const improved = refine(world2, plans[1], relocate);
+        const samePositions = (a, b) => a.every((p, i) => p.x === b[i].x && p.y === b[i].y && p.width === b[i].width && p.height === b[i].height);
+        if (!plans.some((p) => samePositions(p.groups, improved.groups) && samePositions(p.nodes, improved.nodes))) {
+          plans.push(improved);
+        }
+      }
+    }
+    return plans;
+  }
+
+  // scheme-layout-search.mjs
+  function canOptimizeScheme(world2) {
+    const groups = world2.groups || [];
+    return world2.nodes.length > 1 || groups.length > 1 || groups.length === 1 && world2.nodes.length === 1 && world2.nodes[0].groupId !== groups[0].id;
+  }
+  function captureSchemeLayout(world2) {
+    return {
+      routing: world2.layoutRouting,
+      groups: (world2.groups || []).map(({ id, x, y, width, height }) => ({ id, x, y, width, height })),
+      nodes: world2.nodes.map(({ id, x, y }) => ({ id, x, y }))
+    };
+  }
+  function withLayout(world2, layout) {
+    const groups = new Map(layout.groups.map((g) => [g.id, g]));
+    const nodes = new Map(layout.nodes.map((n) => [n.id, n]));
+    return {
+      layoutRouting: layout.routing,
+      groups: world2.groups.map((g) => ({ ...g, ...groups.get(g.id) })),
+      nodes: world2.nodes.map((n) => ({ ...n, ...nodes.get(n.id) })),
+      edges: world2.edges
+    };
+  }
+  async function searchLayouts(world2, { onProgress, isCancelled, yieldControl } = {}) {
+    if (isCancelled?.() || !canOptimizeScheme(world2)) return null;
+    const before = measureLayout(world2, layoutPipes(world2));
+    const options = layoutCandidates(world2);
+    if (world2.layoutRouting !== "optimized" && world2.edges.length) options.unshift(captureSchemeLayout(world2));
+    let bestScore = scoreLayout(before), best = null;
+    for (let i = 0; i < options.length; i++) {
+      await yieldControl?.();
+      if (isCancelled?.()) return null;
+      const layout = { ...options[i], routing: "optimized" };
+      const candidate2 = withLayout(world2, layout);
+      const routes2 = layoutPipes(candidate2);
+      const after = measureLayout(candidate2, routes2);
+      const score = scoreLayout(after);
+      const clear = after.groupOverlaps <= before.groupOverlaps && after.nodeOverlaps <= before.nodeOverlaps && after.outsideGroups <= before.outsideGroups && after.unroutedEdges <= before.unroutedEdges && after.intrusions <= before.intrusions && after.overlaps <= before.overlaps + 1e-6;
+      if (clear && score < bestScore - Math.max(1, Math.abs(bestScore)) * 1e-9) {
+        bestScore = score;
+        best = { layout: captureSchemeLayout(candidate2), before, after, routes: routes2 };
+      }
+      onProgress?.(i + 1, options.length);
+    }
+    return isCancelled?.() ? null : best;
+  }
+
+  // scheme-optimizer.mjs
+  function layoutSignature(world2) {
+    return JSON.stringify([
+      (world2.groups || []).map((g) => g.id),
+      world2.nodes.map((n) => [n.id, n.groupId]),
+      world2.edges.map((e) => [e.id, e.from, e.to])
+    ]);
+  }
+  function drawing(world2) {
+    return {
+      layoutRouting: world2.layoutRouting,
+      groups: (world2.groups || []).map(({ id, type, label, x, y, width, height }) => ({ id, type, label, x, y, width, height })),
+      nodes: world2.nodes.map(({ id, type, process: process2, equipmentType, groupId, key, label, apparatusId, inputs, outputs, x, y }) => ({ id, type, process: process2, equipmentType, groupId, key, label, apparatusId, inputs, outputs, x, y })),
+      edges: world2.edges.map(({ id, from, to, kind, materials: materials3, groupId, schematic, streamType }) => ({ id, from, to, kind, materials: materials3, groupId, schematic, streamType }))
+    };
+  }
+  function geometryIndex(items, live, isGroup) {
+    if (items.length !== live.length) throw new Error("Состав схемы изменился.");
+    const index = new Map(items.map((item2) => [item2.id, item2]));
+    for (const { id } of live) {
+      const p = index.get(id);
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || isGroup && !(Number.isFinite(p.width) && p.width > 0 && Number.isFinite(p.height) && p.height > 0))
+        throw new Error("Не удалось применить расположение объектов.");
+    }
+    return index;
+  }
+  function applySchemeLayout(world2, layout) {
+    const groups = world2.groups || [];
+    const gIndex = geometryIndex(layout.groups, groups, true);
+    const nIndex = geometryIndex(layout.nodes, world2.nodes, false);
+    for (const g of groups) {
+      const { x, y, width, height } = gIndex.get(g.id);
+      Object.assign(g, { x, y, width, height });
+    }
+    for (const n of world2.nodes) {
+      const { x, y } = nIndex.get(n.id);
+      const siteX = n.siteX ?? n.x, siteY = n.siteY ?? n.y;
+      if (siteX === x && siteY === y) {
+        delete n.siteX;
+        delete n.siteY;
+      } else {
+        n.siteX = siteX;
+        n.siteY = siteY;
+      }
+      n.x = x;
+      n.y = y;
+    }
+    if (layout.routing === void 0) delete world2.layoutRouting;
+    else world2.layoutRouting = layout.routing;
+  }
+  var unavailable = /* @__PURE__ */ Symbol("worker unavailable");
+  function workerSearch(input, { signal, onProgress }, cancelled) {
+    if (typeof Worker === "undefined" || typeof document === "undefined") return Promise.resolve(unavailable);
+    return new Promise((resolve, reject) => {
+      let worker, url;
+      function cleanup() {
+        signal?.removeEventListener("abort", abort);
+        worker?.terminate();
+        if (url) URL.revokeObjectURL(url);
+      }
+      function finish(value) {
+        cleanup();
+        resolve(value);
+      }
+      function abort() {
+        finish(null);
+      }
+      try {
+        if (true) {
+          url = URL.createObjectURL(new Blob(['(() => {\n  // auto-layout.mjs\n  var idOrder = new Intl.Collator("en", { numeric: true });\n  function byId(a, b) {\n    const x = String(a.id), y = String(b.id);\n    return idOrder.compare(x, y) || (x < y ? -1 : x > y ? 1 : 0);\n  }\n  var sum = (list) => list.reduce((total, x) => total + x, 0);\n  var first = (set) => set.values().next().value;\n  var apparatusSpacing = { along: 34, across: 24, aspect: 1.75 };\n  var blockSpacing = { along: 125, across: 92, aspect: 1.9 };\n  function vertex(id, width, height) {\n    return { id, width, height, incoming: /* @__PURE__ */ new Map(), outgoing: /* @__PURE__ */ new Map() };\n  }\n  function join(a, b) {\n    if (!a || !b || a === b) return;\n    const weight = Math.min(4, (a.outgoing.get(b) || 0) + 1);\n    a.outgoing.set(b, weight);\n    b.incoming.set(a, weight);\n  }\n  function flowOrder(vertices) {\n    const sources = /* @__PURE__ */ new Set(), sinks = /* @__PURE__ */ new Set(), buckets = /* @__PURE__ */ new Map(), states = /* @__PURE__ */ new Map();\n    let largest = -Infinity;\n    function enqueue(v, state) {\n      const score = state.out - state.in;\n      if (!buckets.has(score)) buckets.set(score, /* @__PURE__ */ new Set());\n      buckets.get(score).add(v);\n      largest = Math.max(largest, score);\n      if (!state.in) sources.add(v);\n      if (!state.out) sinks.add(v);\n    }\n    function dequeue(v, state) {\n      buckets.get(state.out - state.in).delete(v);\n      sources.delete(v);\n      sinks.delete(v);\n    }\n    function decrease(v, direction, weight) {\n      const state = states.get(v);\n      if (!state) return;\n      dequeue(v, state);\n      state[direction] -= weight;\n      enqueue(v, state);\n    }\n    for (const v of vertices) {\n      const state = { in: sum([...v.incoming.values()]), out: sum([...v.outgoing.values()]) };\n      states.set(v, state);\n      enqueue(v, state);\n    }\n    const left = [], right = [];\n    while (states.size) {\n      let v;\n      if (sources.size) {\n        v = first(sources);\n        left.push(v);\n      } else if (sinks.size) {\n        v = first(sinks);\n        right.push(v);\n      } else {\n        while (!buckets.get(largest)?.size) largest--;\n        v = first(buckets.get(largest));\n        left.push(v);\n      }\n      dequeue(v, states.get(v));\n      states.delete(v);\n      for (const [w, weight] of v.outgoing) decrease(w, "in", weight);\n      for (const [w, weight] of v.incoming) decrease(w, "out", weight);\n    }\n    return left.concat(right.reverse());\n  }\n  function feedOrder(order) {\n    const starts = order.filter((v) => v.supply && !v.incoming.size);\n    if (!starts.length) return order;\n    const distance = new Map(starts.map((v) => [v, 0]));\n    const queue = starts.slice();\n    for (let i = 0; i < queue.length; i++) {\n      const v = queue[i];\n      for (const next of v.outgoing.keys()) if (!distance.has(next)) {\n        distance.set(next, distance.get(v) + 1);\n        queue.push(next);\n      }\n    }\n    function getPriority(v) {\n      if (v.supply) return 0;\n      if (v.sale) return order.length + 3;\n      if (v.outgoing.size && [...v.outgoing.keys()].every((next) => next.sale)) return order.length + 2;\n      return distance.get(v) ?? order.length + 1;\n    }\n    const priority = new Map(order.map((v) => [v, getPriority(v)]));\n    return order.sort((a, b) => priority.get(a) - priority.get(b));\n  }\n  function layers(vertices, options) {\n    const order = flowOrder(vertices);\n    if (options.feedFirst) feedOrder(order);\n    const position = new Map(order.map((v, i) => [v, i]));\n    const rank = /* @__PURE__ */ new Map(), rows = [];\n    for (const v of order) {\n      let r = 0;\n      for (const prev of v.incoming.keys()) {\n        if (position.get(prev) < position.get(v)) r = Math.max(r, rank.get(prev) + 1);\n      }\n      rank.set(v, r);\n      (rows[r] ??= []).push(v);\n    }\n    const ordinal = /* @__PURE__ */ new Map();\n    function index(row) {\n      row.forEach((v, i) => ordinal.set(v, (i + 0.5) / row.length));\n    }\n    for (const row of rows) {\n      row.sort(options.reversePeers ? (a, b) => byId(b, a) : byId);\n      index(row);\n    }\n    for (let pass = 0; pass < 4; pass++) {\n      const forward = pass % 2 === 0;\n      for (let i = 0; i < rows.length; i++) {\n        const r = forward ? i : rows.length - 1 - i, row = rows[r];\n        const keys = /* @__PURE__ */ new Map();\n        for (const v of row) {\n          let n = 0, value = 0;\n          for (const [w, weight] of forward ? v.incoming : v.outgoing) {\n            if (forward ? rank.get(w) >= r : rank.get(w) <= r) continue;\n            n += weight;\n            value += weight * ordinal.get(w);\n          }\n          keys.set(v, n ? value / n : ordinal.get(v));\n        }\n        row.sort((a, b) => keys.get(a) - keys.get(b));\n        index(row);\n      }\n    }\n    return rows;\n  }\n  function arrange(vertices, spacing, options) {\n    if (!vertices.length) return { width: 0, height: 0, points: /* @__PURE__ */ new Map() };\n    const vertical = options.vertical;\n    const length = (v) => vertical ? v.height : v.width;\n    const depth = (v) => vertical ? v.width : v.height;\n    const rows = layers(vertices, options);\n    const expectedArea = sum(vertices.map((v) => (length(v) + spacing.along) * (depth(v) + spacing.across)));\n    const aspect = vertical ? 1 / spacing.aspect : spacing.aspect;\n    const heightLimit = Math.sqrt(expectedArea / aspect) * options.laneLimit;\n    const columns = [];\n    for (const row of rows) {\n      let column = null;\n      for (const v of row) {\n        const d = depth(v);\n        if (!column || column.height + spacing.across + d > heightLimit) {\n          column = { members: [], height: 0, width: 0 };\n          columns.push(column);\n        }\n        if (column.members.length) column.height += spacing.across;\n        column.members.push(v);\n        column.height += d;\n        column.width = Math.max(column.width, length(v));\n      }\n    }\n    const naturalWidth = sum(columns.map((c) => c.width)) + spacing.along * (columns.length - 1);\n    const widest = columns.reduce((m, c) => Math.max(m, c.width), 0);\n    const targetSpan = Math.sqrt(expectedArea * aspect) * (options.fold ? 1.3 : 3.3);\n    const bandLimit = Math.min(naturalWidth, Math.max(widest, targetSpan));\n    const bands = [];\n    let band;\n    for (const col of columns) {\n      if (!band || band.width + spacing.along + col.width > bandLimit + 1e-6) {\n        band = { columns: [], width: 0, height: 0 };\n        bands.push(band);\n      }\n      if (band.columns.length) band.width += spacing.along;\n      band.columns.push(col);\n      band.width += col.width;\n      band.height = Math.max(band.height, col.height);\n    }\n    const width = bands.reduce((m, b) => Math.max(m, b.width), 0);\n    const points = /* @__PURE__ */ new Map();\n    let y = 0;\n    bands.forEach((b, bandIndex) => {\n      const reverse = bandIndex % 2 === 1;\n      let x = reverse ? width - b.width : 0;\n      for (const col of reverse ? b.columns.slice().reverse() : b.columns) {\n        let top = y + (b.height - col.height) / 2;\n        for (const v of col.members) {\n          const u = x + col.width / 2, z = top + depth(v) / 2;\n          points.set(v, vertical ? { x: z, y: u } : { x: u, y: z });\n          top += depth(v) + spacing.across;\n        }\n        x += col.width + spacing.along;\n      }\n      y += b.height + spacing.across;\n    });\n    const height = y - spacing.across;\n    return { width: vertical ? height : width, height: vertical ? width : height, points };\n  }\n  function components(vertices) {\n    const remaining = new Set(vertices), sets = [];\n    for (const v of vertices) {\n      if (!remaining.delete(v)) continue;\n      const queue = [v];\n      for (let i = 0; i < queue.length; i++) {\n        const next = (w) => {\n          if (remaining.delete(w)) queue.push(w);\n        };\n        for (const w of queue[i].outgoing.keys()) next(w);\n        for (const w of queue[i].incoming.keys()) next(w);\n      }\n      sets.push(queue.sort(byId));\n    }\n    return sets;\n  }\n  function pack(networks, spacing) {\n    networks.sort((a, b) => b.height - a.height || b.width - a.width);\n    const widest = networks.reduce((m, b) => Math.max(m, b.width), 0);\n    const maxWidth = Math.max(widest, Math.sqrt(sum(networks.map((b) => (b.width + spacing.along) * (b.height + spacing.across))) * spacing.aspect));\n    let x = 0, y = 0, rowHeight = 0, width = 0;\n    const points = /* @__PURE__ */ new Map();\n    for (const net of networks) {\n      if (x && x + net.width > maxWidth) {\n        x = 0;\n        y += rowHeight + spacing.across;\n        rowHeight = 0;\n      }\n      for (const [v, p] of net.points) points.set(v, { x: x + p.x, y: y + p.y });\n      width = Math.max(width, x + net.width);\n      rowHeight = Math.max(rowHeight, net.height);\n      x += net.width + spacing.along;\n    }\n    return { width, height: y + rowHeight, points };\n  }\n  function graphOf(world) {\n    const groups = /* @__PURE__ */ new Map(), nodes = /* @__PURE__ */ new Map(), outer = [];\n    for (const g of (world.groups ?? []).slice().sort(byId)) {\n      const v = vertex(g.id, 0, 0);\n      v.members = [];\n      groups.set(g.id, v);\n      outer.push(v);\n    }\n    for (const n of world.nodes.slice().sort(byId)) {\n      const port2 = n.equipmentType === "inlet" || n.equipmentType === "outlet";\n      const v = vertex(n.id, 144, port2 ? 100 : 160);\n      v.anchor = port2 ? -24 : 15;\n      v.group = groups.get(n.groupId);\n      nodes.set(n.id, v);\n      if (n.process === "source") (v.group ?? v).supply = true;\n      if (n.process === "sale") (v.group ?? v).sale = true;\n      if (v.group) v.group.members.push(v);\n      else outer.push(v);\n    }\n    for (const e of world.edges.slice().sort(byId)) {\n      const from = nodes.get(e.from), to = nodes.get(e.to);\n      if (!from || !to) continue;\n      if (from.group && from.group === to.group) join(from, to);\n      else join(from.group ?? from, to.group ?? to);\n    }\n    return { groups, nodes, outer };\n  }\n  function candidate(graph, options) {\n    const local = /* @__PURE__ */ new Map();\n    for (const group of graph.groups.values()) {\n      const plan = arrange(group.members, apparatusSpacing, options.inner);\n      group.width = Math.max(210, plan.width + 64);\n      group.height = Math.max(142, plan.height + 77);\n      for (const [v, p] of plan.points) {\n        local.set(v, { x: p.x - plan.width / 2, y: p.y - plan.height / 2 + 12 });\n      }\n    }\n    const pieces = components(graph.outer).map((set) => arrange(set, blockSpacing, options.outer));\n    const field = pack(pieces, blockSpacing);\n    function center(v) {\n      const p = field.points.get(v);\n      return { x: p.x - field.width / 2, y: p.y - field.height / 2 };\n    }\n    const groups = [...graph.groups.values()].map((g) => ({ id: g.id, ...center(g), width: g.width, height: g.height }));\n    const nodes = [...graph.nodes.values()].map((v) => {\n      const base = center(v.group ?? v), offset = local.get(v);\n      return { id: v.id, x: base.x + (offset?.x ?? 0), y: base.y + (offset?.y ?? 0) + v.anchor };\n    });\n    return { groups, nodes };\n  }\n  function refine(world, original, relocate) {\n    const groups = original.groups.map((g) => ({ ...g })), nodes = original.nodes.map((n) => ({ ...n }));\n    const points = new Map(nodes.map((n) => [n.id, n]));\n    const sites = /* @__PURE__ */ new Map(), slots = /* @__PURE__ */ new Map(), adjacency = /* @__PURE__ */ new Map(), neighbors = /* @__PURE__ */ new Map();\n    const frames = [], groupTypes = new Map((world.groups ?? []).map((g) => [g.id, g.type]));\n    for (const g of groups) {\n      const site = { box: g, members: [], type: groupTypes.get(g.id), lanes: [] };\n      sites.set(g.id, site);\n      frames.push(site);\n      neighbors.set(site, /* @__PURE__ */ new Set());\n    }\n    for (const n of world.nodes.slice().sort(byId)) {\n      const point = points.get(n.id), port2 = ["inlet", "outlet"].includes(n.equipmentType);\n      const slot = { point, edges: [], internal: [], site: sites.get(n.groupId), anchor: port2 ? -24 : 15 };\n      if (!slot.site) {\n        const site = { box: { ...point, y: point.y - slot.anchor, width: 144, height: port2 ? 100 : 160 }, members: [], lanes: [] };\n        slot.site = site;\n        frames.push(site);\n        neighbors.set(site, /* @__PURE__ */ new Set());\n      }\n      slot.site.members.push(slot);\n      slots.set(n.id, slot);\n    }\n    const lines = [];\n    for (const e of world.edges.slice().sort(byId)) {\n      const a = slots.get(e.from), b = slots.get(e.to);\n      if (!a || !b || a === b) continue;\n      const line = { a: a.point, b: b.point, index: lines.length };\n      lines.push(line);\n      a.edges.push(line);\n      b.edges.push(line);\n      if (a.site === b.site) {\n        a.internal.push(b);\n        b.internal.push(a);\n      } else {\n        neighbors.get(a.site).add(b.site);\n        neighbors.get(b.site).add(a.site);\n      }\n    }\n    if (!lines.length) return { groups, nodes };\n    function cost(line) {\n      const x = line.b.x - line.a.x, y = line.b.y - line.a.y;\n      return (Math.abs(x) + Math.abs(y)) / 540 + Math.max(-x, 0) / 950;\n    }\n    function intersects(e, f) {\n      if (e.a === f.a || e.a === f.b || e.b === f.a || e.b === f.b) return 0;\n      const ax = e.a.x, ay = e.a.y, bx = e.b.x, by = e.b.y, cx = f.a.x, cy = f.a.y, dx = f.b.x, dy = f.b.y;\n      if (Math.max(ax, bx) < Math.min(cx, dx) || Math.max(cx, dx) < Math.min(ax, bx) || Math.max(ay, by) < Math.min(cy, dy) || Math.max(cy, dy) < Math.min(ay, by)) return 0;\n      const u = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), v = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);\n      const r = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx), s = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);\n      if (u * v > 0 || r * s > 0) return 0;\n      if (!u && !v && !r && !s) return 0.85;\n      return 1;\n    }\n    const marked = new Uint32Array(lines.length);\n    let stamp = 0;\n    function affected(members) {\n      stamp++;\n      const changed = [];\n      for (const node of members) for (const e of node.edges) if (marked[e.index] !== stamp) {\n        marked[e.index] = stamp;\n        changed.push(e);\n      }\n      return changed;\n    }\n    function score(changed) {\n      let value = 0;\n      for (const e of changed) {\n        value += cost(e);\n        for (const f of lines) if (marked[f.index] !== stamp || f.index < e.index) value += intersects(e, f);\n      }\n      return value;\n    }\n    function translate(members, dx, dy) {\n      for (const { point } of members) {\n        point.x += dx;\n        point.y += dy;\n      }\n    }\n    function exchange(a, b, dx, dy) {\n      const edges = affected(a.concat(b)), old = score(edges);\n      translate(a, dx, dy);\n      translate(b, -dx, -dy);\n      if (score(edges) < old - 0.01) return true;\n      translate(a, -dx, -dy);\n      translate(b, dx, dy);\n      return false;\n    }\n    for (const site of frames) {\n      const seen = /* @__PURE__ */ new Set();\n      for (const node of site.members) {\n        if (seen.has(node)) continue;\n        const lane = { members: [node], links: /* @__PURE__ */ new Map() };\n        seen.add(node);\n        for (let i = 0; i < lane.members.length; i++) {\n          const member = lane.members[i];\n          adjacency.set(member.point, lane);\n          for (const peer of member.internal) if (!seen.has(peer)) {\n            seen.add(peer);\n            lane.members.push(peer);\n          }\n        }\n        lane.site = site;\n        site.lanes.push(lane);\n      }\n    }\n    for (const e of lines) {\n      const a = adjacency.get(e.a), b = adjacency.get(e.b);\n      if (a === b) continue;\n      for (const [from, to] of [[a, b], [b, a]]) {\n        const linked = from.links.get(to.site);\n        if (!linked) from.links.set(to.site, /* @__PURE__ */ new Set([to]));\n        else linked.add(to);\n      }\n    }\n    function lanesDelta(a, b) {\n      if (a.members.length !== b.members.length) return null;\n      const sorted = (lane) => lane.members.slice().sort((s, t) => s.point.x - t.point.x || s.point.y - t.point.y || s.anchor - t.anchor);\n      const p = sorted(a), q = sorted(b), dx = q[0].point.x - p[0].point.x, dy = q[0].point.y - p[0].point.y;\n      for (let i = 0; i < p.length; i++) if (p[i].anchor !== q[i].anchor || q[i].point.x - p[i].point.x !== dx || q[i].point.y - p[i].point.y !== dy) return null;\n      return { dx, dy };\n    }\n    function swapLanes(a, b) {\n      const d = lanesDelta(a, b);\n      if (!d) return;\n      const left = [...a.members], right = [...b.members], visited = /* @__PURE__ */ new Set([a.site]), queue = [[a, b]];\n      for (let i = 0; i < queue.length; i++) for (const [site, linked] of queue[i][0].links) {\n        const other = queue[i][1].links.get(site);\n        if (visited.has(site) || linked.size !== 1 || other?.size !== 1) continue;\n        const next = first(linked), peer = first(other);\n        if (next === peer || next.links.get(queue[i][0].site)?.size !== 1 || peer.links.get(queue[i][0].site)?.size !== 1) continue;\n        const delta2 = lanesDelta(next, peer);\n        if (!delta2 || delta2.dx !== d.dx || delta2.dy !== d.dy) continue;\n        visited.add(site);\n        queue.push([next, peer]);\n        left.push(...next.members);\n        right.push(...peer.members);\n      }\n      if (queue.length > 1) exchange(left, right, d.dx, d.dy);\n      const delta = lanesDelta(a, b);\n      exchange(a.members, b.members, delta.dx, delta.dy);\n    }\n    function improveRows(site) {\n      const lanes = site.lanes;\n      for (let i = 0; i < lanes.length; i++) for (let j = i + 1; j < lanes.length; j++) swapLanes(lanes[i], lanes[j]);\n      for (let i = 0; i < site.members.length; i++) for (let j = i + 1; j < site.members.length; j++) {\n        const a = site.members[i], b = site.members[j];\n        if (a.anchor !== b.anchor || a.point.x !== b.point.x && a.point.y !== b.point.y) continue;\n        exchange([a], [b], b.point.x - a.point.x, b.point.y - a.point.y);\n      }\n    }\n    function clear(site, x, y) {\n      return frames.every((other) => site === other || Math.abs(other.box.x - x) * 2 >= site.box.width + other.box.width + 64 || Math.abs(other.box.y - y) * 2 >= site.box.height + other.box.height + 64);\n    }\n    function position(site) {\n      const g = site.box, edges = affected(site.members);\n      if (!edges.length) return;\n      const peers = neighbors.get(site);\n      const parallel = site.type && frames.some((b) => b !== site && b.type === site.type && b.box.x === g.x && [...neighbors.get(b)].some((n) => peers.has(n)));\n      const old = score(edges);\n      let best = old, dx = 0, dy = 0;\n      function trial(x, y) {\n        if (x === g.x && y === g.y || !clear(site, x, y)) return;\n        const u = x - g.x, v = y - g.y;\n        translate(site.members, u, v);\n        const next = score(edges);\n        translate(site.members, -u, -v);\n        if (next < best - 0.01) {\n          best = next;\n          dx = u;\n          dy = v;\n        }\n      }\n      if (!parallel) {\n        for (const direction of [-1, 1]) {\n          for (const step of [92, 230]) trial(g.x, g.y + direction * step);\n        }\n        if (relocate) for (const neighbor of peers) {\n          const b = neighbor.box, x = (b.width + g.width) / 2 + blockSpacing.along, y = (b.height + g.height) / 2 + blockSpacing.across;\n          for (const s of [-1, 1]) {\n            trial(b.x + s * x, b.y);\n            trial(b.x, b.y + s * y);\n          }\n        }\n      }\n      if (dx || dy) {\n        translate(site.members, dx, dy);\n        g.x += dx;\n        g.y += dy;\n      }\n    }\n    frames.sort((a, b) => neighbors.get(b).size - neighbors.get(a).size || byId(a.box, b.box));\n    for (let i = 0; i < 3; i++) {\n      for (const site of frames) improveRows(site);\n      for (const site of frames) position(site);\n    }\n    return { groups, nodes };\n  }\n  function layoutCandidates(world) {\n    const graph = graphOf(world);\n    const variants = [\n      // Left-to-right train with parallel rows. Good for linear process islands.\n      { inner: { laneLimit: 2.2 }, outer: { laneLimit: 2.4 } },\n      // Place secondary units downstream of the primary intake, even if they\n      // recycle some products to the main interstage storage.\n      { inner: { laneLimit: 2.4 }, outer: { laneLimit: 2.7, feedFirst: true } },\n      // Shorten wide chains while retaining a left-to-right reading direction.\n      { inner: { laneLimit: 1.55, fold: true }, outer: { laneLimit: 1.7, fold: true, feedFirst: true } },\n      // Alternative entry direction for utility hubs and return-flow networks.\n      { inner: { laneLimit: 1.9, reversePeers: true }, outer: { laneLimit: 2, vertical: true, reversePeers: true, fold: true } }\n    ];\n    const plans = variants.map((variant) => candidate(graph, variant));\n    if (world.nodes.length <= 180 && world.edges.length <= 250 && world.edges.length) {\n      for (const relocate of [false, true]) {\n        const improved = refine(world, plans[1], relocate);\n        const samePositions = (a, b) => a.every((p, i) => p.x === b[i].x && p.y === b[i].y && p.width === b[i].width && p.height === b[i].height);\n        if (!plans.some((p) => samePositions(p.groups, improved.groups) && samePositions(p.nodes, improved.nodes))) {\n          plans.push(improved);\n        }\n      }\n    }\n    return plans;\n  }\n\n  // layout-quality.mjs\n  var EPS = 1e-7;\n  function apparatusBounds(node) {\n    const port2 = node.equipmentType === "inlet" || node.equipmentType === "outlet";\n    const halfWidth = port2 ? 16 : 46;\n    return {\n      left: node.x - halfWidth,\n      right: node.x + halfWidth,\n      top: node.y - (port2 ? 19 : 76),\n      bottom: node.y + (port2 ? 15 : 19)\n    };\n  }\n  function groupBounds(group) {\n    return {\n      left: group.x - group.width / 2,\n      right: group.x + group.width / 2,\n      top: group.y - group.height / 2,\n      bottom: group.y + group.height / 2\n    };\n  }\n  function pointKey(x, y) {\n    return Math.round(x / EPS) + "," + Math.round(y / EPS);\n  }\n  function centerline(route) {\n    if (route.centerline) return route.centerline;\n    const points = route.points || [];\n    if (!route.bridges?.length) return points;\n    const bridges = new Set(route.bridges.map(([x, y]) => pointKey(x, y)));\n    const axis = [];\n    for (let i = 0; i < points.length; i++) {\n      const a = points[i], b = points[i + 4];\n      axis.push(a);\n      if (!b) continue;\n      const dx = Math.abs(b[0] - a[0]), dy = Math.abs(b[1] - a[1]);\n      if ((dx < EPS && Math.abs(dy - 10) < EPS || dy < EPS && Math.abs(dx - 10) < EPS) && bridges.has(pointKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))) {\n        i += 4;\n        axis.push(b);\n      }\n    }\n    return axis;\n  }\n  function segments(points, route) {\n    const result = [];\n    let previous = null;\n    for (const point of points) {\n      if (previous) {\n        const dx = point[0] - previous[0], dy = point[1] - previous[1], length = Math.hypot(dx, dy);\n        if (length < EPS) continue;\n        result.push({\n          route,\n          x: previous[0],\n          y: previous[1],\n          dx,\n          dy,\n          length,\n          left: Math.min(previous[0], point[0]),\n          right: Math.max(previous[0], point[0]),\n          top: Math.min(previous[1], point[1]),\n          bottom: Math.max(previous[1], point[1])\n        });\n      }\n      previous = point;\n    }\n    return result;\n  }\n  function sharedBoxes(a, b, nodeBoxes) {\n    const boxes = [];\n    for (const id of [a.edge.from, a.edge.to])\n      if ((id === b.edge.from || id === b.edge.to) && nodeBoxes.has(id)) boxes.push(nodeBoxes.get(id));\n    return boxes;\n  }\n  function inBox(x, y, box) {\n    return x >= box.left - EPS && x <= box.right + EPS && y >= box.top - EPS && y <= box.bottom + EPS;\n  }\n  function clip(segment2, box) {\n    let lo = 0, hi = 1;\n    for (const [origin, delta, min, max] of [\n      [segment2.x, segment2.dx, box.left, box.right],\n      [segment2.y, segment2.dy, box.top, box.bottom]\n    ]) {\n      if (Math.abs(delta) < EPS) {\n        if (origin <= min + EPS || origin >= max - EPS) return null;\n        continue;\n      }\n      const a = (min - origin) / delta, b = (max - origin) / delta;\n      lo = Math.max(lo, Math.min(a, b));\n      hi = Math.min(hi, Math.max(a, b));\n      if ((hi - lo) * segment2.length <= EPS) return null;\n    }\n    return [lo, hi];\n  }\n  function commonPort(a, b, x, y) {\n    for (const [id, point] of a.terminals) {\n      if (Math.hypot(point[0] - x, point[1] - y) > EPS) continue;\n      for (const [other, q] of b.terminals)\n        if (other === id && Math.hypot(q[0] - x, q[1] - y) <= EPS) return true;\n    }\n    return false;\n  }\n  function overlapLength(a, b, boxes) {\n    const projection = (x, y) => ((x - a.x) * a.dx + (y - a.y) * a.dy) / (a.length * a.length);\n    const t0 = projection(b.x, b.y), t1 = projection(b.x + b.dx, b.y + b.dy);\n    const from = Math.max(0, Math.min(t0, t1)), to = Math.min(1, Math.max(t0, t1));\n    if ((to - from) * a.length <= EPS) return 0;\n    let uncovered = from, length = 0;\n    const inside = boxes.map((box) => clip(a, box)).filter(Boolean).sort((p, q) => p[0] - q[0]);\n    for (const [start, end] of inside) {\n      if (start >= to) break;\n      if (end <= uncovered) continue;\n      length += Math.max(0, start - uncovered);\n      uncovered = Math.max(uncovered, end);\n    }\n    return (length + Math.max(0, to - uncovered)) * a.length;\n  }\n  function compareSegments(a, b, nodeBoxes, crossings) {\n    const rx = b.x - a.x, ry = b.y - a.y, det = a.dx * b.dy - a.dy * b.dx;\n    if (Math.abs(det) <= EPS * a.length * b.length) {\n      if (Math.abs(rx * a.dy - ry * a.dx) > EPS * a.length) return 0;\n      return overlapLength(a, b, sharedBoxes(a.route, b.route, nodeBoxes));\n    }\n    const t = (rx * b.dy - ry * b.dx) / det, u = (rx * a.dy - ry * a.dx) / det;\n    if (t < -EPS / a.length || t > 1 + EPS / a.length || u < -EPS / b.length || u > 1 + EPS / b.length) return 0;\n    const x = a.x + t * a.dx, y = a.y + t * a.dy;\n    if (sharedBoxes(a.route, b.route, nodeBoxes).some((box) => inBox(x, y, box)) || commonPort(a.route, b.route, x, y)) return 0;\n    const i = a.route.index, j = b.route.index;\n    crossings.add(Math.min(i, j) + "/" + Math.max(i, j) + "/" + pointKey(x, y));\n    return 0;\n  }\n  function intersectionArea(a, b) {\n    const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);\n    const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);\n    return width > EPS && height > EPS ? width * height : 0;\n  }\n  function flowDirections(world) {\n    const adj = /* @__PURE__ */ new Map(), reverse = /* @__PURE__ */ new Map(), incomingSides = /* @__PURE__ */ new Map();\n    const nodes = new Map((world.nodes || []).map((n) => [n.id, n]));\n    for (const id of nodes.keys()) {\n      adj.set(id, []);\n      reverse.set(id, []);\n    }\n    for (const e of world.edges) {\n      const a = nodes.get(e.from), b = nodes.get(e.to);\n      if (!a || !b) continue;\n      adj.get(a.id).push(b.id);\n      reverse.get(b.id).push(a.id);\n      const side = a.x < b.x - EPS ? 1 : a.x > b.x + EPS ? 2 : 0;\n      incomingSides.set(b.id, (incomingSides.get(b.id) || 0) | side);\n    }\n    const seen = /* @__PURE__ */ new Set(), order = [];\n    for (const id of nodes.keys()) {\n      if (seen.has(id)) continue;\n      const stack = [{ id, next: 0 }];\n      seen.add(id);\n      while (stack.length) {\n        const current = stack[stack.length - 1], neighbors = adj.get(current.id);\n        if (current.next === neighbors.length) {\n          order.push(current.id);\n          stack.pop();\n          continue;\n        }\n        const next = neighbors[current.next++];\n        if (!seen.has(next)) {\n          seen.add(next);\n          stack.push({ id: next, next: 0 });\n        }\n      }\n    }\n    const component = /* @__PURE__ */ new Map();\n    for (let i = order.length - 1; i >= 0; i--) {\n      const id = order[i];\n      if (component.has(id)) continue;\n      const stack = [id];\n      component.set(id, id);\n      while (stack.length) {\n        for (const previous of reverse.get(stack.pop())) if (!component.has(previous)) {\n          component.set(previous, id);\n          stack.push(previous);\n        }\n      }\n    }\n    let backwards = 0, backwardWeight = 0, backwardLength = 0;\n    for (const edge of world.edges) {\n      const a = nodes.get(edge.from), b = nodes.get(edge.to);\n      if (!a || !b || a.x - b.x <= EPS) continue;\n      backwards++;\n      const weight = component.get(a.id) === component.get(b.id) || incomingSides.get(b.id) === 3 ? 0.25 : 1;\n      backwardWeight += weight;\n      backwardLength += weight * (a.x - b.x);\n    }\n    return { backwards, backwardWeight, backwardLength };\n  }\n  function measureLayout(world, routes) {\n    const owners = new Map((world.groups || []).map((g) => [g.id, groupBounds(g)]));\n    const groups = [...owners.values()];\n    const nodes = world.nodes || [];\n    const nodeBoxes = new Map(nodes.map((n) => [n.id, apparatusBounds(n)]));\n    const obstacles2 = [...nodeBoxes.entries()].sort((a, b) => a[1].left - b[1].left);\n    const all = [], crossingPoints = /* @__PURE__ */ new Set(), penetrations = /* @__PURE__ */ new Set();\n    const metrics = {\n      crossings: 0,\n      overlaps: 0,\n      intrusions: 0,\n      intrusionLength: 0,\n      bends: 0,\n      length: 0,\n      area: 0,\n      groupOverlaps: 0,\n      groupOverlapArea: 0,\n      nodeOverlaps: 0,\n      nodeOverlapArea: 0,\n      outsideGroups: 0,\n      outsideGroupArea: 0,\n      unroutedEdges: 0,\n      ...flowDirections(world)\n    };\n    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;\n    function include(box) {\n      left = Math.min(left, box.left);\n      top = Math.min(top, box.top);\n      right = Math.max(right, box.right);\n      bottom = Math.max(bottom, box.bottom);\n    }\n    for (const box of nodeBoxes.values()) include(box);\n    groups.forEach((g, i) => {\n      include(g);\n      for (let j = 0; j < i; j++) {\n        const area = intersectionArea(g, groups[j]);\n        if (area > 0) {\n          metrics.groupOverlaps++;\n          metrics.groupOverlapArea += area;\n        }\n      }\n    });\n    for (let i = 0; i < obstacles2.length; i++) {\n      const a = obstacles2[i][1];\n      for (let j = i + 1; j < obstacles2.length && obstacles2[j][1].left < a.right; j++) {\n        const area = intersectionArea(a, obstacles2[j][1]);\n        if (area > 0) {\n          metrics.nodeOverlaps++;\n          metrics.nodeOverlapArea += area;\n        }\n      }\n    }\n    for (const n of nodes) {\n      const owner = owners.get(n.groupId);\n      if (!owner) continue;\n      const box = nodeBoxes.get(n.id);\n      const area = (box.right - box.left) * (box.bottom - box.top) - intersectionArea(box, owner);\n      if (area > EPS) {\n        metrics.outsideGroups++;\n        metrics.outsideGroupArea += area;\n      }\n    }\n    for (const [index, edge] of world.edges.entries()) {\n      const path = routes.get(edge.id), points = path ? centerline(path) : [];\n      const route = { edge, index, terminals: [[edge.from, points[0]], [edge.to, points[points.length - 1]]] };\n      const spans = segments(points, route);\n      if (!spans.length) {\n        metrics.unroutedEdges++;\n        continue;\n      }\n      spans.forEach((s, i) => {\n        include(s);\n        all.push(s);\n        metrics.length += s.length;\n        const prev = spans[i - 1];\n        if (prev && (Math.abs(prev.dx * s.dy - prev.dy * s.dx) > EPS * prev.length * s.length || prev.dx * s.dx + prev.dy * s.dy < 0)) metrics.bends++;\n        for (const [id, box] of obstacles2) {\n          if (box.left >= s.right) break;\n          if (id === edge.from || id === edge.to || box.right <= s.left || box.top >= s.bottom || box.bottom <= s.top) continue;\n          const interval = clip(s, box);\n          if (!interval) continue;\n          penetrations.add(index + "/" + id);\n          metrics.intrusionLength += (interval[1] - interval[0]) * s.length;\n        }\n      });\n    }\n    all.sort((a, b) => a.left - b.left);\n    for (let i = 0; i < all.length; i++) {\n      const a = all[i];\n      for (let j = i + 1; j < all.length; j++) {\n        const b = all[j];\n        if (b.left > a.right + EPS) break;\n        if (a.route === b.route || b.top > a.bottom + EPS || b.bottom < a.top - EPS) continue;\n        metrics.overlaps += compareSegments(a, b, nodeBoxes, crossingPoints);\n      }\n    }\n    metrics.crossings = crossingPoints.size;\n    metrics.intrusions = penetrations.size;\n    if (left <= right && top <= bottom) metrics.area = (right - left) * (bottom - top);\n    return metrics;\n  }\n  function scoreLayout(m) {\n    return 1e8 * (m.unroutedEdges + m.groupOverlaps) + 1e7 * m.nodeOverlaps + 1e6 * m.outsideGroups + 2 * (m.groupOverlapArea + m.nodeOverlapArea + m.outsideGroupArea) + 1e4 * m.intrusions + 20 * m.intrusionLength + 20 * m.overlaps + 800 * m.crossings + 60 * m.backwardWeight + 0.03 * m.backwardLength + 20 * m.bends + 0.1 * m.length + 0.25 * Math.sqrt(m.area);\n  }\n\n  // optimized-routing.mjs\n  var TILE = 32;\n  var STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1]];\n  var axisOf = (side) => side < 2 ? 0 : 1;\n  var clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));\n  var port = (n) => n.equipmentType === "inlet" || n.equipmentType === "outlet";\n  function makeSockets(world, nodes, bodies, pitch) {\n    const snap = (v) => Math.round(v / pitch) * pitch;\n    const outside = (v, sign) => pitch * (sign > 0 ? Math.ceil(v / pitch) : Math.floor(v / pitch));\n    const sockets = /* @__PURE__ */ new Map(), fans = /* @__PURE__ */ new Map();\n    for (const n of world.nodes) fans.set(n.id, [[], [], [], []]);\n    function socket(node, other, edge) {\n      const fan = fans.get(node.id), box = bodies.get(node.id);\n      const dx = other.x - node.x, dy = other.y - node.y, d = Math.max(1, Math.hypot(dx, dy));\n      let side = 0, best = Infinity;\n      for (let i = 0; i < 4; i++) {\n        const [vx, vy] = STEPS[i], axis = axisOf(i), isPort = port(node);\n        const count = fan[i].length, capacity = isPort ? 2 : axis === 0 ? 6 : 5;\n        const score = 80 * (1 - (vx * dx + vy * dy) / d) + count * 5 + Math.max(0, count - capacity + 1) * 95;\n        if (score < best) {\n          best = score;\n          side = i;\n        }\n      }\n      const s = { node, other, edge, side, box };\n      fan[side].push(s);\n      return s;\n    }\n    for (const edge of world.edges) {\n      const a = nodes.get(edge.from), b = nodes.get(edge.to);\n      if (a && b) sockets.set(edge.id, [socket(a, b, edge), socket(b, a, edge)]);\n    }\n    const claimed = /* @__PURE__ */ new Map();\n    for (const fan of fans.values()) for (const group of fan) {\n      if (!group.length) continue;\n      const { node, side, box } = group[0], axis = axisOf(side), sign = STEPS[side][axis];\n      const small = port(node), elevation = node.y - (small ? 6 : 25), cx = node.x;\n      group.sort((a, b) => (axis === 0 ? a.other.y - b.other.y : a.other.x - b.other.x) || String(a.edge.id).localeCompare(String(b.edge.id)));\n      const center = axis === 0 ? elevation : cx;\n      const first2 = snap(center - (group.length - 1) * pitch / 2);\n      group.forEach((s, i) => {\n        const slot = first2 + i * pitch, offset = slot - center;\n        let radial = outside((axis === 0 ? sign > 0 ? box.right : box.left : sign > 0 ? box.bottom : box.top) + sign * 4, sign);\n        const xy = (r, t) => axis === 0 ? [r, t] : [t, r];\n        let gate = xy(radial, slot);\n        while (claimed.has(gate.join(",")) && claimed.get(gate.join(",")) !== s.edge.id) {\n          radial += sign * pitch;\n          gate = xy(radial, slot);\n        }\n        claimed.set(gate.join(","), s.edge.id);\n        const origin = axis === 0 ? cx : elevation;\n        const halfTap = small ? 5 : axis === 0 ? 17 : /column|stripper|splitter|absorber/.test(node.equipmentType || "") ? 9 : 19;\n        if (Math.abs(offset) <= halfTap) s.lead = [xy(origin + sign * (small ? 2 : 6), slot), gate];\n        else {\n          const inner = center + clamp(offset, -halfTap, halfTap), elbow = origin + sign * ((small ? 6 : 13) + i * 0.8);\n          s.lead = [xy(origin + sign * (small ? 2 : 6), inner), xy(elbow, inner), xy(elbow, slot), gate];\n        }\n        s.gate = gate;\n      });\n    }\n    return sockets;\n  }\n  function lowerBound(a, v) {\n    let l = 0, r = a.length;\n    while (l < r) {\n      const m = l + r >>> 1;\n      if (a[m] < v) l = m + 1;\n      else r = m;\n    }\n    return l;\n  }\n  function terrain(world, sockets, bodies, pitch) {\n    const coordinates = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()], boxes = [], plots = [], zoneIds = /* @__PURE__ */ new Map();\n    function addRange(axis, lo, hi) {\n      const c = coordinates[axis];\n      for (let i = Math.floor(lo / pitch) - 3; i <= Math.ceil(hi / pitch) + 3; i++) c.add(i * pitch);\n    }\n    for (const b of bodies.values()) {\n      addRange(0, b.left, b.right);\n      addRange(1, b.top, b.bottom);\n      boxes.push({ left: b.left - 3, right: b.right + 3, top: b.top - 3, bottom: b.bottom + 3 });\n    }\n    for (const pair of sockets.values()) for (const s of pair) {\n      addRange(0, s.gate[0], s.gate[0]);\n      addRange(1, s.gate[1], s.gate[1]);\n    }\n    for (const g of world.groups || []) {\n      const left = g.x - g.width / 2, right = g.x + g.width / 2, top = g.y - g.height / 2, bottom = g.y + g.height / 2;\n      addRange(0, left, left);\n      addRange(0, right, right);\n      addRange(1, top, top);\n      addRange(1, bottom, bottom);\n      zoneIds.set(g.id, plots.length + 1);\n      plots.push({ left, right, top, bottom, zone: plots.length + 1 });\n    }\n    const [xs, ys] = coordinates.map((values) => {\n      const a = [...values].sort((a2, b) => a2 - b);\n      const n = Math.min(19, 3 + Math.ceil(Math.sqrt(sockets.size)));\n      const left = a[0] ?? 0, right = a[a.length - 1] ?? 0;\n      for (let i = 1; i <= n; i++) {\n        a.unshift(left - i * pitch);\n        a.push(right + i * pitch);\n      }\n      return a;\n    });\n    const width = xs.length, height = ys.length, tiles = /* @__PURE__ */ new Map(), cols = Math.ceil(width / TILE);\n    function indexed(b) {\n      return {\n        x0: lowerBound(xs, b.left),\n        x1: lowerBound(xs, b.right + 1e-6) - 1,\n        y0: lowerBound(ys, b.top),\n        y1: lowerBound(ys, b.bottom + 1e-6) - 1,\n        zone: b.zone\n      };\n    }\n    const solids = boxes.map(indexed), areas = plots.map(indexed);\n    function buildTile(tx, ty, w = TILE, h = TILE) {\n      const size = w * h, blocked = new Uint8Array(size), zones = new Uint32Array(size);\n      function raster(b, array, value) {\n        const x0 = Math.max(b.x0, tx), y0 = Math.max(b.y0, ty), x1 = Math.min(b.x1, tx + w - 1), y1 = Math.min(b.y1, ty + h - 1);\n        if (x0 > x1) return;\n        for (let y = y0; y <= y1; y++) {\n          const p = (y - ty) * w - tx;\n          array.fill(value, p + x0, p + x1 + 1);\n        }\n      }\n      for (const b of solids) raster(b, blocked, 1);\n      for (const b of areas) raster(b, zones, b.zone);\n      return {\n        blocked,\n        zones,\n        traffic: new Uint8Array(size),\n        taps: new Uint8Array(size),\n        owner: new Uint32Array(size),\n        stamp: new Uint32Array(2 * size),\n        cost: new Float64Array(2 * size),\n        parent: new Float64Array(2 * size)\n      };\n    }\n    function sparseTile(x, y) {\n      const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), key = ty * cols + tx;\n      let t = tiles.get(key);\n      if (!t) {\n        t = buildTile(tx * TILE, ty * TILE);\n        tiles.set(key, t);\n      }\n      return t;\n    }\n    const dense = width * height <= 24e4 ? buildTile(0, 0, width, height) : null;\n    const tile = dense ? () => dense : sparseTile;\n    const cell = dense ? (x, y) => y * width + x : (x, y) => y % TILE * TILE + x % TILE;\n    for (const [index, edge] of world.edges.entries()) for (const s of sockets.get(edge.id) || []) {\n      const x = lowerBound(xs, s.gate[0]), y = lowerBound(ys, s.gate[1]);\n      s.x = x;\n      s.y = y;\n      tile(x, y).owner[cell(x, y)] = index + 1;\n      const inward = s.side ^ 1, axis = axisOf(inward), sign = STEPS[inward][axis];\n      const end = s.lead[s.lead.length - 2][axis], coords = axis === 0 ? xs : ys;\n      let ix = x, iy = y;\n      while ((end - coords[axis === 0 ? ix : iy]) * sign > 0) {\n        const nx = ix + STEPS[inward][0], ny = iy + STEPS[inward][1];\n        tile(ix, iy).taps[cell(ix, iy)] |= 1 << inward;\n        tile(nx, ny).taps[cell(nx, ny)] |= 1 << (inward ^ 1);\n        ix = nx;\n        iy = ny;\n      }\n    }\n    return { xs, ys, width, height, tile, cell, zoneIds };\n  }\n  var Frontier = class {\n    scores = [];\n    states = [];\n    push(state, score) {\n      let i = this.states.length;\n      while (i > 0) {\n        const parent = i - 1 >> 1;\n        if (this.scores[parent] <= score) break;\n        this.states[i] = this.states[parent];\n        this.scores[i] = this.scores[parent];\n        i = parent;\n      }\n      this.states[i] = state;\n      this.scores[i] = score;\n    }\n    pop() {\n      const state = this.states[0], tail = this.states.pop(), score = this.scores.pop();\n      const n = this.states.length;\n      if (n) {\n        let i = 0;\n        while (i * 2 + 1 < n) {\n          let c = i * 2 + 1;\n          if (c + 1 < n && this.scores[c + 1] < this.scores[c]) c++;\n          if (this.scores[c] >= score) break;\n          this.states[i] = this.states[c];\n          this.scores[i] = this.scores[c];\n          i = c;\n        }\n        this.states[i] = tail;\n        this.scores[i] = score;\n      }\n      return state;\n    }\n  };\n  function findPath(grid, from, to, owner, stamp, relax) {\n    const { xs, ys, width, height, cell, tile, zoneIds } = grid;\n    const start = from.y * width + from.x, goal = to.y * width + to.x;\n    const az = zoneIds.get(from.node.groupId), bz = zoneIds.get(to.node.groupId);\n    const estimate = (x, y) => 1.24 * (Math.abs(xs[x] - xs[to.x]) + Math.abs(ys[y] - ys[to.y]));\n    const open = new Frontier(), axis = axisOf(from.side), at = tile(from.x, from.y), slot = cell(from.x, from.y) * 2 + axis;\n    at.stamp[slot] = stamp;\n    at.cost[slot] = 0;\n    at.parent[slot] = -1;\n    open.push(start * 2 + axis, 0);\n    let expansions = 0;\n    while (open.states.length && expansions++ < (relax ? 85e3 : 42e3)) {\n      const state = open.pop(), p = Math.floor(state / 2), x = p % width, y = Math.floor(p / width), arrival = state % 2;\n      const t = tile(x, y), ci = cell(x, y), si = ci * 2 + arrival, g = t.cost[si];\n      if (g < 0) continue;\n      t.cost[si] = -g - 1;\n      if (p === goal) {\n        const path = [];\n        let n = state;\n        while (n !== -1) {\n          const pos = Math.floor(n / 2), ix = pos % width, iy = Math.floor(pos / width);\n          path.push([ix, iy]);\n          n = tile(ix, iy).parent[cell(ix, iy) * 2 + n % 2];\n        }\n        return path.reverse();\n      }\n      for (let dir = 0; dir < 4; dir++) {\n        const nextAxis = axisOf(dir), nx = x + STEPS[dir][0], ny = y + STEPS[dir][1];\n        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;\n        const nt = tile(nx, ny), nc = cell(nx, ny), np = ny * width + nx;\n        const traffic = t.traffic[ci], ahead = nt.traffic[nc], link = (traffic & 1 << dir) !== 0;\n        if (t.taps[ci] & 1 << dir) continue;\n        if (link && relax < 3 || nt.blocked[nc] && np !== goal && relax < 2) continue;\n        if (nt.owner[nc] && nt.owner[nc] !== owner && relax < 1) continue;\n        const goesAcross = nextAxis === 0 ? 12 : 3;\n        if (!relax && (traffic && (traffic !== goesAcross || arrival !== nextAxis) || ahead && ahead !== goesAcross)) continue;\n        const length = nextAxis === 0 ? Math.abs(xs[x] - xs[nx]) : Math.abs(ys[y] - ys[ny]);\n        const zone = nt.zones[nc], foreign = zone && zone !== az && zone !== bz;\n        const cost = g + length * (1 + (foreign ? 7 : 0) + (nt.blocked[nc] && np !== goal ? 180 : 0) + (link ? 90 : 0)) + (arrival === nextAxis ? 0 : 25) + (ahead ? 170 : 0) + (nt.owner[nc] && nt.owner[nc] !== owner ? 100 : 0);\n        const ns = nc * 2 + nextAxis;\n        if (nt.stamp[ns] === stamp && nt.cost[ns] <= cost) continue;\n        nt.stamp[ns] = stamp;\n        nt.cost[ns] = cost;\n        nt.parent[ns] = state;\n        open.push(np * 2 + nextAxis, cost + estimate(nx, ny));\n      }\n    }\n    return null;\n  }\n  function optimizedCenterlines(world, nodes) {\n    const bodies = new Map(world.nodes.map((n) => [n.id, apparatusBounds(n)]));\n    const pitch = world.edges.length > world.nodes.length * 2 ? 8 : 12;\n    const sockets = makeSockets(world, nodes, bodies, pitch), grid = terrain(world, sockets, bodies, pitch), result = /* @__PURE__ */ new Map();\n    const order = [];\n    for (const [i, e] of world.edges.entries()) {\n      const pair = sockets.get(e.id);\n      if (!pair) continue;\n      const [a, b] = pair;\n      order.push({\n        i,\n        e,\n        a,\n        b,\n        external: a.node.groupId !== b.node.groupId ? 1 : 0,\n        length: Math.abs(a.gate[0] - b.gate[0]) + Math.abs(a.gate[1] - b.gate[1])\n      });\n    }\n    order.sort((a, b) => a.external - b.external || a.length - b.length || a.i - b.i);\n    let stamp = 0;\n    for (const { i, e, a, b } of order) {\n      let cells = null;\n      for (let relax = 0; relax < 4 && !cells; relax++) cells = findPath(grid, a, b, i + 1, ++stamp, relax);\n      if (!cells) continue;\n      for (let j = 1; j < cells.length; j++) {\n        const [x, y] = cells[j - 1], [nx, ny] = cells[j];\n        const dir = nx > x ? 0 : nx < x ? 1 : ny > y ? 2 : 3;\n        grid.tile(x, y).traffic[grid.cell(x, y)] |= 1 << dir;\n        grid.tile(nx, ny).traffic[grid.cell(nx, ny)] |= 1 << (dir ^ 1);\n      }\n      result.set(e.id, [...a.lead, ...cells.map(([x, y]) => [grid.xs[x], grid.ys[y]]), ...b.lead.slice().reverse()]);\n    }\n    return result;\n  }\n\n  // pipe-routing.mjs\n  var PITCH = 12;\n  var portNode = (n) => n.equipmentType === "inlet" || n.equipmentType === "outlet";\n  var last = (a) => a[a.length - 1];\n  var horizontal = (p, q) => Math.abs(p[1] - q[1]) < 1e-8;\n  function contacts(world, nodes) {\n    const sides = /* @__PURE__ */ new Map(), ends = /* @__PURE__ */ new Map();\n    function add(edge, node, other, side) {\n      const key = node.id + "|" + side;\n      if (!sides.has(key)) sides.set(key, []);\n      const terminal = { edge, node, other, side };\n      sides.get(key).push(terminal);\n      return terminal;\n    }\n    for (const edge of world.edges) {\n      const a = nodes.get(edge.from), b = nodes.get(edge.to);\n      if (!a || !b) continue;\n      const dx = b.x - a.x, stacked = Math.abs(dx) < 92;\n      const aSide = stacked ? 1 : Math.sign(dx);\n      ends.set(edge.id, [add(edge, a, b, aSide), add(edge, b, a, stacked ? 1 : -aSide)]);\n    }\n    for (const terminals of sides.values()) {\n      terminals.sort((a, b) => a.other.y - b.other.y || a.other.x - b.other.x || a.edge.id.localeCompare(b.edge.id));\n      const port2 = portNode(terminals[0].node);\n      const spacing = Math.min(port2 ? 6 : 11, (port2 ? 16 : 44) / Math.max(1, terminals.length - 1));\n      terminals.forEach((t, index) => {\n        const offset = (index - (terminals.length - 1) / 2) * spacing;\n        const elevation = port2 ? -6 : t.node.equipmentType === "rackSolid" ? -21 : -25;\n        t.anchor = [t.node.x + t.side * (port2 ? 8 : 7), t.node.y + elevation + offset * 0.38 + 2.7];\n        t.start = [t.node.x + t.side * (port2 ? 27 : 55), t.node.y + elevation + offset];\n      });\n    }\n    return ends;\n  }\n  function simplify(points) {\n    const out = [];\n    for (const p of points) {\n      if (out.length && last(out)[0] === p[0] && last(out)[1] === p[1]) continue;\n      if (out.length >= 2) {\n        const a = out[out.length - 2], b = last(out);\n        if (a[0] === b[0] && b[0] === p[0] || a[1] === b[1] && b[1] === p[1]) out.pop();\n      }\n      out.push(p);\n    }\n    return out;\n  }\n  function segment(p, q) {\n    const axis = horizontal(p, q) ? 0 : 1, level = p[1 - axis];\n    return { axis, level, min: Math.min(p[axis], q[axis]), max: Math.max(p[axis], q[axis]) };\n  }\n  function trackIndex() {\n    const bins = [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map()];\n    function bin(level) {\n      return Math.floor(level / PITCH);\n    }\n    return {\n      add(s) {\n        const map = bins[s.axis], key = bin(s.level);\n        if (!map.has(key)) map.set(key, []);\n        map.get(key).push(s);\n      },\n      overlap(s, extra = 0) {\n        let overlap = 0;\n        const map = bins[s.axis], key = bin(s.level);\n        for (let k = key - 1; k <= key + 1; k++) {\n          const bucket = map.get(k);\n          if (!bucket) continue;\n          for (const v of bucket) {\n            if (Math.abs(s.level - v.level) >= PITCH - 0.01) continue;\n            overlap += Math.max(0, Math.min(s.max + extra, v.max) - Math.max(s.min - extra, v.min));\n          }\n        }\n        return overlap;\n      }\n    };\n  }\n  function obstacles(world, a, b) {\n    const boxes = [];\n    const xmin = Math.min(a.x, b.x) - 160, xmax = Math.max(a.x, b.x) + 160;\n    const ymin = Math.min(a.y, b.y) - 160, ymax = Math.max(a.y, b.y) + 160;\n    function box(left, top, right, bottom) {\n      if (left < xmax && right > xmin && top < ymax && bottom > ymin) boxes.push([left, top, right, bottom]);\n    }\n    if (a.groupId !== b.groupId) for (const g of world.groups || []) {\n      if (g.id !== a.groupId && g.id !== b.groupId) box(g.x - g.width / 2 - 5, g.y - g.height / 2 - 6, g.x + g.width / 2 + 5, g.y + g.height / 2 + 6);\n    }\n    for (const n of world.nodes) {\n      if (n === a || n === b || n.groupId !== a.groupId && n.groupId !== b.groupId) continue;\n      const port2 = portNode(n);\n      box(n.x - (port2 ? 16 : 46), n.y - (port2 ? 19 : 76), n.x + (port2 ? 16 : 46), n.y + (port2 ? 15 : 19));\n    }\n    return boxes;\n  }\n  function obstructed(s, boxes) {\n    let total = 0;\n    for (const b of boxes) {\n      if (s.level > b[1 - s.axis] && s.level < b[3 - s.axis]) {\n        total += Math.max(0, Math.min(s.max, b[2 + s.axis]) - Math.max(s.min, b[s.axis]));\n      }\n    }\n    return total;\n  }\n  function guide(start, finish, boxes, tracks, stacked) {\n    const [x0, y0] = start, [x1, y1] = finish;\n    let best = null, score = Infinity;\n    function consider(points) {\n      const corners = simplify(points);\n      if (corners.length < 2) return;\n      let cost = corners.length * 7;\n      for (let i = 1; i < corners.length; i++) {\n        const s = segment(corners[i - 1], corners[i]);\n        cost += s.max - s.min + obstructed(s, boxes) * 100 + tracks.overlap(s) * 7;\n        if (cost >= score) return;\n      }\n      score = cost;\n      best = corners;\n    }\n    const xs = /* @__PURE__ */ new Set([stacked ? Math.max(x0, x1) + 20 : (x0 + x1) / 2]);\n    const ys = /* @__PURE__ */ new Set([(y0 + y1) / 2]);\n    if (!stacked && y0 === y1) consider([start, finish]);\n    for (const x of xs) consider([start, [x, y0], [x, y1], finish]);\n    if (score <= Math.abs(x1 - x0) + Math.abs(y1 - y0) + 28) return best;\n    for (const b of boxes) {\n      xs.add(b[0] - PITCH);\n      xs.add(b[2] + PITCH);\n      ys.add(b[1] - PITCH);\n      ys.add(b[3] + PITCH);\n    }\n    for (const x of xs) consider([start, [x, y0], [x, y1], finish]);\n    for (const y of ys) consider([start, [x0, y], [x1, y], finish]);\n    if (score > Math.abs(x1 - x0) + Math.abs(y1 - y0) + 150) {\n      const ax = x0 + (stacked ? 1 : Math.sign(x1 - x0)) * 18;\n      const bx = x1 + (stacked ? 1 : Math.sign(x0 - x1)) * 18;\n      for (const y of ys) consider([start, [ax, y0], [ax, y], [bx, y], [bx, y1], finish]);\n    }\n    return best || [start, finish];\n  }\n  function reserve(points, tracks, boxes) {\n    const spans = [];\n    for (let i = 1; i < points.length; i++) spans.push(segment(points[i - 1], points[i]));\n    const desired = spans.map((s) => s.level);\n    function coordinates() {\n      const p0 = points[0].slice(), pn = last(points).slice();\n      p0[1 - spans[0].axis] = spans[0].level;\n      pn[1 - last(spans).axis] = last(spans).level;\n      const result = [p0];\n      for (let i = 1; i < spans.length; i++) {\n        const a = spans[i - 1], b = spans[i];\n        result.push(a.axis === 0 ? [b.level, a.level] : [a.level, b.level]);\n      }\n      result.push(pn);\n      return result;\n    }\n    for (let pass = 0; ; pass++) {\n      let moved = false;\n      const actual = coordinates();\n      for (let i = 0; i < spans.length; i++) {\n        const s = spans[i], a = actual[i], b = actual[i + 1];\n        s.min = Math.min(a[s.axis], b[s.axis]);\n        s.max = Math.max(a[s.axis], b[s.axis]);\n        if (!tracks.overlap(s, pass === 0 ? 36 : 0)) continue;\n        const probe = { ...s };\n        if (pass >= 3) {\n          probe.min = -Infinity;\n          probe.max = Infinity;\n        }\n        let nearest = null;\n        for (let d = 0; nearest === null; d++) {\n          for (const sign of [-1, 1]) {\n            probe.level = desired[i] + sign * PITCH * d;\n            if (tracks.overlap(probe, pass < 3 ? 24 : 0)) continue;\n            if (nearest === null) nearest = probe.level;\n            if (!obstructed({ ...s, level: probe.level }, boxes)) {\n              nearest = probe.level;\n              break;\n            }\n          }\n        }\n        s.level = nearest;\n        moved = true;\n      }\n      if (!moved) return simplify(actual);\n    }\n  }\n  function jumpCrossings(points, previous) {\n    const result = [points[0]], bridges = [];\n    for (let i = 1; i < points.length; i++) {\n      const a = points[i - 1], b = points[i];\n      if (a[0] !== b[0] && a[1] !== b[1]) {\n        result.push(b);\n        continue;\n      }\n      const s = segment(a, b), sign = Math.sign(b[s.axis] - a[s.axis]), cuts = [];\n      for (const other of previous[1 - s.axis]) {\n        const at = other.level;\n        if (at > s.min + 6 && at < s.max - 6 && s.level > other.min + 5 && s.level < other.max - 5) cuts.push(at);\n      }\n      cuts.sort((x, y) => (x - y) * sign);\n      let lastAt = -Infinity;\n      for (const at of cuts) {\n        if (Math.abs(at - lastAt) < 11) continue;\n        const base = s.axis === 0 ? [at, s.level] : [s.level, at];\n        bridges.push(base);\n        lastAt = at;\n        for (const [along, across] of [[-5, 0], [-3, 3], [0, 4], [3, 3], [5, 0]]) {\n          const p = base.slice();\n          p[s.axis] += along * sign;\n          p[1 - s.axis] += across * (s.axis === 0 ? -1 : 1);\n          result.push(p);\n        }\n      }\n      result.push(b);\n    }\n    return { points: result, bridges };\n  }\n  function geometry(points, bridges) {\n    let length = 0, minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;\n    const spans = [];\n    for (let i = 0; i < points.length; i++) {\n      const [x, y] = points[i];\n      minX = Math.min(minX, x);\n      maxX = Math.max(maxX, x);\n      minY = Math.min(minY, y);\n      maxY = Math.max(maxY, y);\n      if (!i) continue;\n      const [px, py] = points[i - 1], len = Math.hypot(x - px, y - py);\n      if (!len) continue;\n      length += len;\n      spans.push({ x: px, y: py, ux: (x - px) / len, uy: (y - py) / len, length: len, end: length });\n    }\n    return { points, spans, bridges, length, minX, minY, maxX, maxY };\n  }\n  function layoutPipes(world, { mode = world.layoutRouting } = {}) {\n    const nodes = new Map(world.nodes.map((n) => [n.id, n]));\n    const optimized = mode === "optimized" ? optimizedCenterlines(world, nodes) : null;\n    const ports = contacts(world, nodes), tracks = trackIndex(), earlier = [[], []], routes = /* @__PURE__ */ new Map();\n    for (const e of world.edges) {\n      const pair = ports.get(e.id);\n      if (!pair) continue;\n      let centerline2 = optimized?.get(e.id);\n      if (!centerline2) {\n        const [source, target] = pair, boxes = obstacles(world, source.node, target.node);\n        const stacked = source.side === target.side;\n        const guides = guide(source.start, target.start, boxes, tracks, stacked);\n        centerline2 = [source.anchor, ...reserve(guides, tracks, boxes), target.anchor];\n      }\n      const corners = simplify(centerline2);\n      const jumps = jumpCrossings(corners, earlier);\n      routes.set(e.id, { ...geometry(jumps.points, jumps.bridges), centerline: corners });\n      for (let i = 1; i < corners.length; i++) {\n        const a = corners[i - 1], b = corners[i];\n        if (a[0] !== b[0] && a[1] !== b[1]) continue;\n        const s = segment(a, b);\n        tracks.add(s);\n        earlier[s.axis].push(s);\n      }\n    }\n    return routes;\n  }\n\n  // scheme-layout-search.mjs\n  function canOptimizeScheme(world) {\n    const groups = world.groups || [];\n    return world.nodes.length > 1 || groups.length > 1 || groups.length === 1 && world.nodes.length === 1 && world.nodes[0].groupId !== groups[0].id;\n  }\n  function captureSchemeLayout(world) {\n    return {\n      routing: world.layoutRouting,\n      groups: (world.groups || []).map(({ id, x, y, width, height }) => ({ id, x, y, width, height })),\n      nodes: world.nodes.map(({ id, x, y }) => ({ id, x, y }))\n    };\n  }\n  function withLayout(world, layout) {\n    const groups = new Map(layout.groups.map((g) => [g.id, g]));\n    const nodes = new Map(layout.nodes.map((n) => [n.id, n]));\n    return {\n      layoutRouting: layout.routing,\n      groups: world.groups.map((g) => ({ ...g, ...groups.get(g.id) })),\n      nodes: world.nodes.map((n) => ({ ...n, ...nodes.get(n.id) })),\n      edges: world.edges\n    };\n  }\n  async function searchLayouts(world, { onProgress, isCancelled, yieldControl } = {}) {\n    if (isCancelled?.() || !canOptimizeScheme(world)) return null;\n    const before = measureLayout(world, layoutPipes(world));\n    const options = layoutCandidates(world);\n    if (world.layoutRouting !== "optimized" && world.edges.length) options.unshift(captureSchemeLayout(world));\n    let bestScore = scoreLayout(before), best = null;\n    for (let i = 0; i < options.length; i++) {\n      await yieldControl?.();\n      if (isCancelled?.()) return null;\n      const layout = { ...options[i], routing: "optimized" };\n      const candidate2 = withLayout(world, layout);\n      const routes = layoutPipes(candidate2);\n      const after = measureLayout(candidate2, routes);\n      const score = scoreLayout(after);\n      const clear = after.groupOverlaps <= before.groupOverlaps && after.nodeOverlaps <= before.nodeOverlaps && after.outsideGroups <= before.outsideGroups && after.unroutedEdges <= before.unroutedEdges && after.intrusions <= before.intrusions && after.overlaps <= before.overlaps + 1e-6;\n      if (clear && score < bestScore - Math.max(1, Math.abs(bestScore)) * 1e-9) {\n        bestScore = score;\n        best = { layout: captureSchemeLayout(candidate2), before, after, routes };\n      }\n      onProgress?.(i + 1, options.length);\n    }\n    return isCancelled?.() ? null : best;\n  }\n\n  // scheme-layout-worker.mjs\n  self.onmessage = async ({ data }) => {\n    try {\n      const result = await searchLayouts(data, { onProgress: (done, total) => self.postMessage({ done, total }) });\n      self.postMessage({ result });\n    } catch (error) {\n      self.postMessage({ error: error.message });\n    }\n  };\n})();\n'], { type: "text/javascript" }));
+          worker = new Worker(url);
+        } else {
+          worker = new Worker(new URL("scheme-layout-worker.mjs", document.baseURI), { type: "module" });
+        }
+        signal?.addEventListener("abort", abort, { once: true });
+        worker.onmessage = ({ data }) => {
+          if (cancelled()) return abort();
+          if ("error" in data) {
+            cleanup();
+            reject(new Error(data.error));
+          } else if ("result" in data) finish(data.result);
+          else onProgress?.(data.done, data.total);
+        };
+        worker.onerror = (event) => {
+          event.preventDefault();
+          finish(unavailable);
+        };
+        worker.postMessage(input);
+      } catch {
+        finish(unavailable);
+      }
+    });
+  }
+  async function optimizeScheme(world2, options = {}) {
+    const cancelled = () => options.signal?.aborted || options.isCancelled?.();
+    if (cancelled() || !canOptimizeScheme(world2)) return null;
+    const input = drawing(world2), signature = layoutSignature(input);
+    const original = JSON.stringify(captureSchemeLayout(input));
+    let result = await workerSearch(input, options, cancelled);
+    if (result === unavailable)
+      result = await searchLayouts(input, {
+        onProgress: options.onProgress,
+        isCancelled: cancelled,
+        yieldControl: () => new Promise((resolve) => setTimeout(resolve, 0))
+      });
+    if (!result || cancelled() || layoutSignature(world2) !== signature || JSON.stringify(captureSchemeLayout(world2)) !== original) return null;
+    return result;
+  }
+
+  // layout-controls.mjs
+  function createLayoutControls(getWorld, refreshMap) {
+    const arrange2 = document.getElementById("arrange-layout");
+    const cancel = document.getElementById("cancel-layout");
+    const undo = document.getElementById("undo-layout");
+    const status = document.getElementById("layout-status");
+    const requirement = document.getElementById("layout-requirement");
+    let job = null, previous = null, statusTimer = null;
+    function showStatus(text, transient = false) {
+      clearTimeout(statusTimer);
+      status.textContent = text;
+      status.hidden = !text;
+      if (transient) statusTimer = setTimeout(() => showStatus(""), 5500);
+    }
+    function updateButtons() {
+      const canArrange = canOptimizeScheme(getWorld());
+      requirement.hidden = canArrange;
+      arrange2.disabled = !canArrange || !!job;
+      arrange2.setAttribute("aria-describedby", canArrange ? "layout-status" : "layout-requirement");
+      arrange2.setAttribute("aria-busy", String(!!job));
+      arrange2.title = canArrange ? "Упорядочить установки, аппараты и линии" : "Для компоновки нужны хотя бы два объекта";
+      cancel.hidden = !job;
+      undo.hidden = !previous || !!job;
+    }
+    function cancelJob(message = "") {
+      if (!job) return;
+      const running = job;
+      job = null;
+      running.controller.abort();
+      showStatus(message, !!message);
+      updateButtons();
+    }
+    function topologyChanged() {
+      const world2 = getWorld();
+      if (job || previous) {
+        const signature = layoutSignature(world2);
+        const interrupted = job && (world2 !== job.world || signature !== job.signature);
+        if (previous && (world2 !== previous.world || signature !== previous.signature)) {
+          previous = null;
+          showStatus("");
+        }
+        if (interrupted) cancelJob("Расчёт отменён после изменения схемы");
+      }
+      updateButtons();
+    }
+    arrange2.onclick = async () => {
+      if (arrange2.disabled) return;
+      const world2 = getWorld();
+      const active = { world: world2, signature: layoutSignature(world2), controller: new AbortController() };
+      job = active;
+      updateButtons();
+      showStatus("Подбор компоновки…");
+      try {
+        const result = await optimizeScheme(world2, {
+          signal: active.controller.signal,
+          isCancelled: () => job !== active,
+          onProgress(done, total3) {
+            if (job === active) showStatus("Подбор компоновки · " + done + " из " + total3);
+          }
+        });
+        if (job !== active) return;
+        if (world2 !== getWorld() || active.signature !== layoutSignature(world2)) {
+          topologyChanged();
+          return;
+        }
+        if (!result) {
+          showStatus("Более удачная компоновка не найдена", true);
+          return;
+        }
+        const geometry2 = captureSchemeLayout(world2);
+        applySchemeLayout(world2, result.layout);
+        previous = { world: world2, signature: active.signature, geometry: geometry2 };
+        refreshMap(result.routes);
+        showStatus("Пересечения линий · " + result.before.crossings + " → " + result.after.crossings, true);
+      } catch (error) {
+        if (job === active) showStatus(error.message || "Ошибка расчёта компоновки", true);
+      } finally {
+        if (job === active) {
+          job = null;
+          updateButtons();
+        }
+      }
+    };
+    cancel.onclick = () => {
+      cancelJob("Подбор компоновки отменён");
+      arrange2.focus();
+    };
+    undo.onclick = () => {
+      topologyChanged();
+      if (!previous || job) return;
+      try {
+        applySchemeLayout(getWorld(), previous.geometry);
+        previous = null;
+        refreshMap();
+        showStatus("Прежняя компоновка восстановлена", true);
+        updateButtons();
+        arrange2.focus();
+      } catch (error) {
+        showStatus(error.message || "Ошибка восстановления компоновки", true);
+      }
+    };
+    updateButtons();
+    return {
+      topologyChanged,
+      cancel: cancelJob,
+      reset() {
+        cancelJob();
+        previous = null;
+        showStatus("");
+        updateButtons();
       }
     };
   }
@@ -24625,7 +25997,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   // connections-view.mjs
   var lineLabels = { gas: "Газопровод", liquid: "Жидкостная линия", heavy: "Линия тяжёлого продукта", solid: "Транспорт твёрдого продукта" };
   var format = new Intl.NumberFormat("ru-RU");
-  var byId3 = (id) => document.getElementById(id);
+  var byId4 = (id) => document.getElementById(id);
   function portNodes(world2, group, direction) {
     const keys = GROUP_TYPES[group.type]?.ports?.[direction];
     return world2.nodes.filter((node) => node.groupId === group.id && node[direction].length && (!keys || keys.includes(node.key)));
@@ -24681,12 +26053,12 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     if (previousLine && !incoming)
       options = options.filter((r) => r.from.id === previousLine.from && previousLine.materials.includes(r.i) && r.to.id !== previousLine.to);
     panel.innerHTML = '<button class="crumb" id="close-connections">← К установке</button><h3 id="connection-title"></h3>' + (direct ? "" : '<div class="build-subtabs"><button id="incoming-routes">Входы</button><button id="outgoing-routes">Выходы</button></div>') + '<div class="wizard-form"><label>Аппарат установки<select id="local-port"></select></label><label>Среда<select id="pipe-material"></select></label><label id="remote-group-label"><span></span><select id="remote-group"></select></label><label>Аппарат подключения<select id="remote-port"></select></label></div><div id="port-status"></div><p class="quiet" id="path-description"></p><div class="wizard-actions"><button class="action" id="connect-route">Соединить</button><button id="finish-connections">Готово</button></div><div id="connection-batch"></div><div id="connected-paths"></div>';
-    byId3("connection-title").textContent = group.label + " · " + group.id;
-    byId3("close-connections").onclick = onClose;
-    byId3("finish-connections").onclick = onClose;
+    byId4("connection-title").textContent = group.label + " · " + group.id;
+    byId4("close-connections").onclick = onClose;
+    byId4("finish-connections").onclick = onClose;
     if (!direct) {
       for (const [id, direction] of [["incoming-routes", "in"], ["outgoing-routes", "out"]]) {
-        const button = byId3(id);
+        const button = byId4(id);
         button.classList.toggle("active", editor.direction === direction);
         button.onclick = () => {
           editor.direction = direction;
@@ -24695,9 +26067,9 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
         };
       }
     }
-    const action = byId3("connect-route"), local = byId3("local-port"), material = byId3("pipe-material"), neighbour = byId3("remote-group"), port = byId3("remote-port");
-    const description = byId3("path-description");
-    byId3("remote-group-label").querySelector("span").textContent = incoming ? "Установка-источник" : "Установка-получатель";
+    const action = byId4("connect-route"), local = byId4("local-port"), material = byId4("pipe-material"), neighbour = byId4("remote-group"), port2 = byId4("remote-port");
+    const description = byId4("path-description");
+    byId4("remote-group-label").querySelector("span").textContent = incoming ? "Установка-источник" : "Установка-получатель";
     const label = (node) => node.label + " · " + node.id;
     const groups = new Map(world2.groups.map((g) => [g.id, g]));
     if (!direct) {
@@ -24710,7 +26082,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
           editor.replaceEdgeId = null;
           redraw();
         };
-        byId3("port-status").append(cancel);
+        byId4("port-status").append(cancel);
       }
       const direction = incoming ? "inputs" : "outputs";
       const ports = portNodes(world2, group, direction);
@@ -24726,7 +26098,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
           row.textContent = entry;
           details.append(row);
         }
-        byId3("port-status").append(details);
+        byId4("port-status").append(details);
       }
       if (lines.length) {
         const details = document.createElement("details"), summary = document.createElement("summary");
@@ -24776,7 +26148,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
           controls.append(disconnect);
           details.append(controls);
         }
-        byId3("connected-paths").append(details);
+        byId4("connected-paths").append(details);
       }
     }
     const showEmpty = () => {
@@ -24790,13 +26162,13 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     }
     let route2;
     function showBatch() {
-      const box = byId3("connection-batch");
+      const box = byId4("connection-batch");
       box.replaceChildren();
       if (direct || previousLine) return;
       const batch2 = unambiguousRoutes(world2, options, neighbour.value);
       if (batch2.length < 2) return;
       const details = document.createElement("details"), summary = document.createElement("summary");
-      const total3 = batch2.reduce((sum4, r) => sum4 + lineCost(r.from, r.to), 0);
+      const total3 = batch2.reduce((sum5, r) => sum5 + lineCost(r.from, r.to), 0);
       details.className = "recipe";
       summary.textContent = "Однозначные линии с этим блоком · " + batch2.length;
       details.append(summary);
@@ -24828,7 +26200,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       box.append(details);
     }
     function showPath() {
-      route2 = options.find((r) => r.a.id === local.value && r.i === Number(material.value) && r.b.id === port.value);
+      route2 = options.find((r) => r.a.id === local.value && r.i === Number(material.value) && r.b.id === port2.value);
       if (!route2) {
         showEmpty();
         return;
@@ -24844,7 +26216,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     }
     function changeGroup() {
       const matches = options.filter((r) => r.a.id === local.value && r.i === Number(material.value) && r.b.groupId === neighbour.value);
-      populate(port, matches.map((r) => [r.b.id, label(r.b)]));
+      populate(port2, matches.map((r) => [r.b.id, label(r.b)]));
       showPath();
     }
     function changeMedium() {
@@ -24861,7 +26233,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     local.onchange = changeLocal;
     material.onchange = changeMedium;
     neighbour.onchange = changeGroup;
-    port.onchange = showPath;
+    port2.onchange = showPath;
     action.onclick = () => {
       try {
         if (previousLine) {
@@ -24990,13 +26362,15 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   });
   var fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
   var money = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
-  var sum3 = (numbers) => numbers.reduce((a, b) => a + b, 0);
+  var sum4 = (numbers) => numbers.reduce((a, b) => a + b, 0);
   var amount = (n, unit2) => (unit2 === "₽" ? money : fmt).format(n) + " " + unit2;
   var pipeNames = { all: "Универсальная линия", gas: "Газопровод", liquid: "Жидкостная линия", heavy: "Линия тяжёлого продукта", solid: "Транспорт твёрдого продукта" };
   var iconPaths = {
     book: "M2 4h7l3 2 3-2h7v15h-7l-3 2-3-2H2z M12 6v14",
     map: "M3 4h6v5H3z M15 15h6v5h-6z M6 9v8h9 M9 6h9v9",
     chart: "M3 4v16h18 M7 15l4-5 3 2 6-7",
+    arrange: "M2 4h6v5H2z M16 4h6v5h-6z M9 15h6v5H9z M5 9v3h14V9 M12 12v3",
+    undo: "M9 5L3 10l6 5 M4 10h10a6 6 0 0 1 0 12",
     clock: "M12 3a9 9 0 1 1-.01 0 M12 6v6l4 2",
     build: "M3 20l5-5 M7 13l4 4 M7 6l4-3 9 8-3 3-5-5-3 3-3-3z",
     pause: "M8 5v14 M16 5v14",
@@ -25039,6 +26413,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       if (saved2?.version !== saveVersion || saved2.scenario !== sites[site].scenario) return null;
       const w = saved2.world, finite = Number.isFinite;
       const stock = (a) => Array.isArray(a) && a.length === MATERIALS.length && a.every((v) => finite(v) && v >= 0);
+      const validSitePoint = (n) => n.siteX === void 0 && n.siteY === void 0 || finite(n.siteX) && finite(n.siteY);
       const validID = (id) => typeof id === "string" && /^[a-zA-Z0-9._:-]+$/.test(id);
       const nonnegative = (v) => finite(v) && v >= 0;
       if (!Array.isArray(w.nodes) || !Array.isArray(w.groups) || !Array.isArray(w.edges) || !stock(w.soldByMaterial) || !stock(w.inputByMaterial) || !stock(w.offsiteByMaterial)) return null;
@@ -25046,7 +26421,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       if (!counters.every((k) => nonnegative(w[k]))) return null;
       if (!w.groups.every((g) => validID(g.id) && finite(g.x) && finite(g.y) && g.width > 0 && g.height > 0)) return null;
       const groupIds = new Set(w.groups.map((g) => g.id));
-      if (!w.nodes.every((n) => validID(n.id) && (!n.groupId || groupIds.has(n.groupId)) && stock(n.stock) && finite(n.x) && finite(n.y) && Array.isArray(n.inputs) && Array.isArray(n.outputs) && nonnegative(n.rate) && nonnegative(n.setting) && n.setting <= 1)) return null;
+      if (!w.nodes.every((n) => validID(n.id) && (!n.groupId || groupIds.has(n.groupId)) && stock(n.stock) && finite(n.x) && finite(n.y) && validSitePoint(n) && Array.isArray(n.inputs) && Array.isArray(n.outputs) && nonnegative(n.rate) && nonnegative(n.setting) && n.setting <= 1)) return null;
       const ids = new Set(w.nodes.map((n) => n.id));
       if (!w.edges.every((e) => validID(e.id) && ids.has(e.from) && ids.has(e.to) && Array.isArray(e.cells) && e.cells.every(stock))) return null;
       const objects = [...w.groups, ...w.nodes, ...w.edges];
@@ -25119,6 +26494,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     requestFrame();
   }
   function changedScene() {
+    arrangement.topologyChanged();
     updateThermalState(world);
     scene.invalidate?.();
     mapDirty = true;
@@ -25150,6 +26526,11 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     }
   });
   scene.select(selected);
+  var arrangement = createLayoutControls(() => world, (routes2) => {
+    scene.fit(routes2);
+    invalidateMap();
+    save();
+  });
   var library = createLibrary((id, live) => {
     category = offsiteById(id) ? "offsite" : "process";
     const type = live ? { "1.02": "column", "4.10": "cracker" }[id] : (offsiteById(id) ? "offsite:" : "card:") + id;
@@ -25283,6 +26664,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     setTool("select");
   }
   function setView(next) {
+    if (next !== "scheme") arrangement.cancel();
     view = next;
     for (const name of ["scheme", "balance", "library"]) {
       $(name === "scheme" ? "workspace" : name).hidden = name !== next;
@@ -25736,8 +27118,8 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
       const members = world.nodes.filter((n2) => n2.groupId === group.id);
       const ids = new Set(members.map((n2) => n2.id));
       const internal = world.edges.filter((e2) => e2.groupId === group.id);
-      const nodeMass = members.reduce((total3, n2) => total3 + sum3(n2.stock), 0);
-      const pipeMass = internal.reduce((total3, e2) => total3 + e2.cells.reduce((m, cell) => m + sum3(cell), 0), 0);
+      const nodeMass = members.reduce((total3, n2) => total3 + sum4(n2.stock), 0);
+      const pipeMass = internal.reduce((total3, e2) => total3 + e2.cells.reduce((m, cell) => m + sum4(cell), 0), 0);
       const outbound = world.edges.filter((e2) => ids.has(e2.from) && !ids.has(e2.to));
       const inbound = world.edges.filter((e2) => ids.has(e2.to) && !ids.has(e2.from));
       const flow = (edges) => amount(edges.reduce((total3, e2) => total3 + e2.rate * 3600, 0), "т/ч");
@@ -25747,7 +27129,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     const n = world.nodes.find((o) => o.id === selected), e = world.edges.find((o) => o.id === selected);
     if (!n && !e || !$("object-stats")) return;
     const stock = n ? n.stock : MATERIALS.map((_, i) => e.cells.reduce((acc, c2) => acc + c2[i], 0));
-    const stockMass = sum3(stock);
+    const stockMass = sum4(stock);
     setMarkup($("object-stats"), kv(n ? "Фактическая нагрузка" : "Расход на входе", amount((n || e).rate * 3600, "т/ч")) + (n ? kv("Номинальная нагрузка", amount(n.nominalRate * 3600, "т/ч")) + kv("Вместимость", amount(n.capacity, "т")) : kv("Направление", e.from + " → " + e.to)) + (n?.drumPhase ? kv("Фаза камеры", { fill: "Подача сырья", finish: "Завершение партии", unload: "Выгрузка кокса" }[n.drumPhase]) : "") + kv("Температура · оценка", thermalReadout(n || e)) + kv("Масса внутри", amount(stockMass, "т")) + (n ? kv("Заполнение", amount(fillPercent(n), "%")) + '<div class="fill-gauge"><i style="width:' + fillPercent(n) + '%"></i></div>' : "") + (n?.process === "sale" ? kv("Отгружено всего", amount(n.soldTonnes, "т")) : ""));
     if (n) setText($("load-value"), Math.round(n.setting * 100) + " %");
     if (componentUI) componentUI.forEach((entry, i) => {
@@ -25826,6 +27208,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   }
   function openSite(site) {
     if (site === activeSite || !Object.prototype.hasOwnProperty.call(sites, site)) return;
+    arrangement.reset();
     settleClock();
     save();
     stopScheduling();
@@ -25856,6 +27239,7 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     updateThermalState(world);
     scene.setWorld(world);
     scene.select(selected);
+    arrangement.topologyChanged();
     updateSiteControls();
     updateTransport();
     showInspector(record?.inspectorOpen === true);
@@ -25950,9 +27334,9 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
   var fastWindows = 0;
   function samplePerformance(now, cost) {
     const gap = now - lastSample;
-    const first = lastSample === 0;
+    const first2 = lastSample === 0;
     lastSample = now;
-    if (first || gap < 3) return;
+    if (first2 || gap < 3) return;
     samples++;
     sampleMs += Math.min(250, gap);
     workMs += Math.min(250, cost);
@@ -26049,7 +27433,10 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
     preview.invalidate();
     invalidateMap();
   }
-  window.addEventListener("pagehide", suspendClock);
+  window.addEventListener("pagehide", () => {
+    arrangement.cancel();
+    suspendClock();
+  });
   window.addEventListener("pageshow", (event) => {
     if (event.persisted && suspended) resumeClock();
   });
