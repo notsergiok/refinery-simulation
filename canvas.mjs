@@ -111,7 +111,7 @@ export function createScene(canvas,world,handlers={}) {
   }
   const sprites = new Map(), byId = new Map();
   let routes=new Map(), lastEdges=[], lastNodes=[], previousGroups=[], fitScale=1, placement=null, placementSprites=[];
-  let locations=[], endpoints=[], lotBounds=[];
+  let locations=[], endpoints=[], lotBounds=[], routingMode;
   let width = 0, height = 0, ratio = 1;
   let cx=0, cy=0, scale=1, autoFit=true, mode='select', selected=null;
   let hover=null, lastPointer=null, press=null, pinch=null, focusId=null;
@@ -186,24 +186,28 @@ export function createScene(canvas,world,handlers={}) {
     invalidate();handlers.onZoom?.(scale);
   }
 
-  function updateRoutes() {
+  function updateRoutes(precomputed) {
     const groups=world.groups || [];
-    if(lastEdges.length===world.edges.length && lastEdges.every((e,i)=>e===world.edges[i] && endpoints[2*i]===e.from && endpoints[2*i+1]===e.to) &&
-       lastNodes.length===world.nodes.length && lastNodes.every((n,i)=>n===world.nodes[i] && locations[2*i]===n.x && locations[2*i+1]===n.y) &&
+    if(!precomputed && routingMode===world.layoutRouting && lastEdges.length===world.edges.length && lastEdges.every((e,i)=>e===world.edges[i] && endpoints[2*i]===e.from && endpoints[2*i+1]===e.to) &&
+       lastNodes.length===world.nodes.length && lastNodes.every((n,i)=>n===world.nodes[i] && locations[4*i]===n.x && locations[4*i+1]===n.y && locations[4*i+2]===n.groupId && locations[4*i+3]===n.equipmentType) &&
        previousGroups.length===groups.length && previousGroups.every((g,i)=>g===groups[i] &&
        lotBounds[4*i]===g.x && lotBounds[4*i+1]===g.y && lotBounds[4*i+2]===g.width && lotBounds[4*i+3]===g.height)) return;
+    routingMode=world.layoutRouting;
     lastEdges=world.edges.slice();lastNodes=world.nodes.slice();previousGroups=groups.slice();
-    locations=lastNodes.flatMap(n=>[n.x,n.y]);endpoints=lastEdges.flatMap(e=>[e.from,e.to]);
+    locations=lastNodes.flatMap(n=>[n.x,n.y,n.groupId,n.equipmentType]);endpoints=lastEdges.flatMap(e=>[e.from,e.to]);
     lotBounds=groups.flatMap(g=>[g.x,g.y,g.width,g.height]);
     byId.clear();
     for(const n of world.nodes) byId.set(n.id,n);
-    routes=layoutPipes(world);
+    // Keep worker geometry reusable: crossing gaps and browser Path2D objects
+    // belong to this canvas, not to the result shown in the layout comparison.
+    routes=precomputed ? new Map(Array.from(precomputed,([id,r])=>[id,{...r,spans:r.spans.map(s=>({...s}))}])) : layoutPipes(world);
     markUnderpasses(routes);
     for(const route of routes.values()) {
       route.path=new Path2D();
       route.points.forEach(([x,y],i)=>i ? route.path.lineTo(x,y) : route.path.moveTo(x,y));
     }
     sceneDirty=true;
+    return true;
   }
 
   function pick(p) {
@@ -610,7 +614,7 @@ export function createScene(canvas,world,handlers={}) {
   function draw(interpolationSeconds=world.remainder ?? 0,presentation=world.time+interpolationSeconds) {
     updateSize();
     if(!width || !height) return false;
-    updateRoutes();
+    if(updateRoutes() && autoFit) frameAll(focusId);
     if(!sceneDirty && cached && plantStateChanged(cached)) sceneDirty=true;
     const subtick=clamp(Number.isFinite(interpolationSeconds)?interpolationSeconds:0,0,1);
     const time=world.time+subtick;
@@ -718,7 +722,7 @@ export function createScene(canvas,world,handlers={}) {
       cached=null;lastDrawTime=-1;lastPresentation=-1;focus(null);
     },
     zoomBy(factor) {if (factor>0) zoom(factor);},
-    fit() {focus(null);},
+    fit(precomputed) {if(precomputed instanceof Map) updateRoutes(precomputed);focus(null);},
     focus, focusGroup:focus, focusNode:focus,
     select(id) {if(selected!==id) {selected=id;invalidate();}},
     setMode(next) {

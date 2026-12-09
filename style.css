@@ -284,3 +284,10 @@ dialog .workspace-options{display:grid;grid-template-columns:1fr}
 @media(max-width:380px){.time-controls button{padding-inline:4px}.control-bar .nav-tab{min-width:26px;padding-inline:4px}.control-bar .commands{gap:3px}.map-nav{gap:4px}.map-nav select{max-width:40%}}
 .ledger-parts{margin:0 0 5px 8px;padding-left:9px;border-left:1px solid var(--line)}
 .ledger-parts .kv{font-size:11px;color:var(--muted)}
+.layout-tools{position:absolute;top:12px;left:86px;max-width:calc(100% - 98px);display:flex;align-items:flex-start;flex-direction:column;gap:4px;pointer-events:none}
+.layout-buttons{display:flex;gap:4px;pointer-events:auto}
+.layout-buttons button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;min-height:32px;padding:0 8px;font-size:11px;white-space:nowrap;background:#20292cf5}
+.layout-buttons button i,.layout-buttons button i canvas{width:15px;height:15px}
+#layout-status,#layout-requirement{padding:4px 7px;border-radius:4px;background:#1a2225f5;color:#d4dcd7;font-size:11px;line-height:1.35}
+@media(max-width:1000px){#map-hint{top:73px}}
+@media(max-width:700px){.layout-buttons button{font-size:10px;padding-inline:6px}}

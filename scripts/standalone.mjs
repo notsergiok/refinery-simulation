@@ -8,6 +8,11 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const output = process.argv[2]
 if (!output) throw new Error('Укажите путь к выходному HTML-файлу.')
 
+const worker = await build({
+  absWorkingDir: root, entryPoints: ['scheme-layout-worker.mjs'], bundle: true,
+  format: 'iife', target: 'safari14', charset: 'utf8', write: false,
+})
+
 const [html, css, bundle] = await Promise.all([
   readFile(path.join(root, 'index.html'), 'utf8'),
   readFile(path.join(root, 'style.css'), 'utf8'),
@@ -20,7 +25,10 @@ const [html, css, bundle] = await Promise.all([
     target: 'safari14',
     // Prime the default plant's pipes once at build time. Browsers can open
     // directly on the same flowing plant, without simulating its startup.
-    define: { __REFINERY_START_JSON__: JSON.stringify(JSON.stringify(createWorld())) },
+    define: {
+      __REFINERY_START_JSON__: JSON.stringify(JSON.stringify(createWorld())),
+      __REFINERY_LAYOUT_WORKER__: JSON.stringify(worker.outputFiles[0].text),
+    },
     supported: { 'inline-script': true },
     charset: 'utf8',
     write: false,

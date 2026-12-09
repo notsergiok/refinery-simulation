@@ -5,6 +5,7 @@ import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
 import { createLibrary, escapeText } from './library-view.mjs';
 import { cards, offsites, cardById, offsiteById, streamLegend } from './catalog.mjs';
 import { createScene } from './canvas.mjs';
+import { createLayoutControls } from './layout-controls.mjs';
 import { utilityDemand } from './utility.mjs';
 import { createInspectorPreview } from './inspector-preview.mjs';
 import { renderConnections } from './connections-view.mjs';
@@ -40,6 +41,8 @@ const iconPaths = {
   book:'M2 4h7l3 2 3-2h7v15h-7l-3 2-3-2H2z M12 6v14',
   map:'M3 4h6v5H3z M15 15h6v5h-6z M6 9v8h9 M9 6h9v9',
   chart:'M3 4v16h18 M7 15l4-5 3 2 6-7',
+  arrange:'M2 4h6v5H2z M16 4h6v5h-6z M9 15h6v5H9z M5 9v3h14V9 M12 12v3',
+  undo:'M9 5L3 10l6 5 M4 10h10a6 6 0 0 1 0 12',
   clock:'M12 3a9 9 0 1 1-.01 0 M12 6v6l4 2',
   build:'M3 20l5-5 M7 13l4 4 M7 6l4-3 9 8-3 3-5-5-3 3-3-3z',
   pause:'M8 5v14 M16 5v14',play:'M7 4l12 8-12 8z',
@@ -73,6 +76,7 @@ function restore(site){
     if(saved?.version!==saveVersion || saved.scenario!==sites[site].scenario) return null;
     const w=saved.world, finite=Number.isFinite;
     const stock=a=>Array.isArray(a)&&a.length===MATERIALS.length&&a.every(v=>finite(v)&&v>=0);
+    const validSitePoint=n=>(n.siteX===undefined && n.siteY===undefined) || (finite(n.siteX) && finite(n.siteY));
     const validID=id=>typeof id==='string' && /^[a-zA-Z0-9._:-]+$/.test(id);
     const nonnegative=v=>finite(v)&&v>=0;
     if(!Array.isArray(w.nodes)||!Array.isArray(w.groups)||!Array.isArray(w.edges)||!stock(w.soldByMaterial)||!stock(w.inputByMaterial)||!stock(w.offsiteByMaterial))return null;
@@ -80,7 +84,7 @@ function restore(site){
     if(!counters.every(k=>nonnegative(w[k])))return null;
     if(!w.groups.every(g=>validID(g.id)&&finite(g.x)&&finite(g.y)&&g.width>0&&g.height>0))return null;
     const groupIds=new Set(w.groups.map(g=>g.id));
-    if(!w.nodes.every(n=>validID(n.id)&&(!n.groupId||groupIds.has(n.groupId))&&stock(n.stock)&&finite(n.x)&&finite(n.y)&&Array.isArray(n.inputs)&&Array.isArray(n.outputs)&&nonnegative(n.rate)&&nonnegative(n.setting)&&n.setting<=1))return null;
+    if(!w.nodes.every(n=>validID(n.id)&&(!n.groupId||groupIds.has(n.groupId))&&stock(n.stock)&&finite(n.x)&&finite(n.y)&&validSitePoint(n)&&Array.isArray(n.inputs)&&Array.isArray(n.outputs)&&nonnegative(n.rate)&&nonnegative(n.setting)&&n.setting<=1))return null;
     const ids=new Set(w.nodes.map(n=>n.id));
     if(!w.edges.every(e=>validID(e.id)&&ids.has(e.from)&&ids.has(e.to)&&Array.isArray(e.cells)&&e.cells.every(stock)))return null;
     const objects=[...w.groups,...w.nodes,...w.edges];
@@ -128,7 +132,7 @@ function requestFrame(){
   if(frameId===null)frameId=requestAnimationFrame(frame);
 }
 function invalidateMap(){mapDirty=true;requestFrame();}
-function changedScene(){updateThermalState(world);scene.invalidate?.();mapDirty=true;preview.invalidate();requestFrame();}
+function changedScene(){arrangement.topologyChanged();updateThermalState(world);scene.invalidate?.();mapDirty=true;preview.invalidate();requestFrame();}
 let wizard=null, category='process', referenceCategory='', inspectorOpen=false;
 const smallScreen=matchMedia('(max-width:740px)');
 function showInspector(show){
@@ -144,6 +148,7 @@ const scene=createScene($('plant'),world,{onNode:clickNode,onGroup:clickGroup,on
   onZoom(scale){setText($('zoom-value'),Math.round(scale*100)+'%');}
 });
 scene.select(selected);
+const arrangement=createLayoutControls(()=>world,routes=>{scene.fit(routes);invalidateMap();save();});
 const library=createLibrary((id,live)=>{
   category=offsiteById(id)?'offsite':'process';
   const type=live?({'1.02':'column','4.10':'cracker'})[id]:(offsiteById(id)?'offsite:':'card:')+id;
@@ -220,6 +225,7 @@ function build(on){
   setTool('select');
 }
 function setView(next){
+  if(next!=='scheme')arrangement.cancel();
   view=next;
   for(const name of ['scheme','balance','library']){
     $(name==='scheme'?'workspace':name).hidden=name!==next;
@@ -696,6 +702,7 @@ function updateSiteControls(){
 }
 function openSite(site){
   if(site===activeSite || !Object.prototype.hasOwnProperty.call(sites,site))return;
+  arrangement.reset();
   settleClock();save();stopScheduling();
   const record=restore(site);
   activeSite=site;
@@ -712,7 +719,7 @@ function openSite(site){
   $('map-hint').hidden=true;$('select-tool').classList.add('selected');$('pan-tool').classList.remove('selected');
   delete $('installation-select').dataset.revision;
   updateThermalState(world);
-  scene.setWorld(world);scene.select(selected);
+  scene.setWorld(world);scene.select(selected);arrangement.topologyChanged();
   updateSiteControls();updateTransport();showInspector(record?.inspectorOpen===true);
   setView('scheme');renderAside();
   lastClock=lastPhysics=lastThermal=performance.now();
@@ -853,7 +860,7 @@ function resumeClock(){
   suspended=false;lastClock=lastPhysics=performance.now();
   resetSamples();resetFps();preview.invalidate();invalidateMap();
 }
-window.addEventListener('pagehide',suspendClock);
+window.addEventListener('pagehide',()=>{arrangement.cancel();suspendClock();});
 window.addEventListener('pageshow',event=>{if(event.persisted && suspended)resumeClock();});
 document.addEventListener('visibilitychange',()=>document.hidden?suspendClock():resumeClock());
 function frame(now){

@@ -1,3 +1,5 @@
+import { optimizedCenterlines } from './optimized-routing.mjs';
+
 // Orthogonal tracks are reserved once per topology. Adjacent runs have a full
 // casing of clearance. Crossings get a jump on the later (upper) pipe.
 const PITCH=12;
@@ -234,19 +236,23 @@ function geometry(points,bridges) {
   return {points,spans,bridges,length,minX,minY,maxX,maxY};
 }
 
-export function layoutPipes(world) {
+export function layoutPipes(world,{mode=world.layoutRouting}={}) {
   const nodes=new Map(world.nodes.map(n=>[n.id,n]));
+  const optimized=mode==='optimized' ? optimizedCenterlines(world,nodes) : null;
   const ports=contacts(world,nodes), tracks=trackIndex(), earlier=[[],[]], routes=new Map();
   for(const e of world.edges) {
     const pair=ports.get(e.id);
     if(!pair) continue;
-    const [source,target]=pair, boxes=obstacles(world,source.node,target.node);
-    const stacked=source.side===target.side;
-    const guides=guide(source.start,target.start,boxes,tracks,stacked);
-    const line=reserve(guides,tracks,boxes);
-    const corners=simplify([source.anchor,...line,target.anchor]);
+    let centerline=optimized?.get(e.id);
+    if(!centerline) {
+      const [source,target]=pair, boxes=obstacles(world,source.node,target.node);
+      const stacked=source.side===target.side;
+      const guides=guide(source.start,target.start,boxes,tracks,stacked);
+      centerline=[source.anchor,...reserve(guides,tracks,boxes),target.anchor];
+    }
+    const corners=simplify(centerline);
     const jumps=jumpCrossings(corners,earlier);
-    routes.set(e.id,geometry(jumps.points,jumps.bridges));
+    routes.set(e.id,{...geometry(jumps.points,jumps.bridges),centerline:corners});
     for(let i=1;i<corners.length;i++) {
       const a=corners[i-1],b=corners[i];
       if(a[0]!==b[0] && a[1]!==b[1]) continue;

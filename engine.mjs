@@ -219,7 +219,7 @@ function selectedProducts(options, materials) {
 }
 
 function makePipe(world, a, b, kind, groupId, spec = {}) {
-  const length = Math.hypot(a.x - b.x, a.y - b.y);
+  const length = siteDistance(a,b);
   const transit = Math.max(4, length / 24);
   const materials = selectedProducts(transportable(a,b,kind),spec.materials);
   // Size dedicated hydrogen branches to their service. Otherwise the tiny
@@ -243,8 +243,12 @@ function makePipe(world, a, b, kind, groupId, spec = {}) {
   return edge;
 }
 
+function siteDistance(a,b) {
+  return Math.hypot((a.siteX ?? a.x)-(b.siteX ?? b.x),(a.siteY ?? a.y)-(b.siteY ?? b.y));
+}
+
 export function lineCost(from, to) {
-  return Math.round(10000 + Math.hypot(from.x-to.x,from.y-to.y)*90);
+  return Math.round(10000 + siteDistance(from,to)*90);
 }
 
 export function connect(world, from, to, kind = 'all', materials, options = {}) {

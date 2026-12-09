@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {layoutPipes} from './pipe-routing.mjs';
 import {createWorld} from './engine.mjs';
+import {measureLayout} from './layout-quality.mjs';
 
 function checkSeparated(routes) {
   const prior=[];
@@ -53,5 +54,47 @@ test('moving an occupied track keeps adjacent runs separated in a dense retrofit
     const from=site(),to=site();
     if(from!==to) edges.push({id:'L'+i,from,to});
   }
-  checkSeparated(layoutPipes({nodes,edges}));
+  const world={nodes,edges,groups:[]};
+  const classic=layoutPipes(world);
+  checkSeparated(classic);
+  const optimized=layoutPipes(world,{mode:'optimized'});
+  const quality=measureLayout(world,optimized);
+  assert.equal(quality.unroutedEdges,0);
+  assert.equal(quality.overlaps,0);
+  assert.ok(quality.intrusions<measureLayout(world,classic).intrusions);
+});
+
+
+test('optimized orthogonal routes separate parallel and reciprocal streams on both ends',()=>{
+  const world={groups:[],nodes:[{id:'a',x:0,y:0},{id:'b',x:440,y:0},{id:'barrier',x:220,y:0}],
+    edges:[['a','b'],['b','a'],['a','b'],['b','a']].map(([from,to],i)=>({id:'L'+i,from,to}))};
+  const routes=layoutPipes(world,{mode:'optimized'});
+  const quality=measureLayout(world,routes);
+  assert.equal(quality.unroutedEdges,0);
+  assert.equal(quality.intrusions,0);
+  assert.equal(quality.overlaps,0);
+  const sockets=new Set();
+  for(const e of world.edges) {
+    const path=routes.get(e.id).centerline;
+    const start=path[0],end=path[path.length-1];
+    assert.equal(start[0]<end[0],e.from==='a');
+    for(const [i,p] of path.entries()) if(i) assert.ok(p[0]===path[i-1][0] || p[1]===path[i-1][1]);
+    sockets.add((e.from==='a'?start:end).join(','));
+  }
+  assert.equal(sockets.size,world.edges.length);
+  const restored=JSON.parse(JSON.stringify({...world,layoutRouting:'optimized'}));
+  assert.deepEqual(layoutPipes(restored),routes);
+});
+
+test('a widely separated pair keeps a short orthogonal path around a third plot',()=>{
+  const group={id:'plant',x:450000,y:0,width:4000,height:8000};
+  const world={groups:[group],nodes:[{id:'start',x:0,y:0},{id:'stop',x:900000,y:0},
+    {id:'vessel',x:450000,y:0,groupId:'plant'}],edges:[{id:'long',from:'start',to:'stop'}]};
+  const route=layoutPipes(world,{mode:'optimized'}).get('long');
+  assert.ok(route.length<910000);
+  for(let i=1;i<route.centerline.length;i++) {
+    const [xa,ya]=route.centerline[i-1], [xb,yb]=route.centerline[i];
+    if(ya===yb && Math.abs(ya)<4000) assert.ok(Math.max(xa,xb)<=448000 || Math.min(xa,xb)>=452000);
+    if(xa===xb && Math.abs(xa-450000)<2000) assert.ok(Math.max(ya,yb)<=-4000 || Math.min(ya,yb)>=4000);
+  }
 });
