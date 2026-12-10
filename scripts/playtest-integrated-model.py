@@ -29,10 +29,10 @@ SAVE_KEY = 'fraktsiya.world.urals-dual-avt-5mt-v1'
 
 
 def saved(page):
-    stored = page.evaluate('key => localStorage.getItem(key)', SAVE_KEY)
-    assert stored, 'Демонстрационная площадка не сохранилась'
-    data = json.loads(stored)
-    return data['world'], len(stored.encode('utf-8'))
+    from browser_saves import read_browser_save
+    data = read_browser_save(page, SAVE_KEY)
+    assert data, 'Демонстрационная площадка не сохранилась'
+    return data['world'], len(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8'))
 
 
 def controls(ui, period, seconds):

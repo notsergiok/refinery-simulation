@@ -3,6 +3,8 @@
 // replaceable, while an existing process feed keeps first call on the source.
 import {GROUP_TYPES,MATERIALS,MATERIAL_PHASES,portMaterials,effectiveGroupOnline,connectionOptions,connect,lineCost} from './engine.mjs';
 
+import {dieselDispatchLanes} from './diesel-routing.mjs';
+
 export const DISPATCH_RESERVE_SHARE=.2;
 const EPS=1e-9;
 // A disconnected tank can supply a finite campaign. Size its branch against
@@ -70,7 +72,7 @@ function makeNetwork(world) {
   const role=new Map(),members=new Map();
   for(const n of world.nodes)if(groups.has(n.groupId))append(members,n.groupId,n);
   for(const [id,arr] of members){
-    const type=arr.some(n=>n.recipe)?'process':arr.some(n=>n.process==='source')?'import':
+    const type=GROUP_TYPES[groups.get(id).type]?.header?'header':arr.some(n=>n.recipe)?'process':arr.some(n=>n.process==='source')?'import':
       arr.some(n=>n.process==='sale'||n.process==='sink')?'dispatch':'buffer';
     role.set(id,type);
   }
@@ -82,7 +84,7 @@ function makeNetwork(world) {
     if(sourceRoles.has(k))return sourceRoles.get(k);
     if(visiting.has(k))return 'buffer';
     visiting.add(k);
-    let kind='buffer';
+    let kind=role.get(n.groupId)==='header'?'header':'buffer';
     if(n.recipe?.outputs.some(([i])=>i===m))kind='process';
     else if(n.process==='source')kind='import';
     else{
@@ -102,7 +104,8 @@ function makeNetwork(world) {
         let cap=capacity(node,m,dir);
         const spec=GROUP_TYPES[node.type];
         const coefficient=spec?.recipe?.[dir]?.find(([i])=>i===m)?.[1];
-        if(coefficient!=null)cap=Math.min(cap,spec.nominalRate*coefficient);
+        const installed=groups.get(node.groupId).sizing;
+        if(coefficient!=null)cap=Math.min(cap,(installed?installed.capacityTph/3600:spec.nominalRate)*coefficient);
         if(cap>EPS)ports[dir].set(key(node.id,m),{node,m,cap});
       }
     }
@@ -136,7 +139,7 @@ function makeNetwork(world) {
     for(const [id,g] of groups){
       const spec=GROUP_TYPES[g.type];
       if(!spec?.recipe)continue;
-      let extent=spec.nominalRate;
+      let extent=g.sizing?g.sizing.capacityTph/3600:spec.nominalRate;
       if(members.get(id)?.some(n=>n.recipe&&!enabled(n)))extent=0;
       const supplied=new Map();
       for(const n of members.get(id)||[])for(const m of portMaterials(n,'inputs')||[])
@@ -160,7 +163,7 @@ function makeNetwork(world) {
 // shared outlet treatment without relying on a transient, empty first cell.
 function allocate(installed,supply,demand) {
   const delivered=new Map(),received=new Map(),flow=new Map();
-  for(const tier of [0,1,2]){
+  for(const tier of [0,1,2,3,4,5]){
     const lines=installed.filter(l=>l.tier===tier);
     for(let pass=0;pass<12;pass++){
       const offers=new Map(),orders=new Map(),items=[];
@@ -200,10 +203,31 @@ function routeState(net,planned,diverted){
     const soft=net.role.get(to.groupId)==='dispatch'&&(!edge||edge.materials.length===1||edge.priority==='surplus');
     const priority=edge?.priority || r.priority;
     const count=edge?.materials.length || 1;
-    return {src:key(from.id,m),dst:key(to.id,m),from,to,m,edge,soft,
-      tier:soft||priority==='surplus'||diverted.has(edge?.id)?2:priority==='branch'?1:0,
+    const standby=edge?.headerInletPriority==='surplus';
+    const tier=soft||priority==='surplus'||diverted.has(edge?.id)?4+Number(standby):
+      (standby?2:0)+(priority==='branch'?1:0);
+    return {src:key(from.id,m),dst:key(to.id,m),from,to,m,edge,soft,tier,standby,
       limit:(edge?.throughput ?? r.rate)/count};
   });
+  // A through-header cannot consume its nominal capacity as fresh feed.
+  // Reserve only duties of plausible downstream users. An explicit line to
+  // storage or a buyer is also a destination; a new purchase for resale is not.
+  for(const [k,p] of net.ports.inputs){
+    if(net.role.get(p.node.groupId)!=='header')continue;
+    const external=installed.filter(l=>l.m===p.m && l.from.groupId===p.node.groupId);
+    const produced=installed.some(l=>l.m===p.m && l.to.groupId===p.node.groupId && net.sourceRole(l.from,p.m)==='process');
+    let downstream=0;
+    for(const target of net.ports.inputs.values()){
+      if(target.m!==p.m || target.node.groupId===p.node.groupId)continue;
+      const role=net.role.get(target.node.groupId);
+      if(role==='process'||produced && role==='dispatch'||external.some(l=>l.to===target.node))downstream+=target.cap;
+    }
+    // Before the first link is placed, a producing unit may provision a
+    // freshly built product header for an already installed dispatch terminal.
+    if(!downstream && !installed.some(l=>l.m===p.m && l.to.groupId===p.node.groupId))
+      for(const t of net.ports.inputs.values())if(t.m===p.m && net.role.get(t.node.groupId)==='dispatch')downstream+=t.cap;
+    demand.set(k,Math.min(p.cap,downstream));
+  }
   let state;
   // Propagate installed feeds through each reactor and its actual co-feeds.
   // This also resolves cascade plants and material recycles from a cold start.
@@ -215,9 +239,10 @@ function routeState(net,planned,diverted){
   }
   const normal=new Map(),processFlow=new Map(),sales=new Map(),salesLines=new Map(),outlets=new Set(),graph=new Map();
   const commercialOrigins=new Set(net.stored),boughtBuffers=new Set(),producedBuffers=new Set();
-  const receipts=new Map();
+  const receipts=new Map(),reserves=new Map();
   for(const l of installed){
     const q=state.flow.get(l)||0;
+    if(l.standby)add(reserves,l.src,Math.max(0,Math.min(l.limit,demand.get(l.dst)??0)-q));
     outlets.add(l.src);append(graph,key(l.from.groupId,l.m),l.to.groupId);
     add(receipts,key(l.to.groupId,l.m),q);
     if(l.soft){
@@ -227,46 +252,36 @@ function routeState(net,planned,diverted){
       add(processFlow,l.src,q);
       if(l.tier===0)add(normal,l.src,q);
     }
-    if(net.role.get(l.to.groupId)==='buffer' && q>EPS){
+    if(['buffer','header'].includes(net.role.get(l.to.groupId)) && q>EPS){
       const pool=key(l.to.groupId,l.m);
       if(net.sourceRole(l.from,l.m)==='process')producedBuffers.add(pool);
       if(net.sourceRole(l.from,l.m)==='import')boughtBuffers.add(pool);
     }
   }
-  for(const k of boughtBuffers)commercialOrigins.delete(k);
+  for(let pass=0;pass<net.groups.size;pass++){
+    let changed=false;
+    for(const l of installed){
+      if((state.flow.get(l)||0)<=EPS || !['header','buffer'].includes(net.role.get(l.to.groupId)))continue;
+      const src=key(l.from.groupId,l.m),dst=key(l.to.groupId,l.m);
+      for(const set of [boughtBuffers,producedBuffers])if(set.has(src)&&!set.has(dst)){set.add(dst);changed=true;}
+      if(net.stored.has(src) && !producedBuffers.has(dst)){producedBuffers.add(dst);changed=true;}
+    }
+    if(!changed)break;
+  }
   for(const k of producedBuffers)commercialOrigins.add(k);
+  for(const k of boughtBuffers)commercialOrigins.delete(k);
   const free=new Map(),reclaimable=new Map(),needed=new Map();
   for(const [k,cap] of supply){
     const left=cap-(state.delivered.get(k)||0),committed=(normal.get(k)||0);
     const reserve=DISPATCH_RESERVE_SHARE*Math.min(sales.get(k)||0,Math.max(0,cap-committed));
-    free.set(k,Math.max(0,left));
-    reclaimable.set(k,Math.max(0,cap-(processFlow.get(k)||0)-reserve));
+    const held=reserves.get(k)??0;
+    free.set(k,Math.max(0,left-held));
+    reclaimable.set(k,Math.max(0,cap-(processFlow.get(k)||0)-reserve-held));
   }
   for(const [k,cap] of demand)needed.set(k,Math.max(0,cap-(state.received.get(k)||0)));
   return {free,reclaimable,needed,salesLines,outlets,graph,commercialOrigins,receipts};
 }
 
-// Reserve a physical dispatch header for one quality lane. The material ID
-// alone is identical for ordinary and off-spec batches leaving a diesel park.
-function dieselDispatchLanes(world){
-  const splitParks=new Set(world.nodes.filter(n=>n.key==='dieselIndustrialOut').map(n=>n.groupId));
-  const splitRacks=new Set(world.nodes.filter(n=>n.key==='dieselIndustrialIn').map(n=>n.groupId));
-  const lane=n=>!splitParks.has(n.groupId)?null:n.key==='dieselOut'?'road':n.key==='dieselIndustrialOut'?'industrial':null;
-  const fixed=n=>!splitRacks.has(n.groupId)?null:n.key==='dieselIn'?'road':n.key==='dieselIndustrialIn'?'industrial':null;
-  const assigned=new Map(),nodes=new Map(world.nodes.map(n=>[n.id,n]));
-  function claim(a,b){
-    const l=lane(a);
-    if(l && GROUP_TYPES[b.type]?.boundaryMode==='dispatch'){
-      const old=assigned.get(b.id);
-      assigned.set(b.id,!old||old===l?l:'mixed');
-    }
-  }
-  for(const e of world.edges)if(!e.groupId && nodes.has(e.from)&&nodes.has(e.to))claim(nodes.get(e.from),nodes.get(e.to));
-  return {claim,compatible(a,b){
-    const despatch=fixed(b)??assigned.get(b.id);
-    return !despatch || lane(a)===despatch;
-  }};
-}
 export function planProcessRoutes(world,groupOrId=null){
   const selected=lookup(world,groupOrId);
   const routes=[],diverted=new Set(),missingInputs=[];
@@ -276,20 +291,23 @@ export function planProcessRoutes(world,groupOrId=null){
   for(const p of net.ports.inputs.values())append(inputs,p.m,p);
   for(const a of net.ports.outputs.values())for(const b of inputs.get(a.m)||[]){
     const from=a.node,to=b.node,m=a.m,s=from.groupId,d=to.groupId;
-    if(s===d || selected && selected.id!==s && selected.id!==d || !lanes.compatible(from,to))continue;
+    if(s===d || selected && selected.id!==s && selected.id!==d || !lanes.compatible(from,to,m))continue;
     const fromRole=net.sourceRole(from,m),toRole=net.role.get(d);
-    if(fromRole==='buffer'&&toRole==='buffer'||fromRole==='import'&&toRole!=='process')continue;
+    if(fromRole==='buffer'&&toRole==='buffer'||fromRole==='header'&&toRole==='header')continue;
+    if(fromRole==='import' && toRole!=='process'){
+      if(toRole!=='header' || !(inputs.get(m)||[]).some(p=>net.role.get(p.node.groupId)==='process'))continue;
+    }
     if(net.used.has(pairKey(from.id,to.id,m)))continue;
     const cost=lineCost(from,to);
     candidates.push({from,to,material:m,kind:MATERIAL_PHASES[m],fromRole,toRole,cost,src:key(from.id,m),dst:key(to.id,m)});
   }
   // A fed storage park is the logical offtake for an established processing
   // chain. Fresh process production outranks purchased makeup of the same grade.
-  const destOrder={process:0,buffer:1,dispatch:2},srcOrder={buffer:0,process:1,import:2};
+  const destOrder={header:0,process:1,buffer:2,dispatch:3},srcOrder={header:0,buffer:1,process:2,import:3};
   candidates.sort((a,b)=>destOrder[a.toRole]-destOrder[b.toRole] || srcOrder[a.fromRole]-srcOrder[b.fromRole] ||
     a.cost-b.cost || a.from.id.localeCompare(b.from.id) || a.to.id.localeCompare(b.to.id) || a.material-b.material);
   // New tank deliveries unlock their discharge pumps in the following round.
-  const possibleLocal=new Set(candidates.filter(r=>r.fromRole==='process'||r.fromRole==='buffer').map(r=>r.dst));
+  const possibleLocal=new Set(candidates.filter(r=>r.fromRole!=='import').map(r=>r.dst));
   const plannedPairs=new Map();
   let allowAlternativePurchases=false,lastState;
   for(let pass=0;pass<Math.max(6,net.groups.size*3);pass++){
@@ -299,15 +317,20 @@ export function planProcessRoutes(world,groupOrId=null){
       const {from,to,material:m,src,dst,fromRole,toRole}=r;
       const pk=pairKey(from.id,to.id,m);
       const prior=plannedPairs.get(pk);
-      if(net.used.has(pk)&&!prior || !lanes.compatible(from,to))continue;
+      if(net.used.has(pk)&&!prior || !lanes.compatible(from,to,m))continue;
       if(fromRole==='import'&&possibleLocal.has(dst)&&!allowAlternativePurchases)continue;
-      if(fromRole==='buffer'&&toRole==='dispatch'&&!state.commercialOrigins.has(key(from.groupId,m)))continue;
+      if((fromRole==='buffer'||fromRole==='header')&&toRole==='dispatch'&&!state.commercialOrigins.has(key(from.groupId,m)))continue;
       // Reject a circuit only for this medium. Recovered hydrogen flowing
       // back from a downstream unit is compatible with supplying its oil feed.
       if(reachesMaterial(state.graph,to.groupId,from.groupId,m))continue;
       const free=state.free.get(src)||0;
       const room=toRole==='process'?state.reclaimable.get(src)||0:free;
       let needed=state.needed.get(dst)||0;
+      if(toRole==='header' && fromRole==='import'){
+        const use=(inputs.get(m)||[]).filter(p=>net.role.get(p.node.groupId)==='process')
+          .reduce((sum,p)=>sum+(state.needed.get(key(p.node.id,m))||0),0);
+        needed=Math.min(needed,use);
+      }
       const recipe=GROUP_TYPES[to.type]?.recipe;
       if(recipe && m!==recipe.inputs[0][0]){
         const [base,ratio]=recipe.inputs[0];
@@ -323,11 +346,11 @@ export function planProcessRoutes(world,groupOrId=null){
       const sales=state.salesLines.get(src)||[];
       if(toRole==='process')for(const edge of sales)
         if(edge.priority!=='surplus'||rate>free+EPS)diverted.add(edge.id);
-      const priority=toRole==='dispatch'?'surplus':state.outlets.has(src)?'branch':undefined;
+      const priority=toRole==='dispatch'?'surplus':fromRole!=='header' && state.outlets.has(src)?'branch':undefined;
       if(prior)prior.rate+=rate;
       else{
         const line={...r,rate,priority};
-        routes.push(line);plannedPairs.set(pk,line);lanes.claim(from,to);
+        routes.push(line);plannedPairs.set(pk,line);lanes.claim(from,to,m);
       }
       net.used.add(pk);state.outlets.add(src);
       append(state.graph,key(from.groupId,m),to.groupId);
@@ -348,7 +371,7 @@ export function planProcessRoutes(world,groupOrId=null){
   for(const l of [...net.existing,...routes])add(outletCounts,key(l.from.id,l.material),1);
   for(const r of routes){
     const unshared=outletCounts.get(r.src)===1;
-    r.throughput=unshared?Math.max(r.rate,Math.min(net.ports.outputs.get(r.src).cap,net.ports.inputs.get(r.dst).cap)):r.rate;
+    r.throughput=unshared||r.fromRole==='header'||r.toRole==='header'?Math.max(r.rate,Math.min(net.ports.outputs.get(r.src).cap,net.ports.inputs.get(r.dst).cap)):r.rate;
   }
   if(selected && net.role.get(selected.id)==='process'){
     for(const p of net.ports.inputs.values())
@@ -358,6 +381,33 @@ export function planProcessRoutes(world,groupOrId=null){
   const plan=result(routes.length?'ready':'none');
   if(plan.cost>world.cash)plan.status='budget';
   return plan;
+}
+
+// A reserve line costs capital even when current demand is already met.
+// Offer it separately, for an occupied inlet with one independent duty source.
+export function planBackupFeeds(world,groupOrId){
+  const group=lookup(world,groupOrId);
+  if(!group || !effectiveGroupOnline(world,group))return [];
+  const net=makeNetwork(world),state=routeState(net,[],new Set()),lanes=dieselDispatchLanes(world),routes=[];
+  for(const [dst,{node:to,m,cap}] of net.ports.inputs){
+    if(to.groupId!==group.id || !['process','header'].includes(net.role.get(group.id)))continue;
+    const existing=net.existing.filter(l=>l.to===to && l.material===m);
+    if(existing.length!==1 || existing[0].edge.materials.length!==1 || existing[0].edge.headerInletPriority==='surplus')continue;
+    for(const [src,{node:from,m:offered}] of net.ports.outputs){
+      if(offered!==m || from.groupId===group.id || from.groupId===existing[0].from.groupId)continue;
+      if(net.used.has(pairKey(from.id,to.id,m)) || !lanes.compatible(from,to,m) || reachesMaterial(state.graph,to.groupId,from.groupId,m))continue;
+      const rate=Math.min(cap,state.free.get(src)??0);
+      if(rate<=EPS)continue;
+      routes.push({from,to,material:m,rate,kind:MATERIAL_PHASES[m],cost:lineCost(from,to),origin:net.sourceRole(from,m),dst});
+    }
+  }
+  return routes.sort((a,b)=>a.dst.localeCompare(b.dst) || (a.origin==='import')-(b.origin==='import') || b.rate-a.rate || a.cost-b.cost);
+}
+
+export function connectBackupFeed(world,groupId,fromId,toId,material){
+  const route=planBackupFeeds(world,groupId).find(r=>r.from.id===fromId && r.to.id===toId && r.material===material);
+  if(!route)throw new Error('Подача резерва изменилась. Проверьте подключения.');
+  return connect(world,fromId,toId,route.kind,[material],{throughput:route.rate,receiptPriority:'surplus'});
 }
 
 export function applyProcessRoutes(world,groupOrId=null){

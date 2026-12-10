@@ -4,6 +4,7 @@
 import { SCENARIO_GROUPS, START_GROUPS, START_LINKS } from './scenario-plant.mjs';
 import { PROCESS_TYPES } from './process-catalog.mjs';
 import { physicalCardGroups } from './process-plant.mjs';
+import {headerGroups} from './plant-headers.mjs';
 import { processBoundaries } from './process-boundaries.mjs';
 
 const crude = [0];
@@ -111,6 +112,7 @@ export const GROUP_TYPES = {
   column: legacy.column,
   cracker: legacy.cracker,
   ...processBoundaries,
+  ...headerGroups,
   ...physicalCardGroups(PROCESS_TYPES),
 };
 export const INITIAL_GROUPS = START_GROUPS;

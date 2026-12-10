@@ -35,7 +35,7 @@ a { color: var(--accent); text-underline-offset: 3px }
 select { padding: 6px 8px; min-width: 0; max-width: 100%; cursor: pointer }
 summary { cursor: pointer }
 ::selection { color: #052027; background: var(--accent) }
-button.action, #place-nearby { color: #0b2430; background: var(--accent); border-color: var(--accent); font-weight: 700 }
+button.action, #place-nearby,#place-config { color: #0b2430; background: var(--accent); border-color: var(--accent); font-weight: 700 }
 button.action:hover:not(:disabled), #place-nearby:hover { background: #8af0fa; border-color: #8af0fa }
 button.action.on,button.action.on:hover { color: #e4ddff; background: #383056; border-color: #897bc7 }
 i[data-icon] { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 17px; height: 17px; font-style: normal }
@@ -104,7 +104,7 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width:
 #layout-status,#layout-requirement,#fps-readout { padding: 4px 7px; color: var(--body); background: #111d30f5; border: 1px solid var(--line); border-radius: 4px; font: 11px/1.35 var(--sans) }
 #fps-readout { position: absolute; right: 12px; bottom: 52px; pointer-events: none; font: 10px var(--mono) }
 #map-hint { position: absolute; left: 59px; top: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: min(45%,355px); padding: 7px 9px; border: 1px solid #356575; border-radius: 6px; background: #10313df5; color: #d8f8fc; font-size: 12px; pointer-events: none }
-#place-nearby { min-height: 26px; pointer-events: auto; font-size: 11px }
+#place-nearby,#place-config { min-height: 26px; pointer-events: auto; font-size: 11px }
 #empty-site { position: absolute; left: 50%; top: 48%; transform: translate(-50%,-50%); width: 275px; max-width: 82%; padding: 21px 17px; text-align: center; background: #121f31f8; border: 1px solid #354c65; border-radius: 10px; box-shadow: 0 14px 40px #02071155 }
 #empty-site h2 { font-size: 20px; letter-spacing: -.035em } #empty-site p { margin: 5px 0 15px; font-size: 12px; color: var(--muted) }
 .map-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; padding: 3px 14px; border-top: 1px solid var(--line); background: #0e1828 }
@@ -245,11 +245,11 @@ dialog dt { margin-top: 13px; color: var(--accent); font-weight: 600 }
 .time-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-top: 16px }
 .time-fields select { width: 100%; height: 34px; font-size: 13px }
 .workspace-options { display: grid; gap: 7px }
-.workspace-options button:nth-child(-n+2) { display: grid; gap: 3px; justify-content: stretch; padding: 11px 12px; text-align: left; border-radius: 7px }
+.workspace-options .site-choice { display: grid; gap: 3px; justify-content: stretch; padding: 11px 12px; text-align: left; border-radius: 7px }
 .workspace-options button small { color: var(--muted); font-size: 11px; font-weight: 450 }
 .workspace-options button[aria-current="true"] { border-color: #347d89; background: var(--accent-soft); opacity: 1 }
 .workspace-options button[aria-current="true"] strong { color: var(--accent) }
-.workspace-options button:last-child { justify-self: end; margin-top: 3px }
+
 .danger { background: #392332; border-color: #74435b }
 #toast { position: fixed; z-index: 8; bottom: 35px; left: 50%; transform: translateX(-50%); max-width: 90vw; padding: 8px 13px; color: #d3faff; background: #13323f; border: 1px solid #37808c; border-radius: 6px; font-size: 12px; box-shadow: 0 4px 18px #01081180 }
 
@@ -339,3 +339,21 @@ select,#installation-select {
 #period-ledger table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums }
 #period-ledger td,#period-ledger th { padding:7px 8px; border-bottom:1px solid var(--line); text-align:left }
 #period-ledger th { color:var(--muted); font-size:11px }
+
+#workspace-menu{max-width:min(28vw,210px);overflow:hidden;text-overflow:ellipsis}
+#site-list{display:grid;gap:6px;max-height:50vh;overflow:auto}
+.site-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px}
+.site-choice{min-width:0}.site-choice strong{white-space:normal;overflow-wrap:anywhere}
+.site-remove,[data-remove-installation]{color:#ffb1b8}
+.dialog-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;margin-top:8px}
+#capacity-dialog{width:min(540px,94vw)}
+#site-create-dialog form,#capacity-dialog form{display:grid;justify-content:stretch;gap:9px}
+.capacity-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.equipment-scroll{max-height:32vh;overflow:auto}.equipment-ratings{width:100%;border-collapse:collapse;font-size:12px}
+.equipment-ratings th,.equipment-ratings td{padding:5px;border-bottom:1px solid var(--line-soft);text-align:right;font-variant-numeric:tabular-nums}
+.equipment-ratings th:first-child{text-align:left;font-weight:450}.equipment-ratings thead th{color:var(--muted)}
+.build-design{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:8px;padding:8px;border:1px solid var(--line);border-radius:6px}
+.build-design span{flex-basis:100%}.build-design small{color:var(--muted)}
+.header-branch{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;margin:5px 0;font-size:12px}
+.model-report-button{margin:8px 0}
+.equipment-ratings th small{display:block;color:var(--muted);font-size:10px;font-weight:400}

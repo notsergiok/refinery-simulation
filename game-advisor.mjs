@@ -5,7 +5,7 @@ import {recommendNext,recommendAfter} from './model/planning.mjs';
 import {makeStream,mixStreams} from './model/quality.mjs';
 import {quoteSale} from './game-market.mjs';
 import {inspectProductPark} from './game-product-park.mjs';
-import {planProcessRoutes,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
+import {planProcessRoutes,planBackupFeeds,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
 
 const EPS=1e-6;
 const hour=3600;
@@ -365,6 +365,15 @@ export function gameAdvice(world,groupId=null){
   }
   const lines=plan.routes.map(r=>routeChoice(world,snapshot,plan,r,groupId)).filter(Boolean);
   for(const r of lines.slice(0,group?3:2))take(r);
+  if(group){
+    const backup=planBackupFeeds(world,group).find(r=>r.cost<=world.cash && !lines.some(l=>l.action.to===r.to.id && l.action.material===r.material));
+    if(backup){
+      const supplier=snapshot.groups.get(backup.from.groupId);
+      take({title:'Резервная подача · '+MATERIALS[backup.material],origin:'Надёжность снабжения',material:keys[backup.material],cost:backup.cost,
+        reason:'При остановке основной подачи «'+supplier.label+'» сможет подать до '+tph(backup.rate*hour)+' на вход «'+backup.to.label+'».',
+        action:{kind:'connect',groupId:group.id,from:backup.from.id,to:backup.to.id,material:backup.material,routeKind:backup.kind,receiptPriority:'surplus'}});
+    }
+  }
   const park=group && inspectProductPark(world,group.id,inventoryQuality);
   if(park && park.strategy==='separate' && park.blend.stream){
     take({title:'Дозировать две партии ДТ',origin:'Анализ запасов',

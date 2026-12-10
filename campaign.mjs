@@ -1,11 +1,13 @@
 // Averaged production campaigns. Stoichiometric extents are fitted to measured
 // one-second operations subject to material conservation on each connected
 // material network. A positive storage trend can continue only to its limit.
+import {postMoney} from './game-money.mjs';
 import {recordProcessing,recordTransaction} from './game-ledger.mjs';
 import {inventoryQuality,receiveQuality,rawQuality,productQuality,mixedAssay,supplyQuality,passport} from './game-transport.mjs';
 import {processWork} from './game-transport-process.mjs';
 import {saleOffer} from './game-transport-market.mjs';
-import {startSampling,sampledSales,sampledReaction} from './game-transport-sample.mjs';
+import {startSampling,sampledSales,sampledReaction,sampledOffsite,sampleAssay} from './game-transport-sample.mjs';
+import {fittedPipeFlows} from './campaign-flow.mjs';
 import {fitSaleGrades} from './game-transport-constraints.mjs';
 import {fitToCapacity} from './campaign-fit.mjs';
 
@@ -79,65 +81,6 @@ function sample(net) {
   };
 }
 
-// A material island may have one-way branches. Check that fitted unit
-// transactions can actually be routed, without reversing a valve or sharing
-// more pipe capacity between grades than the pipe can deliver.
-function canRoute(supplies, arcs) {
-  const N=supplies.length, source=N, sink=N+1;
-  const g=Array.from({length:N+2},()=>[]);
-  function link(a,b,room) {
-    const forward={to:b,room,reverse:g[b].length}, back={to:a,room:0,reverse:g[a].length};
-    g[a].push(forward);g[b].push(back);
-  }
-  let needed=0;
-  for(let i=0;i<N;i++) {
-    if(supplies[i]>0) link(source,i,supplies[i]);
-    if(supplies[i]<0) {link(i,sink,-supplies[i]);needed-=supplies[i];}
-  }
-  if(needed<1e-10) return true;
-  for(const [a,b,room] of arcs) link(a,b,room);
-  const tolerance=1e-9*Math.max(1,needed);
-  let shipped=0;
-  while(needed-shipped>tolerance) {
-    const via=Array(N+2).fill(-1), chosen=Array(N+2), queue=[source]; via[source]=source;
-    for(let i=0;i<queue.length && via[sink]===-1;i++) {
-      const current=queue[i];
-      for(const path of g[current]) if(path.room>1e-12 && via[path.to]===-1) {
-        via[path.to]=current;chosen[path.to]=path;queue.push(path.to);
-      }
-    }
-    if(via[sink]===-1) return false;
-    let increment=needed-shipped;
-    for(let i=sink;i!==source;i=via[i]) increment=Math.min(increment,chosen[i].room);
-    for(let i=sink;i!==source;i=via[i]) {
-      chosen[i].room-=increment;g[i][chosen[i].reverse].room+=increment;
-    }
-    shipped+=increment;
-  }
-  return true;
-}
-
-function routable(net,columns,start,end,period) {
-  const balance=Array.from({length:net.count},()=>new Float64Array(net.index.size));
-  const arcs=balance.map(()=>[]);
-  for(const c of columns) {
-    const n=net.index.get(c.node ?? c.store.n);
-    if(c.store) balance[c.i][n]-=c.sign*c.fitted;
-    else if(c.recipe) {
-      for(const [i,q] of c.recipe.inputs) balance[i][n]-=q*c.fitted;
-      for(const [i,q] of c.recipe.outputs) balance[i][n]+=q*c.fitted;
-    } else balance[c.m][n]+=(c.node.process==='source'?1:-1)*c.fitted;
-  }
-  net.graph.pipes.forEach((p,j)=>{
-    const observed=end.deliveries[j].map((v,k)=>v-start.deliveries[j][k]),all=total(observed);
-    if(all<=1e-12) return;
-    for(let i=0;i<p.materials.length;i++) if(observed[i]>0)
-      arcs[p.materials[i]].push([net.index.get(p.source),net.index.get(p.dest),
-        p.edge.throughput*period*observed[i]/all]);
-  });
-  return balance.every((b,i)=>canRoute(b,arcs[i]));
-}
-
 // A growing buffer receives a real assay during repeated operation. Apply
 // the measured inlet blend to its added tonnes instead of scaling up old stock.
 function incomingQuality(net,store,i) {
@@ -169,6 +112,7 @@ function profile(net,start,end,prev,period,allowStorage) {
         const measured=sampledReaction(tx.node);
         c.recipe=measured?.recipe??tx.node.recipe;
         c.energy=measured?.energy;
+        c.assays=measured?.assays;
         c.basis=total(c.recipe.inputs.map(([,v])=>v));
         c.terms=[...c.recipe.inputs.map(([m,v])=>[net.key(c.node,m),-v]),
           ...c.recipe.outputs.map(([m,v])=>[net.key(c.node,m),v]),
@@ -181,6 +125,7 @@ function profile(net,start,end,prev,period,allowStorage) {
         }
         c.salePrice=total(c.lots.map(l=>l.share*l.offer.pricePerTonne));
       }
+      if(c.node?.process==='sink')c.offsiteAssay=sampledOffsite(c.node,c.m)??rawQuality(c.node,c.m);
       if(c.node?.type==='blend' && c.node.key==='mixer' && c.recipe?.inputs.length===2){
         // A variable-ratio gasoline mixer meters each inlet independently.
         // Tying them to the transient sample ratio makes stationarity
@@ -242,8 +187,8 @@ function profile(net,start,end,prev,period,allowStorage) {
       || a.tbpFractions && b.tbpFractions && a.tbpFractions.some((v,i)=>Math.abs(v-b.tbpFractions[i])>.001);
 
   }));
-  const reachable=routable(net,columns,start,end,period);
-  return {columns,changes,drift,period,reachable,changingQuality,distortion:distortion/scale,unsettled:Math.max(0,moving-measuredNet)/scale,
+  const transfers=fittedPipeFlows(net,columns,start,end,period),reachable=transfers!==null;
+  return {columns,changes,drift,period,reachable,transfers,changingQuality,distortion:distortion/scale,unsettled:Math.max(0,moving-measuredNet)/scale,
     travel:end.travel.map((v,i)=>v-start.travel[i]),
     lineTravel:end.lineTravel.map((a,i)=>a.map((v,k)=>v-start.lineTravel[i][k]))};
 }
@@ -276,14 +221,15 @@ function localBalance(net,p,start,end,period,prices,cash) {
     const flows=end.deliveries[j].map((v,k)=>v-start.deliveries[j][k]),all=total(flows);
     for(let k=0;k<flows.length;k++) if(flows[k]>1e-12) {
       const m=pipe.materials[k];
-      lines.push({amount:flows[k],limit:pipe.edge.throughput*flows[k]/all,
+      lines.push({pipe,k,m,amount:flows[k],limit:pipe.edge.throughput*flows[k]/all,
         terms:[[key(pipe.source,m),-1],[key(pipe.dest,m),1]]});
     }
   });
   const variables=[...jobs,...lines];
   const fitted=fitToCapacity(variables,period);
   jobs.forEach((c,i)=>c.fitted=fitted[i]);
-  return {...p,columns:jobs,changes:new Map(),reachable:true,cash:undefined};
+  const transfers=lines.map((l,i)=>({pipe:l.pipe,k:l.k,m:l.m,intake:fitted[i+jobs.length],delivery:fitted[i+jobs.length]}));
+  return {...p,columns:jobs,transfers,changes:new Map(),reachable:true,cash:undefined};
 }
 
 function cycleCash(profile,prices) {
@@ -330,23 +276,31 @@ function apply(w,net,p,count,prices) {
       const legacy=c.recipe.energyKWhPerT??0;
       w.generatedKWh=(w.generatedKWh??0)+amount*(c.energy?.generatedKWh??Math.max(0,legacy));
       w.consumedKWh=(w.consumedKWh??0)+amount*(c.energy?.electricityKWh??Math.max(0,-legacy));
-      recordProcessing(w,c,amount,c.energy);
+      recordProcessing(w,c,amount,c.energy,c.assays);
       if(c.recipe.distillation) w.distilledTonnes+=amount*(c.recipe.primaryBasis??c.recipe.inputs[0][1]);
     } else {
       n.boundaryByMaterial[c.m]+=amount;
       if(n.process==='source') {
         w.input+=amount;w.inputByMaterial[c.m]+=amount;
-        recordTransaction(w,'received',c.m,amount,amount*(n.price??prices[c.m]),n);
+        recordTransaction(w,'received',c.m,amount,amount*(n.price??prices[c.m]),n,null,supplyQuality(n));
       }
       else if(n.process==='sale') {
         w.sold+=amount;w.soldByMaterial[c.m]+=amount;n.soldTonnes+=amount;
         for(const lot of c.lots)recordTransaction(w,'sold',c.m,amount*lot.share,amount*lot.share*lot.offer.pricePerTonne,n,lot.offer,lot.batch);
       }
-      else {w.offsite+=amount;w.offsiteByMaterial[c.m]+=amount;recordTransaction(w,'offsite',c.m,amount,0,n);}
+      else {w.offsite+=amount;w.offsiteByMaterial[c.m]+=amount;recordTransaction(w,'offsite',c.m,amount,0,n,null,c.offsiteAssay);}
     }
   }
-  w.cash=Math.max(0,w.cash+p.cash.net*count);
-  w.purchases+=p.cash.purchases*count; w.operating+=p.cash.operating*count; w.revenue+=p.cash.revenue*count;
+  const income=p.cash.revenue*count,purchases=p.cash.purchases*count,operating=p.cash.operating*count;
+  postMoney(w,'cash',income-purchases-operating);
+  postMoney(w,'purchases',purchases);
+  postMoney(w,'operating',operating);
+  postMoney(w,'revenue',income);
+  for(const flow of p.transfers){
+    const {pipe,m,intake,delivery}=flow;
+    if(intake>0)pipe.history?.(m,intake*count,flow.inAssay,'in');
+    if(delivery>0)pipe.history?.(m,delivery*count,flow.outAssay,'out');
+  }
   net.graph.stations.forEach(({node},i)=>node.travel+=p.travel[i]*count);
   net.graph.pipes.forEach(({edge},i)=>p.lineTravel[i].forEach((v,k)=>edge.travel[k]+=v*count));
   w.time+=p.period*count;
@@ -401,6 +355,10 @@ export function advanceCampaign(w,seconds,graph,step,prices) {
     }
     c.previous=p.drift; c.start=end; c.taken=0;c.attempts++;
     if(p.reachable && (!p.changingQuality || c.attempts>=8) && (p.distortion<0.015 && p.unsettled<0.025 || p.fallback)) {
+      for(const flow of p.transfers){
+        flow.inAssay=sampleAssay(flow.pipe.samples.in[flow.k]);
+        flow.outAssay=sampleAssay(flow.pipe.samples.out[flow.k]);
+      }
       c.profile=p;
       // Periodically remeasure even a stationary campaign. A still evolving
       // fallback gets short projections and hence more frequent physical samples.

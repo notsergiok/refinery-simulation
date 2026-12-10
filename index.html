@@ -33,7 +33,7 @@
           <output id="fps-readout" hidden aria-live="off" title="Отрисованные кадры карты за секунду"></output>
           <div class="map-zoom"><button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button><span id="zoom-value" class="mono">100%</span><button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button><button id="fit" title="Показать весь завод" aria-label="Показать весь завод"><i data-icon="fit"></i></button></div>
           <div id="empty-site" hidden><h2>Пустая площадка</h2><p>Разместите первый комплект оборудования.</p><button id="empty-build" class="action">Открыть строительство</button></div>
-          <div id="map-hint" hidden><span id="hint-text"></span><button id="place-nearby" hidden>Разместить рядом</button></div>
+          <div id="map-hint" hidden><span id="hint-text"></span><button id="place-config" hidden>Мощность</button><button id="place-nearby" hidden>Разместить рядом</button></div>
         </div>
         <footer class="map-footer">
           <div class="legend" id="legend" aria-label="Условные обозначения"></div>
@@ -89,10 +89,27 @@
   <dialog id="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-title">
     <h2 id="workspace-title">Площадки</h2><p>У каждой площадки своя схема, свой баланс и свои часы.</p>
     <form method="dialog" class="workspace-options">
-      <button value="demo" id="open-demo"><strong>Демонстрационный НПЗ</strong><small>Действующий завод на нефти Urals</small></button>
-      <button value="empty" id="open-empty"><strong>Своя площадка</strong><small>Строительство с нуля · стартовый капитал 1 млрд ₽</small></button>
-      <button value="cancel">Закрыть</button>
+      <div id="site-list"></div>
+      <div class="dialog-actions"><button value="new" id="site-create" class="action">Добавить площадку</button><button value="cancel">Закрыть</button></div>
     </form>
+  </dialog>
+  <dialog id="capacity-dialog" aria-labelledby="capacity-title">
+    <h2 id="capacity-title">Проектная мощность</h2><p id="capacity-basis"></p>
+    <form method="dialog"><div class="capacity-fields">
+      <label class="model-field">Типовая мощность<select id="capacity-preset"></select></label>
+      <label class="model-field">Проектный расход, т/ч<input id="capacity-value" type="number" step="any" required></label></div>
+      <p id="capacity-summary" role="status"></p><div id="capacity-equipment"></div>
+      <div class="dialog-actions"><button value="apply" id="capacity-confirm" class="action">Применить</button><button value="cancel" formnovalidate>Отмена</button></div></form>
+  </dialog>
+  <dialog id="site-create-dialog" aria-labelledby="site-create-title">
+    <h2 id="site-create-title">Новая площадка</h2>
+    <form method="dialog"><label class="model-field">Название<input id="site-name" required maxlength="80" autocomplete="off"></label>
+      <label class="model-field">Начальная схема<select id="site-template"><option value="empty">С нуля · 1 млрд ₽</option><option value="demo">НПЗ на нефти Urals · 5 млн т/год</option></select></label>
+      <div class="dialog-actions"><button id="site-create-confirm" value="create" class="action">Создать</button><button value="cancel" formnovalidate>Отмена</button></div>
+    </form>
+  </dialog>
+  <dialog id="site-delete-dialog" aria-labelledby="site-delete-title">
+    <h2 id="site-delete-title">Удаление площадки</h2><p id="site-delete-info"></p><form method="dialog"><div class="dialog-actions"><button value="cancel">Отмена</button><button id="site-delete-confirm" value="remove" class="danger">Удалить площадку</button></div></form>
   </dialog>
   <dialog id="remove-dialog" role="dialog" aria-modal="true" aria-labelledby="remove-title"><h2 id="remove-title">Демонтаж</h2><p id="remove-info"></p><form method="dialog"><button value="cancel">Отмена</button><button value="remove" class="danger">Демонтировать</button></form></dialog>
 </body>

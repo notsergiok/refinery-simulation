@@ -1,4 +1,4 @@
-import {planProcessRoutes,applyProcessRoutes,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
+import {planProcessRoutes,applyProcessRoutes,planBackupFeeds,connectBackupFeed,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
 import { GROUP_TYPES, MATERIALS, MATERIAL_PHASES, connectionOptions, connect, redirectMaterial, removeEdge, lineCost, portMaterials } from './engine.mjs';
 
 const lineLabels = {gas:'Газопровод', liquid:'Жидкостная линия', heavy:'Линия тяжёлого продукта', solid:'Транспорт твёрдого продукта'};
@@ -75,7 +75,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     (direct || previousLine?'':'<div class="wizard-actions"><button class="action" id="auto-connect-process">Автоподключение</button></div><p id="auto-connect-description" class="quiet"></p>')+
     (direct?'':'<div class="build-subtabs"><button id="incoming-routes">Входы</button><button id="outgoing-routes">Выходы</button></div>')+
     '<div class="wizard-form"><label>Аппарат установки<select id="local-port"></select></label><label>Среда<select id="pipe-material"></select></label><label id="remote-group-label"><span></span><select id="remote-group"></select></label><label>Аппарат подключения<select id="remote-port"></select></label></div>'+
-    '<div id="port-status"></div><p class="quiet" id="path-description"></p><div class="wizard-actions"><button class="action" id="connect-route">Соединить</button><button id="finish-connections">Готово</button></div><div id="connection-batch"></div><div id="connected-paths"></div>';
+    '<div id="backup-supply"></div><label id="receipt-choice" hidden>Режим подачи<select id="receipt-priority"><option value="normal">Совместная подача</option><option value="surplus">Резерв при недостатке основной подачи</option></select></label><div id="port-status"></div><p class="quiet" id="path-description"></p><div class="wizard-actions"><button class="action" id="connect-route">Соединить</button><button id="finish-connections">Готово</button></div><div id="connection-batch"></div><div id="connected-paths"></div>';
   mountAdvisor(panel,group);
   byId('connection-title').textContent=group.label+' · '+group.id;
   byId('close-connections').onclick=onClose;byId('finish-connections').onclick=onClose;
@@ -95,6 +95,27 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
       }catch(error){onError(error.message);}
     };
   }
+  if(incoming && !previousLine){
+    const choices=planBackupFeeds(world,group);
+    if(choices.length){
+      const section=document.createElement('details'),head=document.createElement('summary');
+      head.textContent='Подключить резервного поставщика';section.className='recipe';section.append(head);
+      const select=document.createElement('select');select.setAttribute('aria-label','Поставщик резервной подачи и получатель');
+      for(const [i,r] of choices.entries()){
+        const producer=world.groups.find(g=>g.id===r.from.groupId);
+        select.add(new Option(MATERIALS[r.material]+' · '+producer.label+' ('+producer.id+') → '+r.to.label+' · до '+format.format(r.rate*3600)+' т/ч',String(i)));
+      }
+      const button=document.createElement('button');
+      const refresh=()=>{const r=choices[Number(select.value)];button.textContent='Проложить резервную линию · '+format.format(r.cost)+' ₽';button.disabled=world.cash<r.cost;};
+      select.onchange=refresh;refresh();
+      button.onclick=()=>{
+        const r=choices[Number(select.value)];
+        try{beforeChange();const edge=connectBackupFeed(world,group.id,r.from.id,r.to.id,r.material);edge.label=MATERIALS[r.material];onConnected(edge,'Подключён резерв');redraw();}
+        catch(error){onError(error.message);}
+      };
+      section.append(select,button);byId('backup-supply').append(section);
+    }
+  }
   if(!direct){
     for(const [id,direction] of [['incoming-routes','in'],['outgoing-routes','out']]){
       const button=byId(id);
@@ -104,6 +125,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
   }
   const action=byId('connect-route'),local=byId('local-port'),material=byId('pipe-material'),neighbour=byId('remote-group'),port=byId('remote-port');
   const description=byId('path-description');
+  if(direct?.receiptPriority==='surplus')byId('receipt-priority').value='surplus';
   byId('remote-group-label').querySelector('span').textContent=incoming?'Установка-источник':'Установка-получатель';
   const label=node=>node.label+' · '+node.id;
   const groups=new Map(world.groups.map(g=>[g.id,g]));
@@ -138,7 +160,9 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
       for(const line of lines){
         const row=document.createElement('p'), a=byNode.get(line.from), b=byNode.get(line.to);
         const media=line.materials.map(i=>MATERIALS[i]).join(', ');
-        row.className='quiet';row.textContent=media+' · '+groups.get(a.groupId).label+' / '+a.label+' → '+groups.get(b.groupId).label+' / '+b.label;
+        row.className='quiet';row.textContent=line.id+' · '+media+' · '+groups.get(a.groupId).label+' ('+a.groupId+') / '+a.label+' ('+a.id+') → '+
+          groups.get(b.groupId).label+' ('+b.groupId+') / '+b.label+' ('+b.id+')'+(line.headerInletPriority==='surplus'?' · Резервная подача':'')+
+          (line.priority==='surplus'?' · Отвод второй очереди':'');
         details.append(row);
         const controls=document.createElement('div');controls.className='wizard-actions';
         if(!incoming && !previousLine){
@@ -205,6 +229,12 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     if(previousLine) action.textContent='Перенаправить поток';
     else if(world.edges.some(edge=>!edge.groupId && edge.from===route.from.id && edge.materials.includes(route.i)))
       description.textContent+=' У источника уже есть получатель. Новая линия разделит поток между выходами.';
+    const feeders=world.edges.filter(e=>!e.groupId && e.to===route.to.id && e.materials?.includes(route.i));
+    const metered=feeders.every(e=>e.materials.length===1);
+    byId('receipt-choice').hidden=Boolean(previousLine) || !feeders.length || !metered;
+    if(feeders.length && !previousLine)description.textContent+=metered?
+      ' К этому входу уже подведена независимая линия. Совместные подачи делят приём, резерв покрывает его свободную часть.':
+      ' На этот вход также подаётся многокомпонентный поток. Новая линия добавит выбранный сорт.';
     action.title='Проложить линию для среды «'+MATERIALS[route.i]+'»';
     showBatch();
   }
@@ -229,7 +259,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
       }
       beforeChange();
       const edge=previousLine?redirectMaterial(world,previousLine.id,route.i,route.to.id,route.kind):
-        connect(world,route.from.id,route.to.id,route.kind,[route.i]);
+        connect(world,route.from.id,route.to.id,route.kind,[route.i],byId('receipt-choice').hidden?{}:{receiptPriority:byId('receipt-priority').value});
       edge.label=MATERIALS[route.i];editor.replaceEdgeId=null;
       onConnected(edge,previousLine?'Перенаправлено':'Подключено');
       if(direct)onClose();

@@ -29,9 +29,11 @@ URL = 'https://refinery-network-playtest.invalid/'
 KEY = {'demo': 'fraktsiya.world.urals-dual-avt-5mt-v1', 'empty': 'fraktsiya.world.empty-layout-v1'}
 
 
+from browser_saves import read_browser_save
+
 def record(page, site):
     """Read the game's normal save after a user action, solely for verification."""
-    return page.evaluate('key => JSON.parse(localStorage.getItem(key))', KEY[site])
+    return read_browser_save(page, KEY[site])
 
 
 def by_id(items):

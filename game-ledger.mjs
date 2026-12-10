@@ -4,6 +4,9 @@
 import {M,MATERIALS} from './scenario-data.mjs';
 import {inventoryQuality} from './game-transport.mjs';
 
+import {DAY_SECONDS,PERIOD_SECONDS,createCalendar,rotateCalendar,calendarPeriods,calendarSlice} from './game-history-archive.mjs';
+import {createScopeBook,createScopeBucket,captureScopes,mergeScopeBucket,reportScope,listScopes,bindScopePipe,recordScopeProcessing,recordScopeTransaction} from './game-scope-history.mjs';
+export {DAY_SECONDS};
 export const MONTH_SECONDS=30*86400;
 export const YEAR_SECONDS=12*MONTH_SECONDS;
 const materialCount=MATERIALS.length;
@@ -68,10 +71,27 @@ function capture(world){
   for(const e of world.edges)for(let k=0;k<e.cells.length;k++)scan(e,e.cells[k],k);
   return {stock,quality,tanks,money:Object.fromEntries(cashFields.map(k=>[k,world[k]??0]))};
 }
-function openMonth(world,opening){
-  return {index:Math.floor(world.time/MONTH_SECONDS),start:world.time,end:null,opening,closing:null,
-    quantities:Object.fromEntries(fields.map(f=>[f,{}])),sales:[],purchaseRubles:{},thermalBasisT:0,energy:Object.fromEntries(energyFields.map(k=>[k,0]))};
+function newPlantData(){
+  return {quantities:Object.fromEntries(fields.map(f=>[f,{}])),sales:[],purchaseRubles:{},thermalBasisT:0,energy:{}};
 }
+function newData(){return {plant:newPlantData(),scope:createScopeBucket()};}
+function snapshot(world,book){return {plant:capture(world),scope:captureScopes(world,book.scopes)};}
+function mergePlant(dst,src,legacyMonth){
+  for(const field of fields)for(const [i,t] of Object.entries(src.quantities[field]))credit(dst.quantities[field],i,t);
+  for(const [i,t] of Object.entries(src.purchaseRubles??{}))credit(dst.purchaseRubles,i,t);
+  for(const [k,v] of Object.entries(src.energy))credit(dst.energy,k,v);
+  dst.thermalBasisT+=src.thermalBasisT??0;
+  for(const source of src.sales){
+    const monthIndex=source.monthIndex??legacyMonth,key=monthIndex+'|'+source.key;
+    let index=lotIndexes.get(dst);if(!index){index=new Map();lotIndexes.set(dst,index);}
+    let lot=index.get(key);
+    if(!lot){lot={...source,monthIndex,sample:{...source.sample}};dst.sales.push(lot);index.set(key,lot);continue;}
+    lot.tonnes+=source.tonnes;lot.revenue+=source.revenue;
+    lot.minPrice=Math.min(lot.minPrice,source.minPrice);lot.maxPrice=Math.max(lot.maxPrice,source.maxPrice);
+    for(const [k,q] of Object.entries(source.sample))lot.sample[k]+=q;
+  }
+}
+function mergeData(dst,src){mergePlant(dst.plant,src.plant);mergeScopeBucket(dst.scope,src.scope);}
 const acceptedBooks=new WeakSet();
 function readableBook(book,time){
   if(book?.version!==1||!Number.isFinite(book.startedAt)||!Array.isArray(book.months)||!book.months.length)return false;
@@ -87,32 +107,54 @@ function readableBook(book,time){
   }
   return true;
 }
-export function resetLedger(world){
-  const month=openMonth(world,capture(world));
-  world.periodLedger={version:1,startedAt:world.time,months:[month]};acceptedBooks.add(world.periodLedger);return month;
+function archiveAdapter(world,book){
+  // Older scenario tools inspect this monthly sales view directly. It stays
+  // non-enumerable so saves do not duplicate any of the archived evidence.
+  Object.defineProperty(book,'months',{configurable:true,get(){
+    return ledgerPeriods(world,'month').map(index=>{
+      const detail=slice(world,'month',index),older=legacyRows(book,'month',index);
+      const {data,opening,closing,start,end}=plantInterval(detail,older);
+      const closed=detail?detail.closed:end>=(index+1)*MONTH_SECONDS;
+      return {...data,index,opening,start,closing:closed?closing:null,end:closed?end:null};
+    });
+  }});
+  acceptedBooks.add(book);
+}
+function initialize(world,legacy){
+  const book={version:2,startedAt:legacy?.startedAt??world.time,scopes:createScopeBook()};
+  if(legacy){
+    book.legacyMonths=legacy.months.slice();
+    const last=book.legacyMonths.at(-1);
+    if(last&&!last.closing){last.closing=capture(world);last.end=world.time;}
+  }
+  book.calendar=createCalendar(world.time,snapshot(world,book),newData);
+  world.periodLedger=book;archiveAdapter(world,book);return book.calendar.open.day.data;
+}
+export function resetLedger(world){return initialize(world,null);}
+function validCalendar(book){
+  const c=book?.calendar;
+  return book?.version===2&&!!book.scopes&&c?.version===1&&Number.isFinite(c.startedAt)&&
+    Object.keys(PERIOD_SECONDS).every(k=>Number.isSafeInteger(c.open?.[k]?.index)&&c.open[k].data?.scope&&
+      c.open[k].data.plant?.quantities?.received&&Array.isArray(c.closed?.[k])&&c.snapshots?.[c.open[k].start]);
 }
 export function beginLedger(world){
   const book=world.periodLedger;
   if(!book)return resetLedger(world);
   if(!acceptedBooks.has(book)){
-    if(!readableBook(book,world.time))return resetLedger(world);
-    acceptedBooks.add(book);
+    if(readableBook(book,world.time))return initialize(world,book);
+    if(!validCalendar(book))return resetLedger(world);
+    archiveAdapter(world,book);
   }
-  const old=book.months[book.months.length-1],index=Math.floor(world.time/MONTH_SECONDS);
-  if(old.index===index)return old;
-  if(old.index>index)return resetLedger(world);
-  const snapshot=capture(world);
-  old.end=Math.min((old.index+1)*MONTH_SECONDS,world.time);old.closing=snapshot;
-  const current=openMonth(world,snapshot);book.months.push(current);return current;
+  const cal=book.calendar,now=Math.floor(world.time/DAY_SECONDS);
+  if(now<cal.open.day.index)return resetLedger(world);
+  if(cal.open.day.index!==now)rotateCalendar(cal,world.time,snapshot(world,book),newData,mergeData);
+  return cal.open.day.data;
 }
-function current(world){
-  const b=world.periodLedger,month=b?.months?.[b.months.length-1];
-  return month?.index===Math.floor(world.time/MONTH_SECONDS)?month:beginLedger(world);
-}
+function current(world){return world.periodLedger?.calendar?.open?.day?.data??beginLedger(world);}
 function credit(account,i,q){account[i]=(account[i]??0)+q;}
 
 const lotIndexes=new WeakMap();
-function lotFor(month,material,node,quote){
+function lotFor(month,material,node,quote,monthIndex){
   const terminalId=node?.id??'',marketId=quote?.marketId??'unclassified';
   const grade=quote?.grade??(['roadDiesel','roadGasoline'].includes(marketId)?'standard':
     ['industrialDistillate','industrialGasoline'].includes(marketId)?'off-spec':marketId==='offsite'?'offsite':quote?.eligible===true||marketId==='component'?'component':'unclassified');
@@ -125,7 +167,7 @@ function lotFor(month,material,node,quote){
   }
   let lot=index.get(key);
   if(!lot){
-    lot={key,material,terminalId,terminal:node?.label??terminalId,marketId,channel:quote?.channel??'Без классификации',
+    lot={key,monthIndex,material,terminalId,terminal:node?.label??terminalId,marketId,channel:quote?.channel??'Без классификации',
       grade,reason:quote?.reason??null,tonnes:0,revenue:0,minPrice:null,maxPrice:null,sample:qualitySample()};
     month.sales.push(lot);index.set(key,lot);
   }
@@ -133,20 +175,22 @@ function lotFor(month,material,node,quote){
 }
 export function recordTransaction(world,category,material,tonnes,rubles=0,node=null,quote=null,stream=null){
   if(!(tonnes>0))return;
-  const month=current(world);
+  const data=current(world),month=data.plant;
+  recordScopeTransaction(world,world.periodLedger.scopes,data.scope,category,material,tonnes,node,stream??quote?.quality);
   credit(month.quantities[category],material,tonnes);
   if(category==='received')credit(month.purchaseRubles??={},material,rubles);
   if(category!=='sold')return;
-  const lot=lotFor(month,material,node,quote);
+  const lot=lotFor(month,material,node,quote,Math.floor(world.time/MONTH_SECONDS));
   lot.tonnes+=tonnes;lot.revenue+=rubles;
   const price=rubles/tonnes;
   lot.minPrice=lot.minPrice==null?price:Math.min(price,lot.minPrice);
   lot.maxPrice=lot.maxPrice==null?price:Math.max(price,lot.maxPrice);
   takeSample(lot.sample,stream??quote?.quality,tonnes);
 }
-export function recordProcessing(world,node,extent,energyPerT){
+export function recordProcessing(world,node,extent,energyPerT,assays){
   if(!(extent>0))return;
-  const month=current(world),r=node.recipe;
+  const data=current(world),month=data.plant,r=node.recipe;
+  recordScopeProcessing(world,world.periodLedger.scopes,data.scope,node,extent,energyPerT,assays);
   for(const [m,q] of r.inputs)credit(month.quantities.consumed,m,q*extent);
   for(const [m,q] of r.outputs)credit(month.quantities.produced,m,q*extent);
   if(energyPerT){
@@ -154,8 +198,8 @@ export function recordProcessing(world,node,extent,energyPerT){
     if(energyPerT.boundaryInputKWh!=null)month.thermalBasisT+=extent;
   }else{
     const signed=r.energyKWhPerT??0;
-    if(signed>0)month.energy.generatedKWh+=signed*extent;
-    if(signed<0)month.energy.electricityKWh-=signed*extent;
+    if(signed>0)credit(month.energy,'generatedKWh',signed*extent);
+    if(signed<0)credit(month.energy,'electricityKWh',-signed*extent);
   }
 }
 
@@ -167,9 +211,9 @@ export function advanceLedgerTime(world,seconds,integrate){
   let left=seconds,exactSeconds=0,projectedSeconds=0;
   beginLedger(world);
   while(left>0){
-    const until=(Math.floor(world.time/MONTH_SECONDS)+1)*MONTH_SECONDS-world.time-(world.remainder??0);
+    const until=(Math.floor(world.time/DAY_SECONDS)+1)*DAY_SECONDS-world.time-(world.remainder??0);
     const h=Math.min(left,until);
-    if(!(h>0))throw new Error('Не удалось определить границу месяца');
+    if(!(h>0))throw new Error('Не удалось определить границу суток');
     const r=integrate(h);
     exactSeconds+=r?.exactSeconds??0;projectedSeconds+=r?.projectedSeconds??0;
     left-=h;beginLedger(world);
@@ -177,25 +221,61 @@ export function advanceLedgerTime(world,seconds,integrate){
   return {exactSeconds,projectedSeconds};
 }
 
-export function ledgerPeriods(world,kind='month'){
-  if(kind!=='month'&&kind!=='year')throw new RangeError('Неизвестный вид периода');
-  beginLedger(world);
-  const out=[];
-  for(const m of world.periodLedger.months){
-    const i=kind==='year'?Math.floor(m.index/12):m.index;
-    if(out.at(-1)!==i)out.push(i);
-  }
-  return out;
+function legacyRows(book,kind,index){
+  if(kind!=='month'&&kind!=='year')return [];
+  return (book.legacyMonths??[]).filter(m=>index==null||(kind==='year'?Math.floor(m.index/12):m.index)===index);
 }
-export function periodReport(world,kind='month',index){
-  const periods=ledgerPeriods(world,kind);
-  index??=periods.at(-1);
-  if(!periods.includes(index))return null;
-  const months=world.periodLedger.months.filter(m=>(kind==='year'?Math.floor(m.index/12):m.index)===index);
-  const first=months[0],last=months[months.length-1];
-  const closing=last.closing??capture(world),opening=first.opening;
-  const start=first.start,end=last.end??world.time;
-  const span=kind==='year'?YEAR_SECONDS:MONTH_SECONDS,periodStart=index*span;
+function slice(world,kind,index){
+  const book=world.periodLedger;
+  return calendarSlice(book.calendar,kind,index,world.time,()=>snapshot(world,book));
+}
+const plantScope={id:'plant',kind:'plant',level:'plant',label:'Весь завод'};
+function publicScope(s){return {...s,level:s.kind==='group'?'installation':s.kind};}
+function asScope(id){return typeof id==='string'?id:id?.nodeId?'process:'+id.nodeId:id?.groupId?'group:'+id.groupId:'plant';}
+function checkKind(kind){if(!Object.hasOwn(PERIOD_SECONDS,kind))throw new RangeError('Неизвестный вид периода');}
+export function ledgerPeriods(world,kind='month',scopeId='plant'){
+  checkKind(kind);beginLedger(world);
+  const book=world.periodLedger;
+  const rows=calendarPeriods(book.calendar,kind);
+  if(asScope(scopeId)==='plant')return [...new Set([...legacyRows(book,kind).map(m=>kind==='year'?Math.floor(m.index/12):m.index),...rows])].sort((a,b)=>a-b);
+  return rows.filter(i=>ledgerScopes(world,kind,i).some(s=>s.id===asScope(scopeId)));
+}
+export function ledgerScopes(world,kind='month',index){
+  const periods=ledgerPeriods(world,kind);index??=periods.at(-1);
+  const detail=slice(world,kind,index);
+  if(!detail)return periods.includes(index)?[plantScope]:[];
+  const records=listScopes(world.periodLedger.scopes,detail.opening.scope,detail.closing.scope,detail.data.map(d=>d.scope));
+  return [plantScope,...records.filter(r=>r.id!=='plant').map(publicScope)];
+}
+export function ledgerRetention(world){
+  beginLedger(world);return {startedAt:world.periodLedger.calendar.startedAt,
+    retained:Object.fromEntries(Object.keys(PERIOD_SECONDS).map(k=>[k,calendarPeriods(world.periodLedger.calendar,k)]))};
+}
+function plantInterval(detail,older){
+  const data=newPlantData();
+  for(const month of older)mergePlant(data,month,month.index);
+  if(detail)for(const bucket of detail.data)mergePlant(data,bucket.plant);
+  return {data,opening:older[0]?.opening??detail.opening.plant,closing:detail?.closing.plant??older.at(-1).closing,
+    start:older[0]?.start??detail.start,end:detail?.end??older.at(-1).end};
+}
+export function periodReport(world,kind='month',index,scopeId='plant'){
+  checkKind(kind);beginLedger(world);
+  index??=world.periodLedger.calendar.open[kind].index;scopeId=asScope(scopeId);
+  const book=world.periodLedger,detail=slice(world,kind,index),older=legacyRows(book,kind,index);
+  if(!detail&&!older.length)return null;
+  const span=PERIOD_SECONDS[kind],periodStart=index*span,periodEnd=periodStart+span;
+  const scopeCoverage=detail?{start:detail.start,end:detail.end,partial:detail.start!==periodStart||detail.end!==periodEnd}:null;
+  const context={kind,index,periodStart,periodEnd,startedAt:book.startedAt,scopeCoverage};
+  if(scopeId!=='plant'){
+    if(!detail)return null;
+    const buckets=detail.data.map(d=>d.scope),scopes=listScopes(book.scopes,detail.opening.scope,detail.closing.scope,buckets);
+    const scope=scopes.find(s=>s.id===scopeId);if(!scope)return null;
+    const report=reportScope(book.scopes,scopeId,detail.opening.scope,detail.closing.scope,buckets);
+    if(!report)return null;
+    return {...report,...context,scope:publicScope(scope),start:detail.start,end:detail.end,closed:detail.closed,partial:scopeCoverage.partial};
+  }
+  const {data:merged,opening,closing,start,end}=plantInterval(detail,older);
+  const months=[merged];
   const tables=Object.fromEntries(fields.map(k=>[k,quantities()])),purchaseRubles=quantities();
   const energy=Object.fromEntries(energyFields.map(k=>[k,0])),sales=[];
   for(const month of months){
@@ -203,7 +283,7 @@ export function periodReport(world,kind='month',index){
     for(const [i,q] of Object.entries(month.purchaseRubles??{}))purchaseRubles[i]+=q;
     for(const k of energyFields)energy[k]+=month.energy[k]??0;
     for(const l of month.sales)sales.push({material:l.material,marketId:l.marketId,channel:l.channel,grade:l.grade,reason:l.reason,
-      terminal:l.terminal,terminalId:l.terminalId,monthIndex:month.index,tonnes:l.tonnes,revenue:l.revenue,
+      terminal:l.terminal,terminalId:l.terminalId,monthIndex:l.monthIndex,tonnes:l.tonnes,revenue:l.revenue,
       unitPrice:l.revenue/l.tonnes,minPrice:l.minPrice,maxPrice:l.maxPrice,quality:sampleValues(l.sample),
       sampledTonnes:l.sample.mass});
   }
@@ -225,7 +305,26 @@ export function periodReport(world,kind='month',index){
   money.residual=money.netCash-money.operatingResult+money.construction;
   energy.netElectricityKWh=energy.electricityKWh-energy.generatedKWh;
   energy.thermalBasisT=months.reduce((s,m)=>s+(m.thermalBasisT??0),0);
-  return {kind,index,start,end,periodStart,periodEnd:periodStart+span,
-    partial:start!==periodStart||end!==periodStart+span,startedAt:world.periodLedger.startedAt,
-    closed:last.closing!==null,sales,materials,tanks:closing.tanks??[],energy,balance,money};
+  const scoped=detail?reportScope(book.scopes,'plant',detail.opening.scope,detail.closing.scope,detail.data.map(d=>d.scope)):null;
+  const detailedRows=new Map((scoped?.materials??[]).map(r=>[r.material,r]));
+  for(const row of materials){
+    const extra=detailedRows.get(row.material);
+    if(extra){const {residual,...more}=extra;for(const [k,v] of Object.entries(more))if(!(k in row))row[k]=v;}
+    row.incoming??=0;row.outgoing??=0;
+  }
+  return {...context,start,end,scope:plantScope,streams:scoped?.streams??[],partial:start!==periodStart||end!==periodEnd,
+    closed:detail?detail.closed:end>=periodEnd,sales,materials,tanks:closing.tanks??[],energy,balance,money};
+}
+export function bindPipeHistory(world,edge,from,to){
+  if(edge.kind==='design'||!edge.id||!from||!to)return null;
+  beginLedger(world);
+  let book=world.periodLedger,put=bindScopePipe(book.scopes,edge,from,to,world);
+  return (material,tonnes,quality,side)=>{
+    if(book!==world.periodLedger){book=world.periodLedger;put=bindScopePipe(book.scopes,edge,from,to,world);}
+    put(book.calendar.open.day.data.scope,material,tonnes,quality,side);
+  };
+}
+export function recordPipeFlow(world,edge,from,to,material,tonnes,quality,side){
+  if(!(tonnes>0))return;
+  const put=bindPipeHistory(world,edge,from,to);if(put)put(material,tonnes,quality,side);
 }

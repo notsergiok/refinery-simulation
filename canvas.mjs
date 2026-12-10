@@ -342,7 +342,8 @@ export function createScene(canvas,world,handlers={}) {
       if(scale>.72 || chosen || hover?.node===n.id) {
         ctx.font=nameFont;
         let line='';
-        for(const word of (n.label || TYPES[n.type]?.label || n.type).split(' ')) {
+        const label=(n.label || TYPES[n.type]?.label || n.type)+(n.equipmentCount>1?' ×'+n.equipmentCount:'');
+        for(const word of label.split(' ')) {
           const joined=line?line+' '+word:word;
           if(line && rows.length===0 && ctx.measureText(joined).width>maxWidth) {rows.push(line);line=word;}
           else line=joined;

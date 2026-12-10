@@ -109,7 +109,8 @@ def measure(world, page):
 def saved_game(page, site):
     scenario = 'empty-layout-v1' if site == 'built' else 'urals-dual-avt-5mt-v1'
     # Read the game's own autosave after the UI has saved; never seed a layout here.
-    return page.evaluate("scenario => JSON.parse(localStorage.getItem('fraktsiya.world.'+scenario)).world", scenario)
+    from browser_saves import read_browser_save
+    return read_browser_save(page, 'fraktsiya.world.'+scenario)['world']
 
 
 def positions(world):

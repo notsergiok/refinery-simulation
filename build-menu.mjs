@@ -4,6 +4,17 @@ import {PROCESS_TYPES,PROCESS_FEED_CLASSES,BUILTIN_BUILD_CLASSES} from './proces
 import {boundaryOptions} from './process-boundaries.mjs';
 import {escapeText} from './inspector-notes.mjs';
 
+import {sizingOptions,quoteProcessSize} from './game-sizing.mjs';
+import {headerOptions} from './plant-headers.mjs';
+const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const minimumCosts=new Map();
+function affordableFloor(type,standardCost){
+  if(!minimumCosts.has(type)){
+    const o=sizingOptions(type);
+    minimumCosts.set(type,o?quoteProcessSize(type,o.minTph).cost:standardCost);
+  }
+  return minimumCosts.get(type);
+}
 const sections={primary:'Первичная переработка',secondary:'Вторичная переработка',blending:'Смешение'};
 const categories={process:'Установки',storage:'Парки',offsite:'ОЗХ',lines:'Линии'};
 const money=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
@@ -15,16 +26,17 @@ function choices(id,label,options,selected){
 }
 
 function row(type,label,cost,tool,cash,code=''){
-  return '<button class="palette-item'+(tool===type?' active':'')+'" data-build="'+escapeText(type)+'" data-price="'+cost+'"'+(cash<cost?' disabled':'')+'>'+
+  const threshold=affordableFloor(type,cost);
+  return '<button class="palette-item'+(tool===type?' active':'')+'" data-build="'+escapeText(type)+'" data-price="'+threshold+'"'+(cash<threshold?' disabled':'')+'>'+
     '<span>'+escapeText(label)+(code?'<small class="build-code">'+escapeText(code)+'</small>':'')+'</span><small>'+money.format(cost)+' ₽</small></button>';
 }
 
 export function createBuildMenu(){
-  let category='process',section='primary',feed='',service='operating',boundary='import',boundaryType='',search='';
+  let category='process',section='primary',feed='',service='operating',boundary='import',boundaryType='',headerType='header:hydrogen',search='';
   function selectCategory(next){
     category=next;search='';
   }
-  function render(panel,world,tool,{setTool,setLine,connectSite,pipeNames,pipeKind,removeId,onRemove}){
+  function render(panel,world,tool,{setTool,setLine,connectSite,pipeNames,pipeKind,removeId,onRemove,buildCapacity,onSize}){
     const tabs=Object.entries(categories).map(([key,title])=>'<button data-category="'+key+'" class="'+(key===category?'active':'')+'" aria-pressed="'+(key===category)+'">'+title+'</button>').join('');
     let filters='',intro='',entries=[];
     const builtin=(where)=>Object.entries(BUILTIN_BUILD_CLASSES).filter(([type,c])=>c.section===where && GROUP_TYPES[type])
@@ -66,13 +78,28 @@ export function createBuildMenu(){
         intro='<p class="quiet terminal-price">Обслуживаемые установки можно назначить в инспекторе размещённого объекта.</p>';
       }
     }
+    const header=headerOptions.find(h=>h.type===headerType)??headerOptions[0];
+    const headerPicker=category==='lines'&&header?'<section class="model-section"><h3>Сбор и распределение</h3>'+
+      choices('header-material','Материал',headerOptions.map(h=>[h.type,h.label]),header.type)+row(header.type,GROUP_TYPES[header.type].label,header.cost,tool,world.cash)+
+      '<p class="quiet">Каждая подводящая и отводящая ветвь подключается своей линией.</p></section>':'';
+    const sizing=sizingOptions(tool),quote=sizing?quoteProcessSize(tool,buildCapacity):null;
+    const design=quote?'<div class="build-design"><span>'+escapeText(GROUP_TYPES[tool].label)+'</span><button id="build-capacity">Мощность · '+
+      number.format(quote.capacityTph)+' т/ч</button><small>'+money.format(quote.cost)+' ₽</small></div>':'';
     const lines='<div class="line-tools">'+Object.entries(pipeNames).map(([kind,label])=>'<button data-line="'+kind+'" class="'+(tool==='connect'&&pipeKind===kind?'active':'')+'">'+escapeText(label)+'</button>').join('')+'</div><p class="quiet">Выберите на карте аппарат-отправитель и аппарат-получатель.</p>';
     const searchable=category!=='lines' && !(category==='offsite' && service==='boundaries');
-    panel.innerHTML='<div class="build-global"><button id="connect-site">Соединить площадку</button></div><div class="build-categories">'+tabs+'</div>'+filters+
+    panel.innerHTML=design+'<div class="build-global"><button id="connect-site">Соединить площадку</button></div><div class="build-categories">'+tabs+'</div>'+filters+
       (searchable?'<input id="build-search" class="build-search" type="search" aria-label="Поиск в текущем разделе" placeholder="Найти в этом разделе…" value="'+escapeText(search)+'">':'')+
-      (category==='lines'?lines:intro+'<div id="build-items"></div>')+
+      (category==='lines'?lines+headerPicker:intro+'<div id="build-items"></div>')+
       '<div class="group"><button id="demolish">Демонтировать объект</button>'+
       (tool==='delete'&&removeId?'<button id="remove-current">Демонтировать выбранный объект · '+escapeText(removeId)+'</button>':'')+'</div>';
+    const configure=panel.querySelector('#build-capacity');
+    if(configure)configure.onclick=onSize;
+    if(category==='lines'){
+      const picker=panel.querySelector('#header-material');
+      picker.onchange=()=>{headerType=picker.value;setTool('select');};
+      const headerButton=panel.querySelector('button[data-build]');
+      if(headerButton)headerButton.onclick=()=>setTool(headerButton.dataset.build);
+    }
     const items=panel.querySelector('#build-items');
     function list(){
       if(!items)return;
@@ -104,6 +131,7 @@ export function createBuildMenu(){
     if(remove)remove.onclick=()=>onRemove(removeId);
   }
   function selectProcess(type){
+    if(type.startsWith('header:')){selectCategory('lines');headerType=type;return;}
     if(GROUP_TYPES[type]?.boundary){
       selectCategory('offsite');
       service='boundaries';boundary=GROUP_TYPES[type].boundaryMode;boundaryType=type;
