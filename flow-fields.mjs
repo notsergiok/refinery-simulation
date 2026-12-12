@@ -22,6 +22,13 @@ export function flowPhase(object, visualTime, relativeRate, channel=0) {
   return wave.phase;
 }
 
+// Forecast snapshots replace model objects, including unchanged physical
+// pipes and vessels. Their presentation clock continues along the same line.
+export function inheritFlowPhase(previous,next) {
+  const state=previous && clockState.get(previous);
+  if(state && previous!==next)clockState.set(next,state);
+}
+
 // Width is the actual mass fraction. Soft transitions and thermal shading are
 // visual cues and never feed back into the inventory.
 export function materialBands(stock, allowed) {
@@ -67,14 +74,39 @@ export function meshPath(points, step=4) {
 
 // A connected longitudinal wave with a steep leading face and a longer tail.
 // A single path stroke paints the whole wave, independent of plant tonnage.
+const meshPaint=new WeakMap();
 export function flowWave(ctx,mesh,phase,width,color,offset=0,wavelength=16) {
-  if(mesh.length<2) return;
-  ctx.beginPath();
-  for(let i=0;i<mesh.length;i++) {
-    const p=mesh[i], a=(p.d/wavelength-phase)*Math.PI*2;
-    const crest=width*(.72*Math.sin(a)-.22*Math.sin(2*a));
-    const x=p.x+p.nx*(offset+crest), y=p.y+p.ny*(offset+crest);
-    if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  if(mesh.length<2)return;
+  let cached=meshPaint.get(mesh);
+  if(!cached){cached={wavelengths:new Map()};meshPaint.set(mesh,cached);}
+  ctx.strokeStyle=color;
+  if(width===0&&offset===0&&typeof Path2D==='function'){
+    if(!cached.line){
+      const line=new Path2D();line.moveTo(mesh[0].x,mesh[0].y);
+      for(let i=1;i<mesh.length;i++)line.lineTo(mesh[i].x,mesh[i].y);
+      cached.line=line;
+    }
+    ctx.stroke(cached.line);return;
   }
-  ctx.strokeStyle=color;ctx.stroke();
+  let samples=cached.wavelengths.get(wavelength);
+  if(!samples){
+    samples=new Float32Array(mesh.length*2);
+    for(let i=0;i<mesh.length;i++){
+      const theta=mesh[i].d*(2*Math.PI/wavelength);
+      samples[i*2]=Math.sin(theta);samples[i*2+1]=Math.cos(theta);
+    }
+    cached.wavelengths.set(wavelength,samples);
+  }
+  // sin(θ−φ) and cos(θ−φ) share the same two phase terms at every
+  // point along a bend. This also avoids recalculating a second harmonic.
+  const sinPhi=Math.sin(phase*2*Math.PI),cosPhi=Math.cos(phase*2*Math.PI);
+  ctx.beginPath();
+  for(let i=0;i<mesh.length;i++){
+    const p=mesh[i],s=samples[i*2],c=samples[i*2+1];
+    const sin=s*cosPhi-c*sinPhi,cos=c*cosPhi+s*sinPhi;
+    const deviation=offset+width*sin*(.72-.44*cos);
+    const x=p.x+p.nx*deviation,y=p.y+p.ny*deviation;
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
 }

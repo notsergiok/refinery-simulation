@@ -1,10 +1,12 @@
 import { COLORS, TYPES, fillPercent, effectiveGroupOnline } from './engine.mjs';
 import { drawEquipment, equipmentArtKey } from './sprites.mjs';
+import { drawMiniature, miniatureFamily } from './map-miniatures.mjs';
 import { GROUP_TYPES } from './plant.mjs';
 import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
 import { layoutPipes } from './pipe-routing.mjs';
 import { createMapLayers, createDetailLayer, MapDamage } from './map-layers.mjs';
 import { createPipeFlows, markUnderpasses } from './map-flow.mjs';
+import { inheritFlowPhase } from './flow-fields.mjs';
 import { drawCutawayStatic, drawCutawayOverlay } from './flow-renderer.mjs';
 import { cutawayGeometry } from './cutaway-shell.mjs';
 import { streamColor } from './qualitative-animation.mjs';
@@ -20,14 +22,14 @@ const MAX_SCALE = 4;
 const PIPE_INK = {design:'#a08bce',gas:'#69d2c8',liquid:'#729dc9',heavy:'#be8db5',solid:'#b99e8d',all:'#8297b2'};
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
-function makeSprite(type,density) {
+function makeSprite(type,density,miniature=false) {
   const tile = document.createElement('canvas');
   tile.width = WIDTH * density;
   tile.height = HEIGHT * density;
   const ctx = tile.getContext('2d');
   ctx.scale(density,density);
   ctx.translate(-LEFT, -TOP);
-  drawEquipment(ctx, type);
+  if(miniature) drawMiniature(ctx,type); else drawEquipment(ctx,type);
   return tile;
 }
 
@@ -49,14 +51,14 @@ const pipeInk = e => e.schematic ? streamColor(e.streamType)
 function drawPipe(ctx,route,edge,active,scale) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = active ? '#54d9ed' : '#040914';
-  ctx.lineWidth = active ? 9 : 8;
+  ctx.strokeStyle = active ? '#49cadd' : '#040911';
+  ctx.lineWidth = active ? 11 : 9;
   ctx.stroke(route.path);
   ctx.strokeStyle = active ? '#9bf0ff' : pipeInk(edge);
   ctx.lineWidth = 5;
   ctx.stroke(route.path);
-  ctx.strokeStyle = '#202e43';
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = '#213547';
+  ctx.lineWidth = 2.5;
   ctx.stroke(route.path);
   // Flanges and flow chevrons keep the direction legible when paused or empty.
   for (const span of route.spans) {
@@ -65,11 +67,16 @@ function drawPipe(ctx,route,edge,active,scale) {
     ctx.save();
     ctx.translate(x,y);
     ctx.transform(span.ux,span.uy,-span.uy,span.ux,0,0);
-    ctx.fillStyle = '#52677e';
-    ctx.fillRect(-6,-4,2,8);
-    ctx.strokeStyle = '#c7d7e9';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath(); ctx.moveTo(-1,-2); ctx.lineTo(2,0); ctx.lineTo(-1,2); ctx.stroke();
+    // Split collars remain visible outside the liquid band. The centre of
+    // the conduit is reserved for its measured material and thermal overlay.
+    if(scale>.7) {
+      ctx.fillStyle='#0b1728';ctx.fillRect(-8,-4.9,4,9.8);
+      ctx.fillStyle='#7890a5';ctx.fillRect(-8,-4.9,1.5,9.8);
+      ctx.fillStyle='#b5c6d1';ctx.fillRect(-7.8,-4.9,3.3,1);
+    }
+    ctx.strokeStyle = active?'#c1fcff':'#a5c2ce';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();ctx.moveTo(-.5,-3.8);ctx.lineTo(3,.1);ctx.lineTo(-.5,3.8);ctx.stroke();
     ctx.restore();
   }
 }
@@ -118,6 +125,7 @@ export function createScene(canvas,world,handlers={}) {
   let cx=0, cy=0, scale=1, autoFit=true, mode='select', selected=null;
   let hover=null, lastPointer=null, press=null, pinch=null, focusId=null;
   const pointers = new Map();
+  const miniatureSize=()=>1+clamp((.39-scale)*3,0,.44);
   const screenToWorld = (x,y) => ({x:cx+(x-width/2)/scale,y:cy+(y-height/2)/scale});
 
   function updateSize() {
@@ -188,18 +196,30 @@ export function createScene(canvas,world,handlers={}) {
     invalidate();handlers.onZoom?.(scale);
   }
 
-  function updateRoutes(precomputed) {
+  function updateRoutes(precomputed,rebind=false) {
     const groups=world.groups || [];
-    if(!precomputed && routingMode===world.layoutRouting && lastEdges.length===world.edges.length && lastEdges.every((e,i)=>e===world.edges[i] && endpoints[2*i]===e.from && endpoints[2*i+1]===e.to) &&
-       lastNodes.length===world.nodes.length && lastNodes.every((n,i)=>n===world.nodes[i] && locations[4*i]===n.x && locations[4*i+1]===n.y && locations[4*i+2]===n.groupId && locations[4*i+3]===n.equipmentType) &&
-       previousGroups.length===groups.length && previousGroups.every((g,i)=>g===groups[i] &&
-       lotBounds[4*i]===g.x && lotBounds[4*i+1]===g.y && lotBounds[4*i+2]===g.width && lotBounds[4*i+3]===g.height)) return;
+    const same=!precomputed && routingMode===world.layoutRouting &&
+      lastEdges.length===world.edges.length && lastEdges.every((e,i)=>{
+        const next=world.edges[i];
+        return (rebind?e.id===next.id && e.groupId===next.groupId:e===next) &&
+          endpoints[2*i]===next.from && endpoints[2*i+1]===next.to;
+      }) && lastNodes.length===world.nodes.length && lastNodes.every((n,i)=>{
+        const next=world.nodes[i];
+        return (rebind?n.id===next.id:n===next) && locations[4*i]===next.x && locations[4*i+1]===next.y &&
+          locations[4*i+2]===next.groupId && locations[4*i+3]===next.equipmentType;
+      }) && previousGroups.length===groups.length && previousGroups.every((g,i)=>{
+        const next=groups[i];
+        return (rebind?g.id===next.id:g===next) && lotBounds[4*i]===next.x && lotBounds[4*i+1]===next.y &&
+          lotBounds[4*i+2]===next.width && lotBounds[4*i+3]===next.height;
+      });
+    if(same && !rebind)return;
     routingMode=world.layoutRouting;
     lastEdges=world.edges.slice();lastNodes=world.nodes.slice();previousGroups=groups.slice();
     locations=lastNodes.flatMap(n=>[n.x,n.y,n.groupId,n.equipmentType]);endpoints=lastEdges.flatMap(e=>[e.from,e.to]);
     lotBounds=groups.flatMap(g=>[g.x,g.y,g.width,g.height]);
     byId.clear();
     for(const n of world.nodes) byId.set(n.id,n);
+    if(same)return;
     // Keep worker geometry reusable: crossing gaps and browser Path2D objects
     // belong to this canvas, not to the result shown in the layout comparison.
     routes=precomputed ? new Map(Array.from(precomputed,([id,r])=>[id,{...r,spans:r.spans.map(s=>({...s}))}])) : layoutPipes(world);
@@ -219,7 +239,8 @@ export function createScene(canvas,world,handlers={}) {
         if (Math.abs(p.x-n.x)<30 && p.y>n.y-16 && p.y<n.y+38) return {node:n.id};
         continue;
       }
-      if (Math.abs(p.x-n.x)<=51 && p.y>=n.y-82 && p.y<=n.y+36) return {node:n.id};
+      const size=scale<.39&&miniatureFamily(equipmentArtKey(n))?miniatureSize():1;
+      if (Math.abs(p.x-n.x)<=51*size && p.y>=n.y-82*size && p.y<=n.y+36) return {node:n.id};
     }
     let closest=Math.max(4,6/scale), id;
     for (const [edgeId,r] of routes) {
@@ -236,7 +257,7 @@ export function createScene(canvas,world,handlers={}) {
 
   function grid() {
     ctx.lineCap='butt';ctx.lineJoin='miter';
-    ctx.fillStyle='#0a101d'; ctx.fillRect(0,0,width,height);
+    ctx.fillStyle='#070d18';ctx.fillRect(0,0,width,height);
     let pitch=GRID*scale;
     while (pitch<13) pitch*=2;
     const ox=width/2-cx*scale, oy=height/2-cy*scale;
@@ -247,48 +268,58 @@ export function createScene(canvas,world,handlers={}) {
       for (;y<=height;y+=spacing) {ctx.moveTo(0,y);ctx.lineTo(width,y);}
       ctx.stroke();
     }
-    lines(pitch,'#121d30'); lines(pitch*4,'#19273d');
-    ctx.strokeStyle='#304158'; ctx.beginPath();
+    lines(pitch,'#0d1726');lines(pitch*4,'#17283b');
+    ctx.strokeStyle='#2b4154'; ctx.beginPath();
     for(let x=ox%(pitch*4);x<width;x+=pitch*4) for(let y=oy%(pitch*4);y<height;y+=pitch*4) {
       ctx.moveTo(x-2,y);ctx.lineTo(x+2,y);ctx.moveTo(x,y-2);ctx.lineTo(x,y+2);
     }
     ctx.stroke();
   }
 
+  // Tint follows service. Muted yard surfaces sit below routes, while the
+  // installation name and survey corners carry its stronger identifying ink.
   const palette={
-    avt:['#102033','#344d65','#74bdda'],intermediate:['#111e32','#3b4c69','#9bb9e7'],
-    gasoline:['#161d34','#48476b','#b6a1e2'],blend:['#162036','#414e71','#a5b7f0'],
-    diesel:['#101f36','#364d73','#85b6ef'],coker:['#201c2b','#534252','#cd9bb3'],
-    utility:['#112130','#314e5f','#80c7ce'],offsites:['#141f30','#35495d','#9eb6cc'],
-    source:['#11232e','#355760','#7ccad0'],column:['#102033','#344d65','#74bdda'],
-    cracker:['#201c2b','#534252','#cd9bb3'],tank:['#141e33','#3b4b68','#a1b6d5'],
-    market:['#171f30','#404b64','#adbad5'],design:['#1b1c31','#4c476c','#beacf0']
+    avt:['#0e2030','#2d536a','#77d7f4'],intermediate:['#0e202b','#32566a','#88c6d6'],
+    gasoline:['#191c32','#49446a','#bcb0f5'],blend:['#151d30','#434968','#a6b8ed'],
+    diesel:['#10212c','#305766','#83dacd'],coker:['#231d23','#654d48','#e6ad80'],
+    utility:['#0c202b','#285060','#81cec9'],offsites:['#111c2b','#33465e','#99b8d0'],
+    source:['#0f2229','#315a60','#79d8c5'],column:['#0e2030','#2d536a','#77d7f4'],
+    cracker:['#231d23','#654d48','#e6ad80'],tank:['#101b2d','#3d4a68','#a4c8ec'],
+    market:['#141d2a','#465366','#c1c9d7'],design:['#171a2c','#4a476a','#c3aff0']
   };
   function drawLot(g,offline) {
     const colors=palette[g.type] || palette.design;
     const left=g.x-g.width/2, top=g.y-g.height/2;
     const active=g.id===selected || g.id===hover?.group;
-    ctx.fillStyle=offline?'#271c2a':colors[0]; ctx.strokeStyle=active?'#55dcef':offline?'#96566c':colors[1];
-    ctx.lineWidth=(active?1.8:1)/scale;
-    const cut=Math.min(g.width/12,g.height/12,13);
     const right=left+g.width, bottom=top+g.height;
-    ctx.beginPath();
-    ctx.moveTo(left+cut,top);ctx.lineTo(right,top);ctx.lineTo(right,bottom-cut);
-    ctx.lineTo(right-cut,bottom);ctx.lineTo(left,bottom);ctx.lineTo(left,top+cut);
-    ctx.closePath();ctx.fill();ctx.stroke();
-    if(scale>.34) {
-      ctx.strokeStyle=colors[1];ctx.globalAlpha=.25;
-      ctx.lineWidth=.8/scale;ctx.setLineDash([6,9]);
-      ctx.strokeRect(left+7,top+7,g.width-14,g.height-14);
-      ctx.setLineDash([]);ctx.globalAlpha=1;
+    const cut=Math.min(g.width/11,g.height/11,8/scale),rim=active?'#59deeb':offline?'#aa6777':colors[1];
+    const yard=ctx.createLinearGradient(left,top,left+g.width*.65,bottom);
+    yard.addColorStop(0,offline?'#291d29':colors[0]);yard.addColorStop(1,offline?'#151321':'#0a1321');
+    ctx.fillStyle=yard;ctx.strokeStyle=rim;ctx.lineWidth=(active?1.65:1)/scale;
+    ctx.beginPath();ctx.moveTo(left+cut,top);ctx.lineTo(right,top);ctx.lineTo(right,bottom-cut);
+    ctx.lineTo(right-cut,bottom);ctx.lineTo(left,bottom);ctx.lineTo(left,top+cut);ctx.closePath();ctx.fill();ctx.stroke();
+    // Survey marks identify the lot even where several installations abut.
+    ctx.strokeStyle=offline?'#c07a8b':colors[2];ctx.lineWidth=1.25/scale;ctx.globalAlpha=active ? .9 : .62;
+    const lip=Math.min(25/scale,g.width*.13);
+    ctx.beginPath();ctx.moveTo(left,top+cut);ctx.lineTo(left+cut,top);ctx.lineTo(left+cut+lip,top);
+    ctx.moveTo(right,bottom-cut);ctx.lineTo(right-cut,bottom);ctx.lineTo(right-cut-lip*.4,bottom);ctx.stroke();
+    ctx.globalAlpha=1;
+    if(scale>.4){
+      // Yard expansion joints are aligned to the site's world coordinates.
+      // Kept well below the luminance of empty and occupied conduits.
+      const pad=12,step=120;
+      ctx.strokeStyle='#7594a6';ctx.globalAlpha=.09;ctx.lineWidth=.7/scale;ctx.beginPath();
+      for(let x=Math.ceil((left+pad)/step)*step;x<right-pad;x+=step){ctx.moveTo(x,top+pad);ctx.lineTo(x,bottom-pad);}
+      for(let y=Math.ceil((top+pad)/step)*step;y<bottom-pad;y+=step){ctx.moveTo(left+pad,y);ctx.lineTo(right-pad,y);}
+      ctx.stroke();ctx.globalAlpha=1;
     }
   }
 
-  function tile(type) {
+  function tile(type,miniature=false) {
     const physicalScale=scale*ratio;
-    const density=physicalScale<.6 ? .5 : physicalScale<1.2 ? 1 : physicalScale<2.2 ? 2 : 3;
-    const key=type+':'+density;
-    if (!sprites.has(key)) sprites.set(key,makeSprite(type,density));
+    const density=miniature?1:physicalScale<.6 ? .5 : physicalScale<1.2 ? 1 : physicalScale<2.2 ? 2 : 3;
+    const key=(miniature?'plan:':'')+type+':'+density;
+    if (!sprites.has(key)) sprites.set(key,makeSprite(type,density,miniature));
     return sprites.get(key);
   }
 
@@ -304,8 +335,13 @@ export function createScene(canvas,world,handlers={}) {
     const {edge,r,highlight,idle}=item;
     ctx.globalAlpha=idle && !highlight ? .45 : 1;
     if(scale<.3 || edge.schematic) {
-      ctx.lineWidth=(highlight?3.5:edge.groupId?1:1.5)/scale;
-      ctx.strokeStyle=highlight?'#9bf0ff':pipeInk(edge);
+      if(!edge.schematic){
+        ctx.lineWidth=(highlight?4:edge.groupId?2.15:2.7)/scale;
+        ctx.strokeStyle='#070d18';ctx.stroke(r.path);
+      }
+      ctx.lineWidth=(highlight?2.5:edge.groupId ? .78 : 1.04)/scale;
+      ctx.strokeStyle=highlight?'#b1f4ff':pipeInk(edge);
+      if(!highlight&&!edge.schematic)ctx.globalAlpha*=.56;
       if(edge.schematic) ctx.setLineDash([6/scale,3/scale]);
       ctx.stroke(r.path);ctx.setLineDash([]);
     } else drawPipe(ctx,r,edge,highlight,scale);
@@ -360,7 +396,7 @@ export function createScene(canvas,world,handlers={}) {
           return Math.min(v.x,x)<box[2] && Math.max(v.x,x)>box[0] && Math.min(v.y,y)<box[3] && Math.max(v.y,y)>box[1];}))) {
         ctx.fillStyle='#0c1525';ctx.fillRect(-textWidth/2-3,-1,textWidth+6,textHeight+2);
       }
-      ctx.font=idFont;ctx.strokeStyle='#0a101d';ctx.lineWidth=2.6;
+      ctx.font=idFont;ctx.strokeStyle='#070d18';ctx.lineWidth=2.6;
       ctx.strokeText(id,0,0);ctx.fillStyle=chosen?'#8aefff':'#9ab9d9';ctx.fillText(id,0,0);
       ctx.font=nameFont;ctx.fillStyle='#d3deef';
       rows.forEach((row,i)=>{ctx.strokeText(row,0,12+i*12,maxWidth);ctx.fillText(row,0,12+i*12,maxWidth);});
@@ -428,7 +464,7 @@ export function createScene(canvas,world,handlers={}) {
 
   function makeVisibleScene() {
     const x0=cx-width/(2*scale), x1=2*cx-x0, y0=cy-height/(2*scale), y1=2*cy-y0;
-    const groups=world.groups || [],far=scale<.3,grouped=groups.length>0;
+    const groups=world.groups || [],grouped=groups.length>0;
     const visibleGroups=groups.filter(g=>g.x+g.width/2>=x0 && g.x-g.width/2<=x1 && g.y+g.height/2>=y0 && g.y-g.height/2<=y1);
     const offGroups=new Set(groups.filter(g=>!effectiveGroupOnline(world,g)).map(g=>g.id));
     const offNodes=new Set(world.nodes.filter(n=>n.online===false || offGroups.has(n.groupId)).map(n=>n.id));
@@ -459,8 +495,7 @@ export function createScene(canvas,world,handlers={}) {
     }
     ctx=art;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);worldTransform(ctx,ratio);
     for(const n of world.nodes) {
-      if(n.x-70>x1 || n.x+70<x0 || n.y-95>y1 || n.y+55<y0) continue;
-      occupied(n.x-83,n.y-95,n.x+83,n.y+64);
+      if(n.x-83>x1 || n.x+83<x0 || n.y-132>y1 || n.y+55<y0) continue;
       const kind=equipmentArtKey(n),chosen=n.id===selected,idle=offNodes.has(n.id);
       const cutaway=!isPort(n) && !n.offsiteId && kind!=='offsite' &&
         (chosen || scale>=.62 || (n.groupId===selected && scale>.26));
@@ -469,9 +504,13 @@ export function createScene(canvas,world,handlers={}) {
       const magnify=chosen && !placement && scale>=.6 && localDpr>Math.min(ratio,dynamicRatio)*1.12;
       if(magnify) closeup={n,kind,idle,cutaway,dpr:localDpr};
       ctx.save();ctx.translate(n.x,n.y);
-      if(far && (!grouped || scale<.07) && !chosen) {
-        ctx.fillStyle=idle?'#89596f':n.type==='source'?'#53cee1':n.type==='market'?'#a793ee':'#86a6c8';
-        ctx.fillRect(-18,-16,36,22);
+      const mini=scale<.39 && !cutaway ? miniatureFamily(kind) : null;
+      const size=mini?miniatureSize():1;
+      occupied(n.x-83,n.y-95*size,n.x+83,n.y+64);
+      if(mini) {
+        ctx.globalAlpha=idle ? .48 : 1;
+        ctx.drawImage(tile(mini,true),LEFT*size,TOP*size,WIDTH*size,HEIGHT*size);
+        ctx.globalAlpha=1;
       } else if(cutaway) {
         if(!magnify) drawCutawayStatic(ctx,n);
         const item={node:n,offline:idle,teaching:teaching.has(n.groupId),
@@ -489,7 +528,7 @@ export function createScene(canvas,world,handlers={}) {
       if(cutaway) {
         const [gx,gy,gw,gh]=cutawayGeometry(n).box;
         obstacles.push(project([n.x+gx-6,n.y+gy-5,n.x+gx+gw+6,n.y+gy+gh+9]));
-      } else obstacles.push(project(small?[n.x-16,n.y-18,n.x+16,n.y+15]:[n.x-47,n.y-79,n.x+47,n.y+17]));
+      } else obstacles.push(project(small?[n.x-16,n.y-18,n.x+16,n.y+15]:[n.x-47*size,n.y-79*size,n.x+47*size,n.y+17]));
       if(textBounds) obstacles.push(project(textBounds));
       if(storesMaterial(n) && n.capacity>0 && scale>.18) obstacles.push(project([n.x-29,n.y+7,n.x+61,n.y+16]));
       ctx.restore();
@@ -580,8 +619,8 @@ export function createScene(canvas,world,handlers={}) {
       view.coverage.reset();
       view.ribbons.markContents((x0,y0,x1,y1)=>markWorld(view.coverage,x0,y0,x1,y1));
       // Many small coloured strokes are expensive to rasterize on an overview.
-      // A focused WebKit view has few strokes and is faster drawing them directly.
-      const cacheBands=layers.compact && scale<.62 && view.ribbons.occupiedSections>=24;
+      // With only a few visible pipe sections it costs less to repaint them.
+      const cacheBands=layers.compact && view.ribbons.occupiedSections>=(scale<.62?24:10);
       if(cacheBands) layers.cacheBands(c=>{worldTransform(c,dynamicRatio);view.ribbons.paintBands(c);});
       else if(view.cachedBands) layers.cacheBands(null);
       view.cachedBands=cacheBands;
@@ -735,6 +774,16 @@ export function createScene(canvas,world,handlers={}) {
   return {
     draw,invalidate,setRenderBudget,
     getRenderStats() {return {...stats,compact:layers.compact,pixelRatio:ratio,flowPixelRatio:dynamicRatio,selectedPixelRatio:detailLayer.ratio};},
+    replaceSnapshot(nextWorld) {
+      // A forecast can replace all model objects while the operator is panning
+      // or placing equipment. Rebind identical geometry without moving the camera.
+      for(const n of nextWorld.nodes)inheritFlowPhase(byId.get(n.id),n);
+      const lines=new Map(lastEdges.map(e=>[e.id,e]));
+      for(const e of nextWorld.edges)inheritFlowPhase(lines.get(e.id),e);
+      world=nextWorld;
+      updateRoutes(undefined,true);
+      cached=null;lastDrawTime=-1;lastPresentation=-1;invalidate();
+    },
     setWorld(nextWorld) {
       world=nextWorld;selected=null;hover=null;press=null;pinch=null;lastPointer=null;
       pointers.clear();placement=null;placementSprites=[];mode='select';canvas.style.cursor='grab';

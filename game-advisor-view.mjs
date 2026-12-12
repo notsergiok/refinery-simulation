@@ -38,7 +38,7 @@ export function mountGameAdvisor(container,world,options={}){
     pending=null;
     if(!box.open || box.parentNode!==container || !container.isConnected)return;
     try{
-      const answer=gameAdvice(world,options.groupId??null),frag=document.createDocumentFragment();
+      const answer=gameAdvice(options.measurements?.()??world,options.groupId??null),frag=document.createDocumentFragment();
       for(const row of answer.rows){
         const article=element('article');article.className='advisor-row';
         const tag=element('small',row.origin+(Number.isFinite(row.cost)?' · '+amount.format(row.cost)+' ₽':''));

@@ -68,11 +68,13 @@ export function attachStreamTable(parent,ui){
       btn.dataset.ledgerEndpoint=id;btn.title='Открыть отчёт аппарата за этот интервал';btn.onclick=()=>openNode(id);return btn;
     }
     replaceRows(rows,picked.slice(0,limit).map(({stream:s,share})=>{
+      const renamed=Number.isInteger(s.carriedMaterial)&&Number.isInteger(s.acceptedMaterial)&&s.carriedMaterial!==s.acceptedMaterial;
+      const materialName=renamed?MATERIALS[s.carriedMaterial]+' → '+MATERIALS[s.acceptedMaterial]:MATERIALS[s.material]??String(s.material);
       const q=s.quality??{},details=showCuts?cuts.map((_,i)=>Number.isFinite(q.tbpFractions?.[i])?pct(q.tbpFractions[i]*100):'—'):
         qualityFields.map(k=>k==='sulfurMgKg'?pct(q[k]):unit(q[k]));
       return {attrs:{material:s.material,line:s.edgeId??'',direction:s.direction},cells:[flowNames[s.direction]??s.direction,
         s.edgeId?[s.edgeLabel,s.edgeId].filter((v,j,arr)=>v && arr.indexOf(v)===j).join(' · '):s.nodeLabel??s.nodeId??'—',
-        link(s,'from'),link(s,'to'),MATERIALS[s.material]??String(s.material),unit(s.tonnes),pct(100*share),...details]};
+        link(s,'from'),link(s,'to'),materialName,unit(s.tonnes),pct(100*share),...details]};
     }),streams.length?'Нет потоков, соответствующих фильтрам.':'За этот период зарегистрированного движения не было.');
     if(picked.length>limit){more.hidden=false;more.textContent='Ещё '+Math.min(35,picked.length-limit)+' из '+(picked.length-limit);}
   }

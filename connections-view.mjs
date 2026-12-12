@@ -1,3 +1,5 @@
+import {availableFunds} from './game-money.mjs';
+import {feedServiceReason,intakeMaterial,receivedMaterial} from './feed-services.mjs';
 import {planProcessRoutes,applyProcessRoutes,planBackupFeeds,connectBackupFeed,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
 import { GROUP_TYPES, MATERIALS, MATERIAL_PHASES, connectionOptions, connect, redirectMaterial, removeEdge, lineCost, portMaterials } from './engine.mjs';
 
@@ -26,12 +28,15 @@ export function possibleRoutes(world,group,incoming,direct) {
   for(const a of ends){
     for(const b of others){
       const from=incoming?b:a, to=incoming?a:b;
-      const shared=from.outputs.filter(i=>to.inputs.includes(i));
-      for(const i of shared){
+      const inputPorts=from.groupId===to.groupId?to.inputs:portMaterials(to,'inputs');
+      const offered=from.groupId===to.groupId?from.outputs:portMaterials(from,'outputs');
+      for(const i of offered){
+        const inputMaterial=intakeMaterial(to,i,inputPorts);
+        if(inputMaterial==null)continue;
         if(direct?.material!=null && direct.material!==i)continue;
         const kind=direct?.kind && direct.kind!=='all' ? direct.kind : MATERIAL_PHASES[i];
         const used=world.edges.some(edge=>edge.from===from.id && edge.to===to.id && edge.materials?.includes(i));
-        if(!used && connectionOptions(world,from.id,to.id,kind).includes(i))options.push({a,b,from,to,i,kind});
+        if(!used && connectionOptions(world,from.id,to.id,kind).includes(i))options.push({a,b,from,to,i,inputMaterial,kind});
       }
     }
   }
@@ -106,7 +111,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
         select.add(new Option(MATERIALS[r.material]+' · '+producer.label+' ('+producer.id+') → '+r.to.label+' · до '+format.format(r.rate*3600)+' т/ч',String(i)));
       }
       const button=document.createElement('button');
-      const refresh=()=>{const r=choices[Number(select.value)];button.textContent='Проложить резервную линию · '+format.format(r.cost)+' ₽';button.disabled=world.cash<r.cost;};
+      const refresh=()=>{const r=choices[Number(select.value)];button.textContent='Проложить резервную линию · '+format.format(r.cost)+' ₽';button.disabled=availableFunds(world)<r.cost;};
       select.onchange=refresh;refresh();
       button.onclick=()=>{
         const r=choices[Number(select.value)];
@@ -141,7 +146,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     const direction=incoming?'inputs':'outputs';
     const ports=portNodes(world,group,direction);
     const open=ports.flatMap(n=>portMaterials(n,direction)
-      .filter(i=>!lines.some(e=>e[incoming?'to':'from']===n.id && e.materials.includes(i)))
+      .filter(i=>!lines.some(e=>e[incoming?'to':'from']===n.id && e.materials.some(m=>(incoming?receivedMaterial(e,m):m)===i)))
       .map(i=>n.label+' · '+MATERIALS[i]));
     if(open.length){
       const details=document.createElement('details'), summary=document.createElement('summary');
@@ -159,7 +164,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
       details.ontoggle=()=>{editor.showConnected=details.open;};
       for(const line of lines){
         const row=document.createElement('p'), a=byNode.get(line.from), b=byNode.get(line.to);
-        const media=line.materials.map(i=>MATERIALS[i]).join(', ');
+        const media=line.materials.map(i=>{const input=receivedMaterial(line,i);return input===i?MATERIALS[i]:MATERIALS[i]+' → '+MATERIALS[input];}).join(', ');
         row.className='quiet';row.textContent=line.id+' · '+media+' · '+groups.get(a.groupId).label+' ('+a.groupId+') / '+a.label+' ('+a.id+') → '+
           groups.get(b.groupId).label+' ('+b.groupId+') / '+b.label+' ('+b.id+')'+(line.headerInletPriority==='surplus'?' · Резервная подача':'')+
           (line.priority==='surplus'?' · Отвод второй очереди':'');
@@ -203,14 +208,14 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     details.append(summary);
     for(const r of batch){
       const row=document.createElement('p');row.className='quiet';
-      row.textContent=MATERIALS[r.i]+' · '+r.from.label+' → '+r.to.label;details.append(row);
+      row.textContent=MATERIALS[r.i]+' · '+r.from.label+' → '+r.to.label+(r.i===r.inputMaterial?'':' · приём как «'+MATERIALS[r.inputMaterial]+'»');details.append(row);
     }
     const button=document.createElement('button');button.id='connect-batch';
     button.textContent='Соединить '+batch.length+' потоков за '+format.format(total)+' ₽';
     button.onclick=()=>{
       try{
         beforeChange();
-        if(world.cash<total)throw new Error('Для всех выбранных линий требуется '+format.format(total)+' ₽.');
+        if(availableFunds(world)<total)throw new Error('Для всех выбранных линий требуется '+format.format(total)+' ₽.');
         const added=batch.map(r=>{
           const e=connect(world,r.from.id,r.to.id,r.kind,[r.i]);e.label=MATERIALS[r.i];return e;
         });
@@ -229,7 +234,8 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     if(previousLine) action.textContent='Перенаправить поток';
     else if(world.edges.some(edge=>!edge.groupId && edge.from===route.from.id && edge.materials.includes(route.i)))
       description.textContent+=' У источника уже есть получатель. Новая линия разделит поток между выходами.';
-    const feeders=world.edges.filter(e=>!e.groupId && e.to===route.to.id && e.materials?.includes(route.i));
+    if(route.inputMaterial!==route.i)description.textContent+=' Приём как «'+MATERIALS[route.inputMaterial]+'». '+feedServiceReason(route.to,route.i,route.inputMaterial);
+    const feeders=world.edges.filter(e=>!e.groupId && e.to===route.to.id && e.materials?.some(m=>receivedMaterial(e,m)===route.inputMaterial));
     const metered=feeders.every(e=>e.materials.length===1);
     byId('receipt-choice').hidden=Boolean(previousLine) || !feeders.length || !metered;
     if(feeders.length && !previousLine)description.textContent+=metered?
@@ -247,7 +253,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     populate(neighbour,matches.map(r=>[r.b.groupId,label(groups.get(r.b.groupId))]));changeGroup();
   }
   function changeLocal() {
-    populate(material,options.filter(r=>r.a.id===local.value).map(r=>[String(r.i),MATERIALS[r.i]]));changeMedium();
+    populate(material,options.filter(r=>r.a.id===local.value).map(r=>[String(r.i),MATERIALS[r.i]+(incoming && r.inputMaterial!==r.i?' → '+MATERIALS[r.inputMaterial]:'')]));changeMedium();
   }
   populate(local,options.map(r=>[r.a.id,label(r.a)]));changeLocal();
   local.onchange=changeLocal;material.onchange=changeMedium;neighbour.onchange=changeGroup;port.onchange=showPath;

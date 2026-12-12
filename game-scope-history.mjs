@@ -8,7 +8,7 @@ import {assayBasis,addAssay,readAssay} from './game-history-assay.mjs';
 
 const PLANT='plant';
 const NODE_STOCK='nodeStock', LINE_STOCK='lineStock';
-const categories=['opening','received','incoming','produced','consumed','sold','offsite','removed','outgoing','closing','residual'];
+const categories=['opening','reclassifiedIn','reclassifiedOut','received','incoming','produced','consumed','sold','offsite','removed','outgoing','closing','residual'];
 const stateByBook=new WeakMap();
 const zero=()=>Object.fromEntries(categories.map(k=>[k,0]));
 const processId=id=>'process:'+id;
@@ -46,7 +46,11 @@ function registerNode(book,node,world) {
     equipmentType:node.equipmentType??null};
 }
 function registerEdge(book,edge) {
-  book.edges[edge.id]??=[edge.from,edge.to,edge.label??null];
+  if(!book.edges[edge.id]){
+    const route=[edge.from,edge.to,edge.label??null];
+    if(edge.receivedAs)route.push({...edge.receivedAs}); // immutable history after reroute or demolition
+    book.edges[edge.id]=route;
+  }
 }
 function eventKey(book,owner,kind,material) {
   const state=bookState(book);
@@ -221,9 +225,23 @@ export function reportScope(book,id,opening,closing,buckets) {
     if (scope.kind==='plant' || inScope(book,scope,kind,owner)) lots[key]=mergeSample(lots[key],bucket[key]);
   }
   for (const [key,sample] of Object.entries(lots)) {
-    const [kind,owner,material]=book.keys[key],direction=kind==='lineRemoved'?'removed':kind;
-    const internal=scope.kind==='plant' && (kind==='incoming' || kind==='outgoing');
-    streams.push({direction,material,tonnes:sample[0],quality:readAssay(expanded(sample)),internal,...identify(book,kind,owner)});
+    const [kind,owner,carried]=book.keys[key],direction=kind==='lineRemoved'?'removed':kind;
+    const line=kind==='incoming' || kind==='outgoing';
+    const internal=scope.kind==='plant' && line;
+    const accepted=line?book.edges[owner]?.[3]?.[carried]??carried:carried;
+    const material=kind==='incoming' && scope.kind!=='plant'?accepted:carried;
+    const rowInfo=identify(book,kind,owner);
+    if(accepted!==carried){
+      rowInfo.carriedMaterial=carried;
+      rowInfo.acceptedMaterial=accepted;
+      // Line stock is still the sender's grade. Change the site's material
+      // account once, only on actual delivery across the receiving flange.
+      if(internal && kind==='incoming'){
+        rowFor(carried).reclassifiedOut+=sample[0];
+        rowFor(accepted).reclassifiedIn+=sample[0];
+      }
+    }
+    streams.push({direction,material,tonnes:sample[0],quality:readAssay(expanded(sample)),internal,...rowInfo});
     if (internal) continue;
     const row=rowFor(material); row[direction]+=sample[0];
     const side=direction==='received'||direction==='incoming'?'input':
@@ -232,7 +250,7 @@ export function reportScope(book,id,opening,closing,buckets) {
   }
   const balance=zero(),materials=Array.from(rows.values()).sort((a,b)=>a.material-b.material);
   for (const row of materials) {
-    row.residual=row.opening+row.received+row.incoming+row.produced-row.consumed-row.sold-row.offsite-row.removed-row.outgoing-row.closing;
+    row.residual=row.opening+row.received+row.incoming+row.reclassifiedIn-row.reclassifiedOut+row.produced-row.consumed-row.sold-row.offsite-row.removed-row.outgoing-row.closing;
     for (const side of ['opening','closing','input','output']) row[side+'Quality']=readAssay(expanded(row.assays[side]));
     row.quality=row.closingQuality;
     delete row.assays;

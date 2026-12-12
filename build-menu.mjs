@@ -1,3 +1,4 @@
+import {availableFunds} from './game-money.mjs';
 import {GROUP_TYPES} from './engine.mjs';
 import {offsites} from './catalog.mjs';
 import {PROCESS_TYPES,PROCESS_FEED_CLASSES,BUILTIN_BUILD_CLASSES} from './process-catalog.mjs';
@@ -80,7 +81,7 @@ export function createBuildMenu(){
     }
     const header=headerOptions.find(h=>h.type===headerType)??headerOptions[0];
     const headerPicker=category==='lines'&&header?'<section class="model-section"><h3>Сбор и распределение</h3>'+
-      choices('header-material','Материал',headerOptions.map(h=>[h.type,h.label]),header.type)+row(header.type,GROUP_TYPES[header.type].label,header.cost,tool,world.cash)+
+      choices('header-material','Материал',headerOptions.map(h=>[h.type,h.label]),header.type)+row(header.type,GROUP_TYPES[header.type].label,header.cost,tool,availableFunds(world))+
       '<p class="quiet">Каждая подводящая и отводящая ветвь подключается своей линией.</p></section>':'';
     const sizing=sizingOptions(tool),quote=sizing?quoteProcessSize(tool,buildCapacity):null;
     const design=quote?'<div class="build-design"><span>'+escapeText(GROUP_TYPES[tool].label)+'</span><button id="build-capacity">Мощность · '+
@@ -107,7 +108,7 @@ export function createBuildMenu(){
       const q=searchable?normalize(search.trim()):'';
       const found=entries.filter(o=>normalize([o.label,o.code,o.feed].filter(Boolean).join(' ')).includes(q));
       if(!found.length){items.innerHTML='<p class="quiet">В этом разделе подходящих объектов нет.</p>';return;}
-      const linesFor=rows=>rows.map(o=>row(o.type,o.label,o.cost,tool,world.cash,o.code)).join('');
+      const linesFor=rows=>rows.map(o=>row(o.type,o.label,o.cost,tool,availableFunds(world),o.code)).join('');
       if(category==='process' && section==='secondary' && !feed){
         const groups=PROCESS_FEED_CLASSES.map(name=>[name, found.filter(o=>o.feed===name)]).filter(([,rows])=>rows.length);
         items.innerHTML=groups.map(([name,rows])=>'<h4 class="build-feed-title">'+escapeText(name)+'</h4>'+linesFor(rows)).join('');

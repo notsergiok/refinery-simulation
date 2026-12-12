@@ -1,5 +1,6 @@
 // A header is dedicated to one registered material service for its whole life.
 import {M,MATERIALS,MATERIAL_PHASES} from './scenario-data.mjs';
+import {receivedMaterial} from './feed-services.mjs';
 import {inventoryQuality} from './game-transport.mjs';
 
 const services={
@@ -35,7 +36,7 @@ export function makeSharedReceivers(pipes,inletDuty){
   for(const p of pipes){
     const {edge,dest,materials}=p;
     if(edge.groupId || materials.length!==1)continue;
-    const m=materials[0],k=dest.id+'|'+m;
+    const m=receivedMaterial(edge,materials[0]),k=dest.id+'|'+m;
     if(!candidates.has(k))candidates.set(k,{dest,m,branches:[],grades:p.inventoryGrades,duty:inletDuty(dest,m),
       lanes:dest.receivingLots?[[],[]]:null});
     candidates.get(k).branches.push(edge);
@@ -68,8 +69,9 @@ export function allocateReceipts(receivers,lotIndex){
     if(lanes)for(const lane of lanes)lane.length=0;
     for(const edge of branches){
       const last=edge.cells.length-1;
-      edge.receiptAllowance=edge.cells[last][m]*Math.min(1,edge.cells.length/edge.transit);
-      if(lanes && edge.receiptAllowance>0)lanes[lotIndex(edge,m,last)].push(edge);
+      const carried=edge.materials[0];
+      edge.receiptAllowance=edge.cells[last][carried]*Math.min(1,edge.cells.length/edge.transit);
+      if(lanes && edge.receiptAllowance>0)lanes[lotIndex(edge,carried,last)].push(edge);
     }
     // A blocked industrial pocket must not consume the admission allowance
     // of an available road-diesel pocket. Actual parcels stay in their lines.
@@ -102,11 +104,13 @@ export function inspectHeader(world,groupOrId){
     if(!incoming && e.from!==dispatch?.id)continue;
     const peer=world.nodes.find(n=>n.id===(incoming?e.from:e.to));
     if(!peer)continue;
-    const peerGroup=world.groups.find(g=>g.id===peer.groupId),index=e.materials.indexOf(material);
+    const peerGroup=world.groups.find(g=>g.id===peer.groupId);
+    const grades=e.materials.filter(i=>(incoming?receivedMaterial(e,i):i)===material);
     const online=group.online!==false && peerGroup?.online!==false && peer.online!==false && (incoming?receipt:dispatch).online!==false;
-    const rate=(incoming?e.deliveryRates:e.injectionRates)?.[index]??0;
+    const rates=incoming?e.deliveryRates:e.injectionRates;
+    const rate=grades.reduce((sum,m)=>sum+(rates?.[e.materials.indexOf(m)]??0),0);
     (incoming?inputs:outputs).push({id:e.id,groupId:peer.groupId,nodeId:peer.id,label:(peerGroup?peerGroup.label+' ('+peerGroup.id+') · ':'')+peer.label+' ('+peer.id+')',
-      rateTph:online?rate*3600:0,capacityTph:e.throughput*3600,tonnes:e.cells.reduce((s,c)=>s+c[material],0),online,
+      rateTph:online?rate*3600:0,capacityTph:e.throughput*3600,tonnes:e.cells.reduce((s,c)=>s+grades.reduce((q,m)=>q+c[m],0),0),online,
       priority:(incoming?e.headerInletPriority:e.priority)==='surplus'?'surplus':'normal'});
   }
   const lines=world.edges.filter(e=>e.groupId===group.id && !e.schematic);

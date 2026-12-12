@@ -26,14 +26,14 @@ const crude = ['crude'], water = ['water'], hydrogen = ['hydrogen'];
 const naphtha = ['naphtha'], dieselFeed = ['distillate'], residue = ['vacuumResidue'];
 const cokerFluids = ['fuelGas','lpg','naphtha','distillate','cokerHeavy'];
 
-const receipt = block('Приём Urals и сырьевой парк','P01 · P02 · трубопровод',580000,CRUDE_TPH,520,380,[
-  apparatus('inlet','Трубопровод Urals · коммерческий учёт','meter',-160,0,[],crude,{process:'source',capacity:40}),
-  tank('north','Резервуар Urals А','crudeTank',0,-70,crude,350),
-  tank('south','Резервуар Urals Б','crudeTank',0,70,crude,350),
+const receipt = block('Приём нефти и сырьевой парк','P01 · P02 · трубопровод',580000,CRUDE_TPH,520,380,[
+  apparatus('inlet','Приём нефти · коммерческий учёт','meter',-160,0,[],crude,{process:'source',capacity:40}),
+  tank('north','Резервуар нефти А','crudeTank',0,-70,crude,350),
+  tank('south','Резервуар нефти Б','crudeTank',0,70,crude,350),
   apparatus('out','Насосная подачи нефти','pump',160,0,crude),
 ],[pipe('inlet','north'),pipe('inlet','south'),pipe('north','out'),pipe('south','out')],[],['out']);
 
-const avt = block('ЭЛОУ-АВТ','1.01 · 1.02 · 1.03 · Urals TBP',2100000,CRUDE_TPH/2,1120,440,[
+const avt = block('ЭЛОУ-АВТ','1.01 · 1.02 · 1.03 · TBP',2100000,CRUDE_TPH/2,1120,440,[
   apparatus('feed','Подогрев нефти','exchanger',-440,-45,crude),
   apparatus('water','Ввод промывной воды','meter',-440,110,water),
   conversion('desalter','Электродегидратор','desalter',-275,-45,R.desalt),
@@ -199,7 +199,7 @@ const primaryRail=railTerminal('Ж/д отгрузка первичных фра
 function atmosphericTrain(wash) {
   const oil=wash?['desalted']:crude;
   const recipe=wash?R.cdu:{...R.cdu,inputs:[[M.crude,1]],
-    source:R.cdu.source+' Вариант АТ принимает подготовленную нефть Urals; разделение солей и воды вынесено за границы установки.'};
+    source:R.cdu.source+' Вариант АТ принимает подготовленную нефть; разделение солей и воды вынесено за границы установки.'};
   const units=[
     apparatus('feed','Подогрев нефти','exchanger',-320,-65,crude),
     ...(wash ? [apparatus('water','Ввод промывной воды','meter',-320,75,water),
@@ -211,7 +211,7 @@ function atmosphericTrain(wash) {
     apparatus('bottom','Насос атмосферного остатка','pump',170,85,['atmosphericResidue']),
   ];
   const feeds=wash?[pipe('feed','desalter'),pipe('water','desalter'),pipe('desalter','heater')]:[pipe('feed','heater')];
-  return block(wash?'ЭЛОУ-АТ':'АТ на подготовленной нефти',wash?'1.01 · 1.02 · Urals TBP':'1.02 · Urals TBP',
+  return block(wash?'ЭЛОУ-АТ':'АТ на подготовленной нефти',wash?'1.01 · 1.02 · TBP':'1.02 · TBP',
     wash?1520000:1160000,CRUDE_TPH/2,865,410,units,
     [...feeds,pipe('heater','tower'),pipe('tower','over'),pipe('tower','strip'),pipe('tower','bottom','heavy')],
     wash?['feed','water']:['feed'],wash?['over','strip','bottom','desalter']:['over','strip','bottom']);

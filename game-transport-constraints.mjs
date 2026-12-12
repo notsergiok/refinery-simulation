@@ -12,10 +12,12 @@ const properties={
   octaneVolume:q=>q.ron==null?null:q.ron/q.densityKgM3
 };
 export function fitSaleGrades(net,columns) {
-  const pools=new Map();
+  const pools=new Map(),watched=new Set();
+  for(const c of columns)if(c.node?.process==='sale' && traffic.has(c.m))watched.add(net.key(c.node,c.m));
+  if(!watched.size)return;
   function add(c,node,i,factor,q,buyer) {
-    if(!traffic.has(i)||factor===0)return;
     const key=net.key(node,i);
+    if(!watched.has(key)||factor===0)return;
     if(!pools.has(key))pools.set(key,{rows:[],buyers:new Set()});
     const pool=pools.get(key);
     pool.rows.push({c,factor,q});
@@ -25,13 +27,13 @@ export function fitSaleGrades(net,columns) {
     const n=c.node;
     if(c.store){
       const s=c.store,m=c.i;
-      if(traffic.has(m))add(c,s.n,m,-c.sign,c.sign>0?c.batch:inventoryQuality(s.owner,m,s.cell));
+      if(watched.has(net.key(s.n,m)))add(c,s.n,m,-c.sign,c.sign>0?c.batch:inventoryQuality(s.owner,m,s.cell));
     }else if(c.recipe){
       for(const [m,v] of c.recipe.inputs)
-        if(traffic.has(m))add(c,n,m,-v,inventoryQuality(n,m));
+        if(watched.has(net.key(n,m)))add(c,n,m,-v,inventoryQuality(n,m));
       for(const [m,v] of c.recipe.outputs)
-        if(traffic.has(m))add(c,n,m,v,processWork(n)?.outputs?.[m]??passport(m));
-    }else if(traffic.has(c.m)){
+        if(watched.has(net.key(n,m)))add(c,n,m,v,processWork(n)?.outputs?.[m]??passport(m));
+    }else if(watched.has(net.key(n,c.m))){
       if(n.process==='source')add(c,n,c.m,1,supplyQuality(n));
       else if(n.process==='sale')
         for(const l of c.lots)add(c,n,c.m,-l.share,l.batch,l.offer.marketId);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { M,MATERIALS,COLORS } from './scenario-data.mjs';
-import { flowPhase,materialBands } from './flow-fields.mjs';
+import { flowPhase,flowWave,inheritFlowPhase,materialBands,meshPath } from './flow-fields.mjs';
 import { drawPipeFlow,pipeSectionState } from './flow-renderer.mjs';
 import {temperatureColor} from './thermal.mjs';
 
@@ -51,6 +51,16 @@ test('independent section phases follow mass flux and remain continuous across a
   assert.equal(pipeSectionState(edge,2,25).phase,0);
   assert.equal(flowPhase({},NaN,Infinity),0);
 });
+test('matching pipe sections continue from the same visible phase after replacing a forecast snapshot',()=>{
+  const old=pipe(),next=pipe();
+  for(const channel of [0,1]){flowPhase(old,2,channel+1,channel);flowPhase(old,2.1,channel+1,channel);}
+  inheritFlowPhase(old,next);
+  for(const channel of [0,1]){
+    const phase=flowPhase(old,2.1,0,channel);assert.ok(phase>0);
+    assert.equal(flowPhase(next,2.1,1,channel),phase);
+  }
+  assert.equal(flowPhase(pipe(),2.1,1),0);
+});
 test('pipe view paints connected bands of correct width, empty sections stay clear, pauses are identical',()=>{
   const edge=pipe();
   const render=t=>{const ctx=context();assert.equal(drawPipeFlow(ctx,route,edge,t,2,1.8,{halfWidth:8}),3);return ctx.ink;};
@@ -78,4 +88,19 @@ test('a narrow thermal rail interpolates adjacent occupied temperatures and leav
   assert.deepEqual(next.color.stops,[[0,temperatureColor(165)],[1,temperatureColor(300)]]);
   const separate=context();drawPipeFlow(separate,route,edge,0,2,2,{thermalRailY:13});
   assert.ok(separate.ink.filter(ink=>ink.color?.stops).every(ink=>ink.y>12 && ink.y+ink.h===13));
+});
+
+
+test('cached waves follow each bend at the same phase and travel the requested wavelength',()=>{
+  const mesh=meshPath([[1,-4],[12,3],[12,24],[-5,31]],2),ink=context();
+  const width=2.6,offset=.24;
+  for(const wavelength of [9.25,28,9.25])for(const phase of [.07,.83,.07]){
+    flowWave(ink,mesh,phase,width,'#8cd8d1',offset,wavelength);
+    const actual=ink.ink.at(-1).points;assert.equal(actual.length,mesh.length);
+    mesh.forEach((p,i)=>{
+      const angle=2*Math.PI*(p.d/wavelength-phase);
+      const shift=offset+width*(.72*Math.sin(angle)-.22*Math.sin(2*angle));
+      assert.ok(Math.hypot(actual[i][0]-p.x-p.nx*shift,actual[i][1]-p.y-p.ny*shift)<1e-6);
+    });
+  }
 });

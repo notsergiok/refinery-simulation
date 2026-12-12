@@ -1,6 +1,8 @@
 // Reconstruct a repeated cycle at the actual pipe boundaries. The measured
 // discharge is the starting flow (including circulation). Residual arcs can
 // only increase/decrease it within observed directions and available capacity.
+import {receivedMaterial} from './feed-services.mjs';
+
 function reconcile(balance, arcs) {
   if(!arcs.length)return balance.every(q=>Math.abs(q)<=1e-12);
   const N=balance.length,source=N,sink=N+1;
@@ -47,6 +49,10 @@ function reconcile(balance, arcs) {
 export function fittedPipeFlows(net,columns,start,end,period){
   const balance=Array.from({length:net.count},()=>new Float64Array(net.index.size));
   const arcs=balance.map(()=>[]);
+  // Only service codes actually joined by a line share a network solve.
+  // Keep a separate vertex for each apparatus AND local material code.
+  const families=Array.from({length:net.count},(_,m)=>m);
+  function family(m){while(families[m]!==m)m=families[m];return m;}
   const changes=new Map();
   for(const c of columns){
     const n=net.index.get(c.node??c.store.n);
@@ -76,16 +82,35 @@ export function fittedPipeFlows(net,columns,start,end,period){
       if(!(observed[k]>0 || inMass>0 || delta))continue;
       const inMax=inTotal>0?cap*inMass/inTotal:0,outMax=outTotal>0?cap*observed[k]/outTotal:0;
       const lo=Math.max(0,-delta),hi=Math.min(outMax,inMax-delta);
-      arcs[m].push({pipe:p,k,m,delta,measured:observed[k],lo,hi,a:net.index.get(p.source),b:net.index.get(p.dest)});
+      const accepted=receivedMaterial(p.edge,m);
+      families[family(m)]=family(accepted);
+      arcs[m].push({pipe:p,k,m,accepted,delta,measured:observed[k],lo,hi,a:net.index.get(p.source),b:net.index.get(p.dest)});
     }
   });
+  const components=new Map();
+  for(let m=0;m<net.count;m++){
+    const id=family(m);
+    if(!components.has(id))components.set(id,[]);
+    components.get(id).push(m);
+  }
   const result=[];
-  for(let m=0;m<arcs.length;m++){
-    const rows=arcs[m];
-    if(!reconcile(balance[m],rows))return null;
+  for(const grades of components.values()){
+    let residual=balance[grades[0]],rows=arcs[grades[0]];
+    if(grades.length>1){
+      residual=new Float64Array(grades.length*net.index.size);
+      const offset=new Map(grades.map((m,i)=>[m,i*net.index.size]));
+      rows=[];
+      for(const m of grades){
+        residual.set(balance[m],offset.get(m));
+        for(const arc of arcs[m]){
+          arc.a+=offset.get(m);arc.b+=offset.get(arc.accepted);rows.push(arc);
+        }
+      }
+    }
+    if(!reconcile(residual,rows))return null;
     for(const a of rows){
       const intake=Math.max(0,a.delivery+a.delta);
-      if(intake>0 || a.delivery>0)result.push({pipe:a.pipe,k:a.k,m,intake,delivery:a.delivery});
+      if(intake>0 || a.delivery>0)result.push({pipe:a.pipe,k:a.k,m:a.m,intake,delivery:a.delivery});
     }
   }
   return result;

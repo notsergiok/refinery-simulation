@@ -3,7 +3,7 @@ import { HEAVY_MATERIALS, HEAVY_PROCESS_GRADES } from './process-heavy-materials
 
 // Stable indices 0–6 also serve the stand-alone CDU and visbreaker reference blocks.
 const materials = [
-  ['crude','Нефть Urals','liquid','#ffab55',28000],
+  ['crude','Нефть сырая','liquid','#ffab55',28000],
   ['fuelGas','Топливный газ','gas','#36e8ac',0],
   ['naphtha','Нафта на гидроочистку','liquid','#b5ef50',43500],
   ['distillate','Дистилляты на гидроочистку','liquid','#32d9ec',47000],

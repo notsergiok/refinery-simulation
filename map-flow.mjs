@@ -177,17 +177,38 @@ export function createPipeFlows(pipes,scale,detail,bounds) {
         const speed=line.idle || e.gateClosed ? 0 : rate;
         const phase=flowPhase(e,time,speed,cell.i);
         const path=cell.brush.path??=new Path2D();
+        const sinPhase=line.detailed?Math.sin(phase*2*Math.PI):0,cosPhase=line.detailed?Math.cos(phase*2*Math.PI):0;
         const spacing=line.period,offset=phase*spacing,face=spacing*(detail===0?.22:.29);
         // On wide pipes the highlight is a connected, asymmetric wave. At a
         // distance only its broad leading faces are perceptible on the band.
         for(const s of cell.parts) {
           if(line.detailed) {
-            const length=s.end-s.start,steps=Math.max(1,Math.ceil(length/(spacing/10)));
+            const length=s.end-s.start;
+            if(!s.wave){
+              const steps=Math.max(1,Math.ceil(length/(spacing/10)));
+              s.wave=new Float32Array((steps+1)*2);
+              for(let k=0;k<=steps;k++){
+                const angle=(s.start+length*k/steps)*2*Math.PI/spacing;
+                s.wave[k*2]=Math.sin(angle);s.wave[k*2+1]=Math.cos(angle);
+              }
+            }
+            const steps=s.wave.length/2-1;
             for(let k=0;k<=steps;k++) {
-              const d=length*k/steps,angle=((s.start+d)/spacing-phase)*2*Math.PI;
-              const lift=line.core*(.23*Math.sin(angle)-.055*Math.sin(2*angle));
+              const d=length*k/steps,baseSin=s.wave[k*2],baseCos=s.wave[k*2+1];
+              const sin=baseSin*cosPhase-baseCos*sinPhase,cos=baseCos*cosPhase+baseSin*sinPhase;
+              const lift=line.core*sin*(.19-.09*cos);
               const x=s.x+s.ux*d-s.uy*lift,y=s.y+s.uy*d+s.ux*lift;
               if(k===0) path.moveTo(x,y);else path.lineTo(x,y);
+            }
+            // A shallow front spans the bore on close inspection. It travels
+            // along the same physical phase as the continuous moving film.
+            if(line.highlight && scale>=1.15 && detail>0){
+              for(let head=Math.ceil((s.start-offset)/spacing)*spacing+offset;head<s.end;head+=spacing){
+                const d=head-s.start,x=s.x+s.ux*d,y=s.y+s.uy*d;
+                const rx=-s.uy*line.core*.32,ry=s.ux*line.core*.32;
+                path.moveTo(x-rx-s.ux*.7,y-ry-s.uy*.7);path.lineTo(x,y);
+                path.lineTo(x+rx-s.ux*.7,y+ry-s.uy*.7);
+              }
             }
             continue;
           }

@@ -1,9 +1,10 @@
 // Averaged production campaigns. Stoichiometric extents are fitted to measured
 // one-second operations subject to material conservation on each connected
 // material network. A positive storage trend can continue only to its limit.
-import {postMoney} from './game-money.mjs';
+import {postMoney,availableFunds} from './game-money.mjs';
 import {recordProcessing,recordTransaction} from './game-ledger.mjs';
-import {inventoryQuality,receiveQuality,rawQuality,productQuality,mixedAssay,supplyQuality,passport} from './game-transport.mjs';
+import {receivedMaterial} from './feed-services.mjs';
+import {rekeyAssay,inventoryQuality,receiveQuality,rawQuality,productQuality,mixedAssay,supplyQuality,passport} from './game-transport.mjs';
 import {processWork} from './game-transport-process.mjs';
 import {saleOffer} from './game-transport-market.mjs';
 import {startSampling,sampledSales,sampledReaction,sampledOffsite,sampleAssay} from './game-transport-sample.mjs';
@@ -44,7 +45,7 @@ function network(world, graph) {
     stores.push({stock,indices,capacity,n,owner,cell,finished,limits,keys:indices.map(i => key(n,i))});
   }
   for(const {edge,source,dest,materials} of graph.pipes) for(const m of materials)
-    parents[key(source,m)] = key(dest,m);
+    parents[key(source,m)] = key(dest,receivedMaterial(edge,m));
   for(const {node:n} of graph.stations) {
     store(n.stock,[...n.inputs,...n.outputs],n.capacity,n,n.finished,n.compartmentLimits);
     if(n.recipe) {
@@ -93,11 +94,13 @@ function incomingQuality(net,store,i) {
   const production=processWork(n)?.outputs?.[i];
   let batch=production,weight=production ? (n.recipe.outputs.find(([m])=>m===i)?.[1]??0)*n.rate : 0;
   for(const pipe of net.incoming.get(n)??[]) {
-    const k=pipe.materials.indexOf(i),rate=pipe.edge.deliveryRates?.[k]??0;
-    if(rate<=0)continue;
-    const incoming=inventoryQuality(pipe.edge,i);
-    batch=weight?mixedAssay(batch,weight,incoming,rate):incoming;
-    weight+=rate;
+    for(const [k,carried] of pipe.materials.entries()){
+      const rate=pipe.edge.deliveryRates?.[k]??0;
+      if(rate<=0 || receivedMaterial(pipe.edge,carried)!==i)continue;
+      const incoming=rekeyAssay(inventoryQuality(pipe.edge,carried),i);
+      batch=weight?mixedAssay(batch,weight,incoming,rate):incoming;
+      weight+=rate;
+    }
   }
   return batch??rawQuality(n,i);
 }
@@ -222,7 +225,7 @@ function localBalance(net,p,start,end,period,prices,cash) {
     for(let k=0;k<flows.length;k++) if(flows[k]>1e-12) {
       const m=pipe.materials[k];
       lines.push({pipe,k,m,amount:flows[k],limit:pipe.edge.throughput*flows[k]/all,
-        terms:[[key(pipe.source,m),-1],[key(pipe.dest,m),1]]});
+        terms:[[key(pipe.source,m),-1],[key(pipe.dest,receivedMaterial(pipe.edge,m)),1]]});
     }
   });
   const variables=[...jobs,...lines];
@@ -247,7 +250,7 @@ function allowedCycles(w,p,requested,prices) {
   let count=requested;
   if(p.cash.net<0) {
     const reserve=(p.cash.purchases+p.cash.operating)*2/p.period;
-    count=Math.min(count,Math.max(0,w.cash-reserve)/-p.cash.net);
+    count=Math.min(count,Math.max(0,availableFunds(w)-reserve)/-p.cash.net);
   }
   for(const [s,changes] of p.changes) {
     let growth=0;
@@ -320,7 +323,7 @@ export function advanceCampaign(w,seconds,graph,step,prices) {
   if(!c||c.net.graph!==graph||c.time!==w.time) {
     const net=network(w,graph);
     const connectedCard=graph.coupledGroups.length>0 && graph.pipes.some(p=>!p.edge.groupId && (p.source.cardId || p.dest.cardId));
-    c={net,period:graph.cokerGroups.size?360:32,time:w.time,sinceEdit:w.time,connectedCard,start:sample(net),taken:0,attempts:0};
+    c={net,observed:0,period:graph.cokerGroups.size?360:32,time:w.time,sinceEdit:w.time,connectedCard,start:sample(net),taken:0,attempts:0};
     forecasts.set(w,c);
   }
   while(left>0) {
@@ -347,14 +350,21 @@ export function advanceCampaign(w,seconds,graph,step,prices) {
     if(c.taken<c.period) break;
     const end=sample(c.net);
     let p=profile(c.net,c.start,end,c.previous,c.period,true);
-    if(c.attempts>=7 && (!p.reachable || p.distortion>=0.015 || p.unsettled>=0.025)) {
-      p=localBalance(c.net,p,c.start,end,c.period,prices,w.cash);
+    c.observed+=c.period;
+    // In a design study an unresolved loop can oscillate indefinitely. After
+    // sampling at least 16 complete cycles and allowing time for line fill,
+    // reconcile the last cycle to a stationary, capacity-limited flowsheet.
+    const freeze=w.forecastOnly && c.observed>=Math.max(16*c.period,1800);
+    const unsettled=!p.reachable || p.distortion>=0.015 || p.unsettled>=0.025;
+    if((freeze&&(unsettled||p.changingQuality||c.observed>=Math.max(24*c.period,3600))) || (c.attempts>=7&&unsettled)) {
+      p=localBalance(c.net,p,c.start,end,c.period,prices,availableFunds(w));
       // A conservative stationary lower-throughput regime for an unresolved
       // transient is intentionally short-lived; the exact solver rechecks it.
       p.fallback=true;
     }
     c.previous=p.drift; c.start=end; c.taken=0;c.attempts++;
-    if(p.reachable && (!p.changingQuality || c.attempts>=8) && (p.distortion<0.015 && p.unsettled<0.025 || p.fallback)) {
+    if(freeze && p.fallback)w.forecastApproximation=true;
+    if(p.reachable && (freeze || !p.changingQuality || c.attempts>=8) && (p.distortion<0.015 && p.unsettled<0.025 || p.fallback)) {
       for(const flow of p.transfers){
         flow.inAssay=sampleAssay(flow.pipe.samples.in[flow.k]);
         flow.outAssay=sampleAssay(flow.pipe.samples.out[flow.k]);
@@ -367,8 +377,12 @@ export function advanceCampaign(w,seconds,graph,step,prices) {
       // Settled production retains the normal weekly horizon.
       const recentCardStartup=c.connectedCard && w.time-c.sinceEdit<86400;
       const fallbackSeconds=recentCardStartup?3600:43200;
-      c.validCycles=p.changingQuality?1:p.fallback
-        ? Math.max(1,Math.floor(fallbackSeconds/c.period)) : p.changes.size ? 120 : Math.max(1,Math.floor(604800/c.period));
+      if(w.forecastOnly && (freeze || (!p.changingQuality && !p.fallback))) {
+        // The storage bounds in allowedCycles still end a campaign early.
+        c.validCycles=Math.floor(360*86400/c.period);
+      } else if(p.changingQuality)c.validCycles=1;
+      else if(p.fallback)c.validCycles=Math.max(1,Math.floor(fallbackSeconds/c.period));
+      else c.validCycles=p.changes.size?120:Math.max(1,Math.floor(604800/c.period));
     }
   }
   c.time=w.time;

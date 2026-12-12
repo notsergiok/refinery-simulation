@@ -1,14 +1,18 @@
+import {substituteFeeds} from './feed-services.mjs';
 import {GROUP_TYPES, portMaterials} from './engine.mjs';
 import {M, MATERIALS} from './scenario-data.mjs';
 import {BUILTIN_BUILD_CLASSES, PROCESS_TYPES} from './process-catalog.mjs';
 import {escapeText} from './inspector-notes.mjs';
 
-// The same material numbers drive both this index of buildable consumers and
-// the pipe compatibility checks for installed equipment, including co-feeds.
+// Index each buildable receiving service, including operation-specific feeds.
 const consumers=new Map();
 const append=(type,label,material,role)=>{
   if(!consumers.has(material))consumers.set(material,[]);
   consumers.get(material).push({type,label,role});
+  for(const carried of substituteFeeds({type},material)){
+    if(!consumers.has(carried))consumers.set(carried,[]);
+    consumers.get(carried).push({type,label,role:'Приём как «'+MATERIALS[material]+'»',alternative:true});
+  }
 };
 for(const [type,model] of Object.entries(PROCESS_TYPES)){
   for(const [material] of model.inputs){
@@ -31,7 +35,9 @@ for(const [type,category] of Object.entries(BUILTIN_BUILD_CLASSES)){
 const terminalByMaterial=new Map(Object.entries(M).map(([key,id])=>[id,'dispatch:'+key]));
 
 export function processUses(material,originType){
-  return (consumers.get(material) || []).filter(choice=>choice.type!==originType);
+  const choices=new Map();
+  for(const c of consumers.get(material)??[])if(c.type!==originType && (!choices.has(c.type)||!c.alternative))choices.set(c.type,c);
+  return [...choices.values()];
 }
 function choiceButton(type,label,role){
   return '<button data-build-process="'+escapeText(type)+'" title="Выбрать для строительства"><span>'+escapeText(label)+'</span><small>'+escapeText(role)+'</small></button>';

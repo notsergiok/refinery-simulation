@@ -1,4 +1,4 @@
-import {MATERIALS, upgradeCardGroup} from './engine.mjs';
+import {MATERIALS, upgradeCardGroup, validReceiptMapping, transportable} from './engine.mjs';
 
 import {upgradeProductParks} from './park-upgrade.mjs';
 
@@ -19,7 +19,7 @@ export function readSavedWorld(record, scenario){
   const stock = a => Array.isArray(a) && a.length === count && a.every(nonnegative);
   const w = record.world;
   if(!w || !Array.isArray(w.nodes) || !Array.isArray(w.groups) || !Array.isArray(w.edges))return null;
-  if(!counters.every(k=>nonnegative(w[k])))return null;
+  if(!counters.every(k=>k==='cash' && w.engineeringMode===true ? Number.isFinite(w[k]) : nonnegative(w[k])))return null;
   const ledgers = [w.inputByMaterial,w.offsiteByMaterial,w.soldByMaterial];
   if(!ledgers.every(stock))return null;
   if(!w.groups.every(g=>validId(g.id) && Number.isFinite(g.x) && Number.isFinite(g.y) && g.width>0 && g.height>0))return null;
@@ -33,9 +33,10 @@ export function readSavedWorld(record, scenario){
     if(n.finished)ledgers.push(n.finished);
     if(n.boundaryByMaterial)ledgers.push(n.boundaryByMaterial);
   }
-  const nodes = new Set(w.nodes.map(n=>n.id));
+  const nodes = new Map(w.nodes.map(n=>[n.id,n]));
   for(const e of w.edges){
-    if(!validId(e.id) || !nodes.has(e.from) || !nodes.has(e.to) || !Array.isArray(e.cells) || !e.cells.every(stock))return null;
+    if(!validId(e.id) || !nodes.has(e.from) || !nodes.has(e.to) || !Array.isArray(e.cells) || !e.cells.every(stock) ||
+        !validReceiptMapping(e,nodes.get(e.from),nodes.get(e.to)))return null;
     ledgers.push(...e.cells);
   }
   const ids = [...w.groups,...w.nodes,...w.edges].map(o=>o.id);
@@ -60,5 +61,8 @@ export function readSavedWorld(record, scenario){
     upgradeProductParks(w);
     record.version=SAVE_VERSION;
   }
+  const endpoints=new Map(w.nodes.map(n=>[n.id,n]));
+  for(const e of w.edges)if(!e.schematic && e.materials==null)
+    e.materials=transportable(endpoints.get(e.from),endpoints.get(e.to),e.kind);
   return record;
 }

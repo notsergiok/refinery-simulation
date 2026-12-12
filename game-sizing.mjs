@@ -12,6 +12,8 @@ const section=(keys,model,ratio=1)=>({keys:keys.split(' '),model,ratio});
 const wash=section('feed water desalter','1.01');
 const atm=section('heater tower over strip bottom','1.02');
 const starter={
+  source:{primary:'crude',model:'receipt'},
+  'import:crude':{primary:'crude',model:'receipt'},
   avt:{primary:'crude',sections:[wash,atm,section('vacHeater vac','1.03',amount(RECIPES.cdu,'atmosphericResidue'))]},
   elouAt:{primary:'crude',sections:[wash,atm]},
   at:{primary:'crude',sections:[section('feed heater tower over strip bottom','1.02')]},
@@ -41,6 +43,7 @@ function design(section,capacityTph){
     const rating=200*.75/productTPerT,count=Math.max(1,Math.ceil(q/rating-1e-12));
     return {count,rating,installed:count*rating,method:'blendingSkids',source:'1.06, NPZ_I_data.json. Модули 200 м³/ч, проектная плотность смеси 0,75 т/м³. Учтена двухкомпонентная рецептура стартового завода.'};
   }
+  if(card==='receipt')return fixedSection(q,GROUP_TYPES.source.nominalRate*3600);
   if(card==='dewax')return fixedSection(q,GROUP_TYPES.diesel.nominalRate*3600*section.ratio);
   const passport=processes[card.startsWith('card:')?card:'card:'+card];
   if(passport.sizingMethod==='nameplateCopies')return fixedSection(q,passport.nominalTph);
@@ -121,13 +124,13 @@ export function installedProcessSize(group){
   return historical.get(group.type);
 }
 
-export function connectionDesignRate(a,b,materials){
-  function port(node,side){
-    const ratios=node.recipe?.[side].filter(([m])=>materials.includes(m));
+export function connectionDesignRate(a,b,materials,accepted=materials){
+  function port(node,side,grades){
+    const ratios=node.recipe?.[side].filter(([m])=>grades.includes(m));
     if(ratios?.length)return node.nominalRate*ratios.reduce((sum,[,q])=>sum+q,0);
     return node.nominalRate*(side==='outputs'?node.outputRateFactor:1);
   }
-  return 1.35*Math.min(port(a,'outputs'),port(b,'inputs'));
+  return 1.35*Math.min(port(a,'outputs',materials),port(b,'inputs',accepted));
 }
 
 // Return a new graph descriptor; never alter the template or previously built
@@ -139,7 +142,7 @@ export function sizedGroupSpec(type,capacityTph){
   const hardware=new Map(info.equipment.map(e=>[e.key,e]));
   const units=base.units.map(stage=>{
     const s=design.byKey.get(stage.key),sectionMax=s.installed/s.ratio;
-    const factor=sectionMax/nominal,produces=!!stage.recipe||stockModes.has(stage.process);
+    const factor=sectionMax/nominal,produces=stage.process==='source'||!!stage.recipe||stockModes.has(stage.process);
     // In a starter complex every named reaction is one stage, unlike card
     // models whose local reactions share a single plant throughput extent.
     const stageRate=starter[type]&&produces?s.installed/3600:(stage.nominalRate??base.nominalRate)*factor;

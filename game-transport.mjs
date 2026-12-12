@@ -9,6 +9,16 @@ const passports=[];
 export function passport(i) {
   return passports[i]??=makeStream(keys[i],1);
 }
+// The same measured batch may have a different intake designation. Neither
+// its quality nor its thermal state changes merely by crossing the flange.
+const relabelled=new WeakMap();
+export function rekeyAssay(batch,material) {
+  if(batch.material===keys[material])return batch;
+  let labels=relabelled.get(batch);
+  if(!labels){labels=new Map();relabelled.set(batch,labels);}
+  if(!labels.has(material))labels.set(material,{...batch,material:keys[material]});
+  return labels.get(material);
+}
 export function supplyQuality(node) {
   const i=node.outputs[0];
   return node.sourceQuality??passport(i);

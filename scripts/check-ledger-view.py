@@ -11,10 +11,10 @@ import threading
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = """<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css">
+FIXTURE = """<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ledger.css">
 <style>body{display:block;overflow:auto}#ledger-fixture{width:100%;max-width:1100px;margin:auto}</style>
 <main id="ledger-fixture"></main><script type="module">
-import {createEmptyWorld,buildGroup,setSourceQuality,connect,step} from '/engine.mjs';
+import {createEmptyWorld,buildGroup,setSourceQuality,connect,step,advanceTime} from '/engine.mjs';
 import {M} from '/scenario-data.mjs';
 import {resetLedger} from '/game-ledger.mjs';
 import {renderLedger} from '/game-ledger-view.mjs';
@@ -28,7 +28,8 @@ const inlet=node(g,'feed'),line=s=>connect(world,node(s,'buffer').id,inlet.id,'l
 const p=line(a),q=line(b);
 world.time=15*86400-600;resetLedger(world);step(world,720);
 const view=renderLedger(document.querySelector('main'),world);
-window.fixture={g:g.id,inlet:inlet.id,oil:M.crude,p:p.id,q:q.id,open:()=>view.selectScope({groupId:g.id,nodeId:inlet.id})};
+const projected=createEmptyWorld();projected.cash=1e9;buildGroup(projected,'import:water',0,0);resetLedger(projected);advanceTime(projected,86400);
+window.fixture={ready:()=>view.setForecast(projected,1/360),horizon:k=>view.selectHorizon(k),g:g.id,inlet:inlet.id,oil:M.crude,p:p.id,q:q.id,open:()=>view.selectScope({groupId:g.id,nodeId:inlet.id})};
 </script>"""
 
 
@@ -46,6 +47,14 @@ def run(browser, url):
     page.wait_for_function("window.fixture", timeout=25000)
     values = page.evaluate("({g:fixture.g,inlet:fixture.inlet,p:fixture.p,q:fixture.q,oil:String(fixture.oil)})")
     select = lambda key: page.locator(f"[data-ledger-{key}]")
+    assert page.locator('[data-ledger-mode="forecast"]').get_attribute("aria-pressed") == "true"
+    assert page.locator('.ledger-waiting').is_visible()
+    page.evaluate("fixture.ready()")
+    assert select("check").get_attribute("data-state") == "closed"
+    assert select("materials").locator("tr[data-material]").count() > 0
+    page.locator('[data-ledger-horizon="year"]').click()
+    assert page.locator(".ledger-waiting").is_visible()
+    page.locator('[data-ledger-mode="archive"]').click()
     for kind in ["year", "month", "week", "day"]:
         select("kind").select_option(kind)
         assert select("materials").locator("tr[data-material]").count() > 0
@@ -80,6 +89,10 @@ def run(browser, url):
     assert select("period").input_value() == "15"
     page.set_viewport_size({"width": 320, "height": 672})
     assert page.evaluate("document.documentElement.scrollWidth <= 320"), "Report overflows the narrow viewport"
+    page.evaluate("fixture.horizon('day')")
+    assert page.locator('[data-ledger-mode="forecast"]').get_attribute('aria-pressed') == 'true'
+    assert select("level").input_value() == 'plant'
+    assert not page.locator(".ledger-waiting").is_visible()
     assert not errors, errors
     page.close()
 

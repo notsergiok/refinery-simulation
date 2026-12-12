@@ -287,13 +287,17 @@ export function periodReport(world,kind='month',index,scopeId='plant'){
       unitPrice:l.revenue/l.tonnes,minPrice:l.minPrice,maxPrice:l.maxPrice,quality:sampleValues(l.sample),
       sampledTonnes:l.sample.mass});
   }
-  const materials=[],balance={opening:0,closing:0,received:0,produced:0,consumed:0,sold:0,offsite:0,removed:0,residual:0};
+  const scoped=detail?reportScope(book.scopes,'plant',detail.opening.scope,detail.closing.scope,detail.data.map(d=>d.scope)):null;
+  const detailedRows=new Map((scoped?.materials??[]).map(r=>[r.material,r]));
+  const materials=[],balance={opening:0,closing:0,reclassifiedIn:0,reclassifiedOut:0,received:0,produced:0,consumed:0,sold:0,offsite:0,removed:0,residual:0};
   for(let i=0;i<materialCount;i++){
     const row={material:i,opening:opening.stock[i]??0,closing:closing.stock[i]??0};
     for(const f of fields)row[f]=tables[f][i];
     row.purchaseRubles=purchaseRubles[i];
-    row.residual=row.opening+row.received+row.produced-row.consumed-row.sold-row.offsite-row.removed-row.closing;
-    if(row.opening||row.closing||fields.some(f=>row[f])){
+    const transfers=detailedRows.get(i);
+    row.reclassifiedIn=transfers?.reclassifiedIn??0;row.reclassifiedOut=transfers?.reclassifiedOut??0;
+    row.residual=row.opening+row.received+row.produced+row.reclassifiedIn-row.reclassifiedOut-row.consumed-row.sold-row.offsite-row.removed-row.closing;
+    if(row.opening||row.closing||row.reclassifiedIn||row.reclassifiedOut||fields.some(f=>row[f])){
       row.quality=sampleValues(closing.quality?.[i]);materials.push(row);
       for(const k of Object.keys(balance))balance[k]+=row[k];
     }
@@ -305,8 +309,6 @@ export function periodReport(world,kind='month',index,scopeId='plant'){
   money.residual=money.netCash-money.operatingResult+money.construction;
   energy.netElectricityKWh=energy.electricityKWh-energy.generatedKWh;
   energy.thermalBasisT=months.reduce((s,m)=>s+(m.thermalBasisT??0),0);
-  const scoped=detail?reportScope(book.scopes,'plant',detail.opening.scope,detail.closing.scope,detail.data.map(d=>d.scope)):null;
-  const detailedRows=new Map((scoped?.materials??[]).map(r=>[r.material,r]));
   for(const row of materials){
     const extra=detailedRows.get(row.material);
     if(extra){const {residual,...more}=extra;for(const [k,v] of Object.entries(more))if(!(k in row))row[k]=v;}

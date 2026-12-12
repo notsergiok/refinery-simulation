@@ -8,7 +8,7 @@ const compactNames={
   [M.richGas]:'Водородсод. газ', [M.acidGas]:'Сероводород', [M.loss]:'Потери',
 };
 const kinds={liquid:'Жидкий поток',gas:'Газовый поток',heavy:'Тяжёлый поток',solid:'Твёрдый продукт',all:'Смесь'};
-const plotNames={source:'Приём Urals',intermediate:'Промпарк',gasoline:'Бензиновая',diesel:'Дизельная',
+const plotNames={source:'Приём нефти',intermediate:'Промпарк',gasoline:'Бензиновая',diesel:'Дизельная',
   blend:'Смешение',coker:'Коксование',utility:'Водород и вода',offsites:'ОЗХ',tank:'Товарный парк',market:'Ж/д отгрузка'};
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 const rect=(x,y,w,h)=>[x,y,x+w,y+h];
@@ -113,7 +113,7 @@ function placePlot(c,item,view,hard,groupTexts) {
   const w=x1-x0,h=y1-y0;if(w<24||h<13)return null;
   const full=(offline?'Стоп · ':'')+(g.label || g.type);
   const short=(offline?'Стоп · ':'')+(g.shortLabel || plotNames[g.type] || g.label || g.type);
-  const overview=scale<.38,fontSize=overview?10:12;
+  const overview=scale<.38,fontSize=overview?11:12;
   const font=(active?'700 ':'600 ')+fontSize+'px Inter, system-ui, sans-serif';c.font=font;
   const max=Math.min(w-12,overview?w:400);
   const rows=overview?[fitText(c,measure(c,full)<=max?full:short,max)].filter(Boolean):wrap(c,full,max);
@@ -225,8 +225,9 @@ export function paintAnnotations(c,layout) {
   c.textAlign='left';c.textBaseline='middle';
   for(const t of layout.plots) {
     const [x,y,r,b]=t.box;
-    c.fillStyle='#0c1525';c.fillRect(x,y,r-x,b-y);
-    c.fillStyle=t.offline?'#f18c91':t.color;c.fillRect(x,y+3,2,b-y-6);
+    c.fillStyle='#0a1422';c.fillRect(x,y,r-x,b-y);
+    c.strokeStyle='#26384b';c.lineWidth=.7;c.strokeRect(x+.35,y+.35,r-x-.7,b-y-.7);
+    c.fillStyle=t.offline?'#ec9aac':t.color;c.fillRect(x+.4,y+3,2.1,b-y-6);
     c.fillStyle=t.offline?'#ffbcc1':t.active?'#aff7ff':'#d0deef';c.font=t.font;
     t.rows.forEach((s,i)=>c.fillText(s,x+7,y+3+(i+.5)*(t.fontSize+2)));
   }
@@ -236,8 +237,8 @@ export function paintAnnotations(c,layout) {
     c.strokeStyle=t.selected?'#8aeeff':t.color;c.lineWidth=t.selected?1.4:1;
     c.beginPath();c.moveTo(t.x,t.y);c.lineTo(t.fx,t.fy);c.stroke();
     c.save();c.translate((x+r)/2,(y+b)/2);if(t.rotate)c.rotate(-Math.PI/2);
-    c.fillStyle=t.selected?'#10293b':'#0c1728';c.fillRect(-t.w/2,-t.h/2,t.w,t.h);
-    c.strokeStyle=t.selected?'#69e7ff':'#32465e';c.lineWidth=.8;c.strokeRect(-t.w/2+.4,-t.h/2+.4,t.w-.8,t.h-.8);
+    c.fillStyle=t.selected?'#10293b':'#0a1523';c.fillRect(-t.w/2,-t.h/2,t.w,t.h);
+    c.strokeStyle=t.selected?'#69e7ff':'#344a5c';c.lineWidth=.8;c.strokeRect(-t.w/2+.4,-t.h/2+.4,t.w-.8,t.h-.8);
     c.save();c.translate(-t.w/2+8,0);c.rotate(Math.atan2(t.dy,t.dx)+(t.rotate?Math.PI/2:0));
     c.strokeStyle=t.empty?'#8295ac':t.color;c.lineWidth=1.55;c.beginPath();c.moveTo(-3.4,0);c.lineTo(3.2,0);
     c.moveTo(.4,-2.7);c.lineTo(3.2,0);c.lineTo(.4,2.7);c.stroke();c.restore();

@@ -101,9 +101,18 @@ function catalystFlow(c,g,state,wave,detail) {
   const a=mixtureColor(moving && state.feed.length ? state.feed : state.bands);
   const b=mixtureColor(moving && state.product.length ? state.product : state.bands);
   const ink=gradient(c,x,y+h*.16,x,y+h*.84,a,b), alpha=c.globalAlpha;
-  c.globalAlpha=alpha*.22;c.fillStyle=ink;c.fillRect(x,y,w,h);c.globalAlpha=alpha;
-  stream(c,g.paths.feed,ink,6,wave,detail);stream(c,g.paths.product,ink,4.2,wave,detail);
-  if(detail>1) for(const [bands,height] of [[state.feed,.10],[state.product,.88]]) {
+  c.globalAlpha=alpha*.15;c.fillStyle=ink;c.fillRect(x,y,w,h);c.globalAlpha=alpha;
+  if(g.paths.columns){
+    // Feed manifold, flow through the catalyst across the diameter, then
+    // recombination in the lower collection plenum. All lanes share the
+    // measured phase of this reactor and freeze together when flow stops.
+    stream(c,g.paths.feed,a,3.0,wave,detail);
+    for(const lane of g.paths.columns)stream(c,lane,ink,2.55,wave,detail);
+    stream(c,g.paths.product,b,3.0,wave,detail);
+  }else{
+    stream(c,g.paths.feed,ink,4.7,wave,detail);stream(c,g.paths.product,ink,3.8,wave,detail);
+  }
+  if(detail>1) for(const [bands,height] of [[state.feed,.135],[state.product,.84]]) {
     let left=x+w*.09;
     for(const band of bands){const size=band.share*w*.82;c.fillStyle=band.color;c.fillRect(left,y+h*height,size,1.5);left+=size;}
   }
@@ -160,6 +169,12 @@ function settlerFlow(c,g,state,wave,detail) {
 function cokerFlow(c,g,node,state,wave,detail) {
   const [x,y,w,h]=g.box, retained=node.stock?.[M.coke] || 0;
   const solids=state.bands.filter(b=>b.material===M.coke);
+  if(node.drumPhase==='unload'){
+    const tip=y+h*.58;
+    line(c,x+w*.5,y,x+w*.5,tip,'#8197a5',1.25);
+    line(c,x+w*.45,tip+1.5,x+w*.5,tip-.6,'#c5dbe0',1.15);
+    line(c,x+w*.5,tip-.6,x+w*.55,tip+1.5,'#c5dbe0',1.15);
+  }
   if(retained>0) storeLayers(c,g.box,solids.map(b=>({...b,share:1})),clamp(retained/node.capacity,0,1),wave,0);
   const vapour=state.product.find(b=>b.phase==='gas'), heavy=state.bands.find(b=>b.phase==='heavy'||b.phase==='solid');
   if(vapour && node.drumPhase!=='unload') stream(c,g.paths.up,vapour.color,3.8,wave,detail);

@@ -1,8 +1,9 @@
+import {intakeMaterial,receivedMaterial} from './feed-services.mjs';
 import {makeSharedReceivers,allocateReceipts,updateHeaderPriority} from './plant-headers.mjs';
 import {dieselDispatchLanes,dieselService} from './diesel-routing.mjs';
-import {postMoney} from './game-money.mjs';
+import {postMoney,availableFunds} from './game-money.mjs';
 import {advanceCampaign,campaignSlice} from './campaign.mjs';
-import {inventoryQuality,receiveQuality,mixedAssay,rawQuality,productQuality,passport,supplyQuality,configureSupply} from './game-transport.mjs';
+import {inventoryQuality,rekeyAssay,receiveQuality,mixedAssay,rawQuality,productQuality,passport,supplyQuality,configureSupply} from './game-transport.mjs';
 import {attachProcesses,refreshProcesses,processWork,operatingCase} from './game-transport-process.mjs';
 import {gameProcessSpec} from './game-process.mjs';
 import {meterSale,meterReaction,meterOffsite,meterPipe} from './game-transport-sample.mjs';
@@ -70,7 +71,7 @@ function requireNode(world, id) {
 }
 
 function purchase(world, cost) {
-  if (world.cash < cost) throw new Error('Недостаточно средств на строительство.');
+  if (availableFunds(world) < cost) throw new Error('Недостаточно средств на строительство.');
   beginLedger(world);
   postMoney(world,'cash',-cost);
   postMoney(world,'construction',cost);
@@ -247,7 +248,7 @@ export function upgradeCardGroup(world,group) {
   return group;
 }
 
-function transportable(a, b, kind) {
+export function transportable(a, b, kind) {
   if (a.id === b.id || !['all','liquid','heavy','gas','solid'].includes(kind)) return [];
   return a.outputs.filter(i => b.inputs.includes(i) && accepts(kind,i));
 }
@@ -261,20 +262,39 @@ export function portMaterials(node, direction) {
   return descriptor?.externalMedia?.[direction]?.[node.key] ?? node[direction];
 }
 
-function availableProducts(world, a, b, kind) {
-  if (a.groupId !== b.groupId) {
-    const from = a.groupId ? GROUP_TYPES[a.type]?.ports : null;
-    const to = b.groupId ? GROUP_TYPES[b.type]?.ports : null;
-    if ((from && !from.outputs.includes(a.key)) || (to && !to.inputs.includes(b.key))) return [];
+// The line has the designation of its delivered source lot. At an external
+// battery limit the receiver may classify that same lot into its feed pool.
+function connectableMaterials(a,b,kind) {
+  if(a.groupId===b.groupId)return transportable(a,b,kind);
+  if(!['all','liquid','heavy','gas','solid'].includes(kind))return [];
+  const inputs=portMaterials(b,'inputs');
+  return portMaterials(a,'outputs').filter(i=>accepts(kind,i) && intakeMaterial(b,i,inputs)!=null);
+}
+
+export function validReceiptMapping(edge,from,to) {
+  if(edge.receivedAs===undefined){
+    // Existing saves use the literal material at both ends. A removed or
+    // truncated alias map must not inject an unknown grade into the receiver.
+    return Boolean(edge.groupId || edge.schematic) || !Array.isArray(edge.materials) ||
+      edge.materials.every(m=>to?.inputs?.includes(m));
   }
-  let offered = transportable(a,b,kind);
-  if (a.groupId !== b.groupId) {
-    const outputs=portMaterials(a,'outputs'), inputs=portMaterials(b,'inputs');
-    offered=offered.filter(i=>outputs.includes(i) && inputs.includes(i));
-    if(offered.some(dieselService)){
-      const lanes=dieselDispatchLanes(world);
-      offered=offered.filter(i=>lanes.compatible(a,b,i));
-    }
+  if(!edge.receivedAs || typeof edge.receivedAs!=='object' || Array.isArray(edge.receivedAs) ||
+     !from || !to || edge.groupId || from.groupId===to.groupId || !Array.isArray(edge.materials))return false;
+  const outputs=portMaterials(from,'outputs'),inputs=portMaterials(to,'inputs');
+  if(!edge.materials.every(m=>outputs.includes(m) && accepts(edge.kind,m) &&
+       receivedMaterial(edge,m)===intakeMaterial(to,m,inputs)))return false;
+  return Object.entries(edge.receivedAs).every(([key,target])=>{
+    const m=Number(key);
+    return Number.isInteger(m) && String(m)===key && edge.materials.includes(m) && outputs.includes(m) &&
+      Number.isInteger(target) && inputs.includes(target) && intakeMaterial(to,m,inputs)===target;
+  });
+}
+
+function availableProducts(world, a, b, kind) {
+  let offered=connectableMaterials(a,b,kind);
+  if(a.groupId!==b.groupId && offered.some(dieselService)){
+    const lanes=dieselDispatchLanes(world);
+    offered=offered.filter(i=>lanes.compatible(a,b,i));
   }
   for (const edge of world.edges) {
     if (edge.from !== a.id || edge.to !== b.id || edge.schematic) continue;
@@ -326,13 +346,21 @@ function boundaryDuty(world,node,material,side) {
 function makePipe(world, a, b, kind, groupId, spec = {}) {
   const length = siteDistance(a,b);
   const transit = Math.max(4, length / 24);
-  const materials = selectedProducts(transportable(a,b,kind),spec.materials);
+  const materials = selectedProducts(connectableMaterials(a,b,kind),spec.materials);
+  const receivedAs={};
+  if(a.groupId!==b.groupId){
+    const inputs=portMaterials(b,'inputs');
+    for(const m of materials){
+      const accepted=intakeMaterial(b,m,inputs);
+      if(accepted!==m)receivedAs[m]=accepted;
+    }
+  }
   // Size dedicated hydrogen branches to their service. Otherwise the tiny
   // reagent flows would disappear into an oil-sized pipe inventory for hours
   // before pressure feedback reached the make-up valve.
   let throughput = (spec.throughput ?? (kind === 'gas' ? 0.12 : 0.32))*(spec.designScale??1);
   if(!groupId&&!spec.throughput&&world.groups.some(g=>g.sizing&&(g.id===a.groupId||g.id===b.groupId)))
-    throughput=Math.max(throughput,connectionDesignRate(a,b,materials));
+    throughput=Math.max(throughput,connectionDesignRate(a,b,materials,materials.map(m=>receivedAs[m]??m)));
   if (!spec.throughput && materials.length === 1 && materials[0] === M.hydrogen) {
     const rates=[boundaryDuty(world,b,M.hydrogen,'inputs'),boundaryDuty(world,a,M.hydrogen,'outputs')].filter(q=>q!=null);
     if(rates.length)throughput=Math.min(throughput,1.5*Math.min(...rates));
@@ -340,11 +368,12 @@ function makePipe(world, a, b, kind, groupId, spec = {}) {
   const edge = {
     id: 'L-' + world.nextId++, from:a.id, to:b.id, kind, groupId, materials, spillAbove:spec.spillAbove ?? null, label:spec.label ?? null, rate: 0, throughput, transit,
     ...(spec.priority ? {priority:spec.priority} : {}),
+    ...(Object.keys(receivedAs).length?{receivedAs}:{}),
     cells: Array.from({length: 4}, empty), flow: pipeState(), travelRate: pipeState(), travel: pipeState(),
     cellCapacity: throughput * transit / 4
   };
   if(materials.length>1 && (spec.weights || b.compartmentLimits || a.compartmentLimits)) {
-    const weights=new Map(spec.weights ?? materials.map(i=>[i,b.compartmentLimits?.[i]??a.compartmentLimits?.[i]??1]));
+    const weights=new Map(spec.weights ?? materials.map(i=>[i,b.compartmentLimits?.[receivedMaterial(edge,i)]??a.compartmentLimits?.[i]??1]));
     const total=sum(materials.map(i=>weights.get(i)));
     edge.compartmentLimits=Object.fromEntries(materials.map(i=>[i,edge.cellCapacity*weights.get(i)/total]));
   }
@@ -367,7 +396,8 @@ export function connect(world, from, to, kind = 'all', materials, options = {}) 
   const selected = selectedProducts(availableProducts(world,a,b,kind), materials);
   if(options.receiptPriority!=null && (!['normal','surplus'].includes(options.receiptPriority) || selected.length!==1 || a.groupId===b.groupId))
     throw new Error('Приоритет подачи задаётся отдельной внешней линии одного сорта.');
-  if(options.receiptPriority==='surplus' && world.edges.some(e=>!e.groupId && e.to===to && e.materials.length>1 && e.materials.includes(selected[0])))
+  if(options.receiptPriority==='surplus' && world.edges.some(e=>!e.groupId && e.to===to && e.materials.length>1 &&
+    e.materials.some(m=>receivedMaterial(e,m)===intakeMaterial(b,selected[0],portMaterials(b,'inputs')))))
     throw new Error('Для переключения основной и резервной подачи нужны отдельные линии одного сорта.');
   if(options.priority!=null && !['normal','branch','surplus'].includes(options.priority)) throw new Error('Неизвестный приоритет линии.');
   if(options.throughput!=null && (!Number.isFinite(options.throughput) || options.throughput<=0))
@@ -478,6 +508,11 @@ export function setProductParkStrategy(world,id,strategy) {
   topology.delete(world);
   return result;
 }
+// A replay loads measured inventories without taking a physical solver step.
+export function refreshDisplayProcesses(world){
+  const active=topology.get(world);
+  if(active)refreshProcesses(active);
+}
 export function getOperatingCase(world,nodeOrGroup) {
   graph(world);
   const id=typeof nodeOrGroup==='string'?nodeOrGroup:nodeOrGroup?.id;
@@ -495,6 +530,48 @@ export function setOperatingMode(world,id,mode) {
   return mode;
 }
 export const setProcessMode=setOperatingMode;
+
+// Resize the source and its own pumping train together. Occupied storage and
+// existing external routes keep their contents and independent design limits.
+export function resizeCrudeIntake(world,id,capacityTph) {
+  const group=world.groups.find(g=>g.id===id);
+  if(!group){
+    // Older sites may have a stand-alone custody meter without a tank group.
+    const meter=world.nodes.find(n=>n.id===id && !n.groupId && n.process==='source' && n.outputs[0]===M.crude);
+    if(!meter)throw new Error('Узел приёма нефти не найден.');
+    const {sizing}=sizedGroupSpec('source',capacityTph);
+    meter.nominalRate=sizing.installedTph/3600;
+    meter.setting=capacityTph/sizing.installedTph;
+    meter.capacity=Math.max(meter.capacity,meter.nominalRate);
+    topology.delete(world);
+    return;
+  }
+  if(!['source','import:crude'].includes(group.type))throw new Error('Узел приёма нефти не найден.');
+  const spec=sizedGroupSpec(group.type,capacityTph);
+  const units=world.nodes.filter(n=>n.groupId===id);
+  const source=units.find(n=>n.process==='source' && n.outputs.includes(M.crude));
+  if(!source)throw new Error('На объекте отсутствует узел учёта нефти.');
+  const previous=group.intakeInvestment??group.sizing?.cost??GROUP_TYPES[group.type].cost;
+  if(spec.cost>previous)purchase(world,spec.cost-previous);
+  group.intakeInvestment=Math.max(previous,spec.cost);
+  group.sizing=spec.sizing;
+  for(const node of units) {
+    const stage=spec.units.find(u=>u.key===node.key);
+    if(!stage)continue;
+    node.nominalRate=stage.nominalRate;
+    if(node===source)node.setting=stage.setting;
+    node.capacity=Math.max(node.capacity,stage.capacity);
+    node.equipmentCount=spec.sizing.equipment.find(e=>e.key===node.key)?.count??1;
+  }
+  for(const pipe of world.edges)if(pipe.groupId===id && !pipe.schematic) {
+    const from=units.find(u=>u.id===pipe.from),to=units.find(u=>u.id===pipe.to);
+    const link=spec.links.find(link=>link.from===from?.key && link.to===to?.key);
+    if(!link)continue;
+    pipe.throughput=(link.throughput??0.32)*link.designScale;
+    pipe.cellCapacity=Math.max(pipe.cellCapacity,pipe.throughput*pipe.transit/pipe.cells.length);
+  }
+  topology.delete(world);
+}
 
 export function setLoad(world, nodeId, setting) {
   if (!Number.isFinite(setting) || setting < 0 || setting > 1)
@@ -533,6 +610,7 @@ export function redirectMaterial(world, oldId, material, destinationId, kind) {
     const index=old.materials.indexOf(material);
     old.injectionRates?.splice(index,1);old.deliveryRates?.splice(index,1);
     old.materials=old.materials.filter(i=>i!==material);
+    if(old.receivedAs)delete old.receivedAs[material];
     for(const [j,cell] of old.cells.entries()){
       recordTransaction(world,'removed',material,cell[material],0,old,null,inventoryQuality(old,material,j));
       world.recovered+=cell[material];
@@ -666,7 +744,7 @@ function process(world, node, jointExtent, active) {
   if (node.process === 'source') {
     const i = node.outputs[0];
     const price = node.price ?? PRICES[i];
-    node.rate = Math.min(limit, Math.max(0, node.capacity - sum(stock)), price > 0 ? world.cash / price : Infinity);
+    node.rate = Math.min(limit, Math.max(0, node.capacity - sum(stock)), price > 0 ? availableFunds(world) / price : Infinity);
     const bill = node.rate * price;
     receiveQuality(node,i,stock[i],supplyQuality(node),node.rate);
     stock[i] += node.rate;
@@ -705,7 +783,7 @@ function process(world, node, jointExtent, active) {
   } else if (node.recipe) {
     const {inputs,outputs,cost=0,distillation} = node.recipe;
     if (node.drumPhase === 'unload') return;
-    const extent=jointExtent ?? Math.min(reactionLimit(node),cost>0?world.cash/cost:Infinity);
+    const extent=jointExtent ?? Math.min(reactionLimit(node),cost>0?availableFunds(world)/cost:Infinity);
     node.rate = extent;
     if (extent <= 0) return;
     node.reactionExtent=(node.reactionExtent??0)+extent;
@@ -746,22 +824,27 @@ function streamMass(cell, materials) {
 
 // Upwind finite-volume transport with backpressure; the last cell empties first,
 // so fresh material cannot traverse multiple cells during the same tick.
-function lotIndex(edge,i,last){return saleOffer(i,inventoryQuality(edge,i,last)).eligible?0:1;}
+function lotIndex(edge,i,last){
+  const accepted=receivedMaterial(edge,i);
+  return saleOffer(accepted,rekeyAssay(inventoryQuality(edge,i,last),accepted)).eligible?0:1;
+}
 function inletLane(dest,i,q) {
   return dest.receivingLots && i===dest.outputs[0]?dest.receivingLots[saleOffer(i,q).eligible?0:1]:null;
 }
-function acceptParcel(edge,dest,i,cell,amount,last,receiver) {
-  const q=inventoryQuality(edge,i,cell);
+function acceptParcel(edge,dest,i,target,cell,amount,last,receiver) {
+  const carried=inventoryQuality(edge,i,cell);
   if(last){
     const p=pipeJournal.get(edge);
-    if(p.active.recording)p.history?.(i,amount,q,'out');
-    if(p.active.measuring)meterPipe(p,p.materials.indexOf(i),q,amount,'out');
+    if(p.active.recording)p.history?.(i,amount,carried,'out');
+    if(p.active.measuring)meterPipe(p,p.materials.indexOf(i),carried,amount,'out');
   }
-  const lane=last?inletLane(dest,i,q):null;
+  const batch=i===target?carried:rekeyAssay(carried,target);
+  const lane=last?inletLane(dest,target,batch):null;
   if(lane){
-    lane.quality=mixedAssay(lane.quality,lane.mass,q,amount);
+    lane.quality=mixedAssay(lane.quality,lane.mass,batch,amount);
     lane.mass+=amount;
-  }else receiveQuality(last?dest:edge,i,receiver[i]-(last?(dest.finished?.[i]??0):0),q,amount,last?undefined:cell+1);
+  }else receiveQuality(last?dest:edge,target,receiver[target]-(last?(dest.finished?.[target]??0):0),batch,amount,last?undefined:cell+1);
+  receiver[target]+=amount;
 }
 function advancePipe(edge, dest, materials, meter, inventoryGrades) {
   let receiver = dest.stock;
@@ -772,18 +855,22 @@ function advancePipe(edge, dest, materials, meter, inventoryGrades) {
     const cell = edge.cells[j];
     const mass = streamMass(cell,materials);
     let part = mass > 0 && room > 0 ? Math.min(fraction, room / mass) : 0;
-    if(j===edge.cells.length-1 && part>0 && dest.receivingLots)for(const i of materials){
-      if(cell[i]<=0)continue;
-      const lane=inletLane(dest,i,inventoryQuality(edge,i,j));
-      if(lane)part=Math.min(part,Math.max(0,dest.capacity/2-lane.mass)/cell[i]);
+    if(j===edge.cells.length-1 && part>0 && dest.receivingLots){
+      // Two different incoming designations can feed the same quality pocket.
+      const masses=[0,0];
+      for(const i of materials)if(cell[i]>0 && receivedMaterial(edge,i)===dest.outputs[0])masses[lotIndex(edge,i,j)]+=cell[i];
+      for(let k=0;k<masses.length;k++)if(masses[k]>0)
+        part=Math.min(part,Math.max(0,dest.capacity/2-dest.receivingLots[k].mass)/masses[k]);
     }
     if (j === edge.cells.length - 1 && part > 0 && dest.feedLimits) {
-      // Multi-inlet vessels reserve a share of feed hold-up for each reagent.
-      // An abundant auxiliary stream cannot displace the oil needed to react.
+      // An auxiliary stream cannot displace the primary feed. If more than
+      // one carried grade joins the same feed pool, its quota is shared.
       for (const [i,cap] of dest.feedLimits) {
-        if (cell[i] <= 0) continue;
-        const free = cap - dest.stock[i] + (dest.finished?.[i] ?? 0);
-        part = Math.min(part,Math.max(0,free / cell[i]));
+        let supply=cell[i];
+        if(edge.receivedAs)supply=materials.reduce((q,m)=>q+(receivedMaterial(edge,m)===i?cell[m]:0),0);
+        if (supply<=0)continue;
+        const free=cap-dest.stock[i]+(dest.finished?.[i]??0);
+        part=Math.min(part,Math.max(0,free/supply));
       }
     }
     edge.flow[j] = mass * part;
@@ -797,9 +884,8 @@ function advancePipe(edge, dest, materials, meter, inventoryGrades) {
       for (const i of materials) {
         const amount = cell[i] * part;
         const last=j===edge.cells.length-1;
-        if(amount>0)acceptParcel(edge,dest,i,j,amount,last,receiver);
+        if(amount>0)acceptParcel(edge,dest,i,last?receivedMaterial(edge,i):i,j,amount,last,receiver);
         cell[i] -= amount;
-        receiver[i] += amount;
       }
     }
     receiver = cell;
@@ -821,11 +907,12 @@ function advanceMeteredPipe(edge,dest,materials,meter,inventoryGrades) {
     for(let k=0;k<materials.length;k++) {
       const i=materials[k],available=source[i];
       mass+=available;
-      const cap=last?dest.compartmentLimits?.[i]??dest.feedLimits?.find(([m])=>m===i)?.[1]:edge.compartmentLimits?.[i];
-      const lane=last && available>0?inletLane(dest,i,inventoryQuality(edge,i,j)):null;
-      const take=Math.min(available*fraction,room,cap==null?Infinity:Math.max(0,cap-receiver[i]),lane?Math.max(0,dest.capacity/2-lane.mass):Infinity);
-      if(take>0)acceptParcel(edge,dest,i,j,take,last,receiver);
-      source[i]-=take;receiver[i]+=take;room-=take;moved+=take;
+      const target=last?receivedMaterial(edge,i):i;
+      const cap=last?dest.compartmentLimits?.[target]??dest.feedLimits?.find(([m])=>m===target)?.[1]:edge.compartmentLimits?.[i];
+      const lane=last && available>0 && dest.receivingLots && target===dest.outputs[0]?dest.receivingLots[lotIndex(edge,i,j)]:null;
+      const take=Math.min(available*fraction,room,cap==null?Infinity:Math.max(0,cap-receiver[target]+(last?(dest.finished?.[target]??0):0)),lane?Math.max(0,dest.capacity/2-lane.mass):Infinity);
+      if(take>0)acceptParcel(edge,dest,i,target,j,take,last,receiver);
+      source[i]-=take;room-=take;moved+=take;
       if(last)edge.deliveryRates[k]=take;
       if(last && meter)meter[k]+=take;
     }
@@ -936,7 +1023,7 @@ function simulate(world,dtSeconds,recording) {
     for(const group of coupledGroups) {
       let extent=Infinity,cost=0;
       for(const node of group) {extent=Math.min(extent,reactionLimit(node));cost+=node.recipe.cost??0;}
-      if(cost>0)extent=Math.min(extent,world.cash/cost);
+      if(cost>0)extent=Math.min(extent,availableFunds(world)/cost);
       for(const node of group)process(world,node,extent,active);
     }
     allocateReceipts(active.sharedReceivers,lotIndex);

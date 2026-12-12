@@ -1,4 +1,5 @@
 import {attachStreamTable} from './game-ledger-stream-view.mjs';
+import {renderProductionComparison} from './production-monitor.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {ledgerScopes,ledgerPeriods,periodReport} from './game-ledger.mjs';
 
@@ -72,78 +73,159 @@ function replaceRows(body,rows,emptyText){
     }
   }
 }
+const horizons=[['day','Сутки'],['week','Неделя'],['month','Месяц'],['year','Год']];
+const horizonText={day:'сутки',week:'7 суток',month:'30 суток',year:'360 суток'};
+const compositionColors=['#4adace','#a797ff','#76b4ff','#e9aa75','#c6de82','#7e90aa'];
+const roundMass=.001;
+
+function compactQuantity(v,symbol){
+  const abs=Math.abs(v);
+  const scales=symbol==='₽'?[[1e9,'млрд ₽'],[1e6,'млн ₽']]:[[1e6,'млн т'],[1e5,'тыс. т']];
+  for(const [threshold,label] of scales)if(abs>=threshold)return [unit(v/(label==='тыс. т'?1e3:threshold)),label];
+  return [unit(v),symbol];
+}
 function metrics(parent){
   const list=el('dl');list.className='period-kpis';parent.append(list);
   return data=>{
     const frag=document.createDocumentFragment();
-    for(const [label,value] of data){const item=el('div');item.append(el('dt',label),el('dd',value));frag.append(item);}
+    for(const [label,value,symbol,sub] of data){
+      const item=el('div'),dt=el('dt',label),dd=el('dd'),[display,suffix]=compactQuantity(value,symbol);
+      dd.append(el('strong',display),el('small',suffix));dd.title=unit(value,symbol);
+      if(value<0)item.dataset.negative='';
+      item.append(dt,dd,el('span',sub));frag.append(item);
+    }
     list.replaceChildren(frag);
   };
 }
-const css=`
-.working-ledger{min-width:0;margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--body)}
-.working-ledger [hidden]{display:none!important}.working-ledger h3{margin:0;font-size:18px}.period-toolbar,.period-selectors{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.period-toolbar{justify-content:space-between}.period-selectors label{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}.period-selectors select{max-width:100%;padding:5px 26px 5px 8px}
-.working-ledger .period-status{margin:7px 0 11px;font-size:12px;color:var(--muted)}
-.period-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:0 0 14px}
-.period-kpis>div{border:1px solid var(--line-soft);border-radius:5px;padding:8px 10px}.period-kpis dt{font-size:11px;color:var(--muted)}.period-kpis dd{margin:3px 0 0;color:var(--text);font:600 14px var(--mono);font-variant-numeric:tabular-nums}
-.working-ledger details{border-top:1px solid var(--line-soft);padding:7px 0}.working-ledger summary{cursor:pointer;color:var(--body);font-size:13px;font-weight:600}.working-ledger .period-note{margin:7px 0;color:var(--muted);font-size:11px}
-.period-table{overflow:auto;max-height:22rem;margin-top:8px}.period-table table{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
-.period-table th,.period-table td{padding:5px 8px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap;font-weight:400}.period-table th:first-child{text-align:left}
-.period-table thead th{position:sticky;top:0;z-index:1;background:var(--field);color:var(--muted);font-size:11px;font-weight:600}
-.period-table tbody th{color:var(--body)}.period-table tbody td{font-family:var(--mono)}
-.period-table [data-ledger-sales] tbody th,.period-table [data-ledger-sales] tbody td:nth-child(2){min-width:105px;max-width:210px;white-space:normal;text-align:left;overflow-wrap:anywhere}
-.period-table [data-ledger-sales] tbody td:nth-child(2){font-family:inherit;color:var(--muted)}
-@media(max-width:600px){
-.period-table:has([data-ledger-sales]){max-height:28rem}
-.period-table [data-ledger-sales],.period-table [data-ledger-sales] tbody{display:block}
-.period-table [data-ledger-sales] thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.period-table [data-ledger-sales] tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 8px;padding:12px 0;border-bottom:1px solid var(--line-soft)}
-.period-table [data-ledger-sales] tbody th,.period-table [data-ledger-sales] tbody td{padding:0;border:0;text-align:left;min-width:0;max-width:none;white-space:normal}
-.period-table [data-ledger-sales] tbody th,.period-table [data-ledger-sales] tbody td:nth-child(2){grid-column:1/-1}
-.period-table [data-ledger-sales] tbody th{font-weight:600}.period-table [data-ledger-sales] tbody td[data-label]:not(:nth-child(2))::before{display:block;content:attr(data-label);font:10px/1.3 sans-serif;color:var(--muted)}
+function makeStatement(parent){
+  const block=el('section');block.className='ledger-card ledger-statement';
+  const heading=el('header'),badge=el('span');badge.className='ledger-check';badge.dataset.ledgerCheck='';
+  heading.append(el('h3','Сверка массы'),badge);
+  const accounts=el('div');accounts.className='ledger-accounts';
+  const foot=el('div');foot.className='ledger-residual';
+  block.append(heading,accounts,foot);parent.append(block);
+  function account(label,entries){
+    const column=el('section'),list=el('dl');
+    column.append(el('h4',label),list);
+    for(const [key,name,n] of entries){
+      const row=el('div');row.dataset.field=key;row.append(el('dt',name),el('dd',unit(n)));list.append(row);
+    }
+    const total=el('div');total.className='ledger-subtotal';
+    total.append(el('dt','Итого, т'),el('dd',unit(entries.reduce((sum,r)=>sum+r[2],0))));list.append(total);
+    return column;
+  }
+  return (r,local)=>{
+    const b=r.balance,q=k=>b[k]??0;
+    const incoming=[['opening','Начальный запас',q('opening')]];
+    // At the plant boundary, listing the same tonne after every reaction
+    // would multiply the apparent mass circulating through the refinery.
+    const purchases=r.materials.filter(m=>m.received>0);
+    if(!local && purchases.length && purchases.length<=4){
+      for(const m of purchases)incoming.push(['received',MATERIALS[m.material],m.received]);
+    }else if(q('received'))incoming.push(['received','Внешний приём',q('received')]);
+    const outgoing=[['closing','Конечный запас',q('closing')],['sold','Отгрузка',q('sold')]];
+    if(q('incoming')||q('outgoing')){incoming.push(['incoming','Из трубопроводов',q('incoming')]);outgoing.push(['outgoing','В трубопроводы',q('outgoing')]);}
+    if((local||Math.abs(q('produced')-q('consumed'))>roundMass)&&(q('produced')||q('consumed'))){incoming.push(['produced','Выпуск процессов',q('produced')]);outgoing.push(['consumed','В переработку',q('consumed')]);}
+    if(q('offsite'))outgoing.push(['offsite','На ОЗХ / отвод',q('offsite')]);
+    if(q('removed'))outgoing.push(['removed','Демонтаж',q('removed')]);
+    if((local||Math.abs(q('reclassifiedIn')-q('reclassifiedOut'))>roundMass)&&(q('reclassifiedIn')||q('reclassifiedOut'))){
+      incoming.push(['reclassifiedIn','Смена сорта · приход',q('reclassifiedIn')]);outgoing.push(['reclassifiedOut','Смена сорта · расход',q('reclassifiedOut')]);
+    }
+    accounts.replaceChildren(account('Ресурсы, т',incoming),account('Распределение, т',outgoing));
+    const peak=r.materials.reduce((x,m)=>Math.max(x,Math.abs(m.residual??0)),Math.abs(q('residual'))),ok=peak<=roundMass;
+    badge.dataset.state=ok?'closed':'open';badge.textContent=ok?'Сходится':'Расхождение';
+    badge.title='Проверяется каждый материал и итог с точностью 0,001 т';
+    const fact=el('strong',assay.format(Math.abs(b.residual)<.0005?0:b.residual)+' т');
+    foot.replaceChildren(el('span','Невязка баланса'),fact);
+    if(!ok)foot.append(el('small','Максимум по материалу · '+unit(peak,'т')));
+  };
 }
-@media(max-width:600px){.working-ledger{padding:11px}.period-selectors{gap:7px}.period-selectors label{display:grid;gap:2px}.period-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.ledger-nav,.ledger-scopes,.stream-selectors{display:flex;flex-wrap:wrap;gap:7px;align-items:end}
-.ledger-scopes{padding:10px 0;margin-top:8px;border-block:1px solid var(--line-soft)}
-.working-ledger select{max-width:100%;min-width:0}
-.ledger-scopes label,.stream-selectors label{max-width:100%}
-.ledger-scopes select{max-width:min(38ch,100%)}
-.working-ledger .period-endpoint{font:inherit;text-align:left;color:var(--accent,var(--body));text-decoration:underline;text-underline-offset:2px;background:none;border:0;padding:0;cursor:pointer}
-.working-ledger .ledger-nav button,.ledger-more{padding:5px 8px;font-size:12px}
-.working-ledger button:disabled{opacity:.5}.stream-selectors{margin-top:9px}
-.period-table [data-ledger-lines] tbody td:nth-child(2),.period-table [data-ledger-lines] tbody td:nth-child(3),.period-table [data-ledger-lines] tbody td:nth-child(4),.period-table [data-ledger-lines] tbody td:nth-child(5){white-space:normal;min-width:12ch;max-width:27ch;text-align:left;font-family:inherit}
-.working-ledger .period-status{line-height:1.55}.ledger-more{margin-top:7px}
-@media(max-width:600px){.working-ledger .period-toolbar{align-items:flex-start}.working-ledger .period-selectors,.ledger-scopes label{min-width:0;max-width:100%}.ledger-scopes{align-items:start}.ledger-scopes select{width:100%}.period-table{max-width:100%}.working-ledger th[scope=row]{max-width:23ch;white-space:normal}}
-`;
+function makeComposition(parent){
+  const block=el('section');block.className='ledger-card ledger-composition';
+  const head=el('header'),title=el('h3','Структура отгрузки'),total=el('span');total.className='ledger-card-quantity';
+  head.append(title,total);
+  const body=el('div');body.className='ledger-composition-body';
+  const chart=el('div');chart.className='ledger-ring';chart.setAttribute('aria-hidden','true');
+  const centre=el('div');chart.append(centre);
+  const list=el('ul');list.className='ledger-products';
+  const empty=el('p');empty.className='period-note';empty.textContent='За период продукция на отгрузку не поступала.';
+  body.append(chart,list);block.append(head,body,empty);parent.append(block);
+  return (r,local)=>{
+    const field=local?(r.balance.outgoing>0?'outgoing':r.balance.produced>0?'produced':'sold'):'sold';
+    title.textContent=field==='outgoing'?'Состав выходных потоков':field==='produced'?'Продукты переработки':'Структура отгрузки';
+    const ranked=r.materials.filter(m=>m[field]>0).map(m=>({name:MATERIALS[m.material],tonnes:m[field]})).sort((a,b)=>b.tonnes-a.tonnes);
+    const mass=ranked.reduce((sum,m)=>sum+m.tonnes,0);
+    total.textContent=unit(mass,'т');body.hidden=!mass;empty.hidden=!!mass;
+    if(!mass){empty.textContent=field==='sold'?'За период отгрузок не было.':'За период выходных потоков не было.';return;}
+    const visible=ranked.slice(0,ranked.length<=6?6:5);
+    if(ranked.length>6)visible.push({name:'Прочие',tonnes:ranked.slice(5).reduce((sum,m)=>sum+m.tonnes,0)});
+    let end=0;const segments=[],frag=document.createDocumentFragment();
+    for(const [i,m] of visible.entries()){
+      const start=end;end+=100*m.tonnes/mass;
+      const color=compositionColors[i],row=el('li'),dot=el('i'),name=el('span',m.name),value=el('strong',unit(100*m.tonnes/mass)+'%');
+      dot.style.backgroundColor=color;name.title=m.name;row.append(dot,name,value);
+      row.title=unit(m.tonnes,'т');frag.append(row);segments.push(color+' '+start+'% '+end+'%');
+    }
+    chart.style.background='conic-gradient('+segments.join(',')+')';
+    const plural=new Intl.PluralRules('ru').select(ranked.length);
+    centre.replaceChildren(el('strong',String(ranked.length)),el('small',plural==='one'?'сорт':plural==='few'?'сорта':'сортов'));
+    list.replaceChildren(frag);
+  };
+}
 export function renderLedger(container,initialWorld){
   let world=initialWorld,index,follow=true,selectedGroup='',selectedProcess='',lastReport=null,lastKey='',lastReadTime=-1;
   let scopes=[],report=null,local=false,contextKey='',scopeStamp='';
-  const panel=el('article');panel.className='working-ledger';panel.append(el('style',css));
-  const toolbar=el('div');toolbar.className='period-toolbar';toolbar.append(el('h3','Отчёт за период'));
-  const selectors=el('div');selectors.className='period-selectors';
-  const [basisLabel,basis]=mkSelect('Период','kind',[['day','Сутки'],['week','Неделя'],['month','Месяц'],['year','Год']]);
-  basis.value='month';
+  let mode='forecast',forecastKind='day',archiveKind='month',forecast=null,forecastProgress=0,forecastError=null,forecastCycle=0;
+  const panel=el('article');panel.className='working-ledger';
+  const toolbar=el('header');toolbar.className='ledger-masthead';
+  const label=el('h2','Баланс производства'),modeBar=el('div');modeBar.className='ledger-mode';
+  modeBar.setAttribute('role','group');modeBar.setAttribute('aria-label','Источник отчёта');
+  const forecastButton=el('button','Расчёт'),archiveButton=el('button','Архив');
+  for(const [button,key] of [[forecastButton,'forecast'],[archiveButton,'archive']]){
+    button.type='button';button.dataset.ledgerMode=key;modeBar.append(button);
+    button.onclick=()=>{
+      if(mode===key)return;
+      mode=key;basis.value=activeKind=key==='archive'?archiveKind:forecastKind;
+      lastReport=null;scopeStamp='';refresh();
+    };
+  }
+  toolbar.append(label,modeBar);panel.append(toolbar);
+  const selectors=el('div');selectors.className='period-selectors ledger-periods';
+  const [basisLabel,basis]=mkSelect('Период','kind',horizons);
+  basisLabel.className='ledger-native-period';basis.value='day';
+  const tabs=el('div');tabs.className='ledger-horizons';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Продолжительность отчёта');
+  const horizonButtons=new Map();
+  for(const [key,name] of horizons){
+    const b=el('button',name);b.type='button';b.dataset.ledgerHorizon=key;
+    b.onclick=()=>{basis.value=key;basis.onchange();};tabs.append(b);horizonButtons.set(key,b);
+  }
   const [intervalLabel,interval]=mkSelect('Интервал','period',[]);
   const [yearLabel,yearSelect]=mkSelect('Год интервала','year-filter',[]);
-  selectors.append(basisLabel,yearLabel,intervalLabel);
+  selectors.append(tabs,basisLabel,yearLabel,intervalLabel);
   const nav=el('div');nav.className='ledger-nav';
   const prev=reportButton('←','previous'),next=reportButton('→','next'),latest=reportButton('Текущий','current');
   prev.setAttribute('aria-label','Предыдущий интервал');next.setAttribute('aria-label','Следующий интервал');
-  nav.append(prev,next,latest);selectors.append(nav);toolbar.append(selectors);panel.append(toolbar);
+  nav.append(prev,next,latest);selectors.append(nav);
   const scopeRow=el('div');scopeRow.className='period-selectors ledger-scopes';
   const [levelLabel,level]=mkSelect('Уровень отчёта','level',[['plant','НПЗ'],['installation','Установка'],['process','Техпроцесс / аппарат']]);
   const [groupLabel,installation]=mkSelect('Установка','installation',[]);
   const [nodeLabel,process]=mkSelect('Техпроцесс / аппарат','process',[]);
-  scopeRow.append(levelLabel,groupLabel,nodeLabel);panel.append(scopeRow);
+  scopeRow.append(levelLabel,groupLabel,nodeLabel);
+  const controls=el('div');controls.className='ledger-controls';controls.append(selectors,scopeRow);panel.append(controls);
   const info=el('p');info.className='period-status';info.dataset.ledgerStatus='';panel.append(info);
+  const waiting=el('div');waiting.className='ledger-waiting';const waitingTitle=el('h3'),waitingNote=el('p'),progressBar=el('progress');
+  progressBar.max=1;progressBar.setAttribute('aria-label','Ход расчёта');waiting.append(waitingTitle,waitingNote,progressBar);panel.append(waiting);
   const archiveNote=el('p','Подробные операции доступны с начала измерений на этой площадке. Более ранние сохранения могут содержать общие отчёты НПЗ только за месяц или год.');archiveNote.className='period-note';
   const archiveHelp=details('О данных архива');archiveHelp.append(archiveNote);
-  const content=el('div');panel.append(content,archiveHelp);container.replaceChildren(panel);
+  const content=el('div');content.className='ledger-content';panel.append(content,archiveHelp);container.replaceChildren(panel);
   const updateMetrics=metrics(content);
-  const flowBox=details('Движение материалов и запасы',true);
+  const overview=el('div');overview.className='ledger-overview';content.append(overview);
+  const statement=makeStatement(overview),composition=makeComposition(overview);
+  const detailTitle=el('h3','Расшифровка показателей');detailTitle.className='ledger-detail-title';content.append(detailTitle);
+  const breakdown=el('div');breakdown.className='ledger-breakdown';content.append(breakdown);
+  const flowBox=details('Движение по материалам');
   const materialNote=el('p');materialNote.className='period-note';flowBox.append(materialNote);
-  const materials=table(flowBox,'materials','Материальный баланс в тоннах',['Среда, т','Начало','Внешний приём','Вход линий','Выпуск','В переработку','Выход линий','Продано','На ОЗХ','Демонтаж','Конец','Невязка']);
+  let materials=table(flowBox,'materials','Материальный баланс в тоннах',['Среда, т','Начало','Внешний приём','Вход линий','Выпуск','В переработку','Выход линий','Продано','На ОЗХ','Демонтаж','Конец','Невязка']);
   const lineBox=details('Физические потоки, контрагенты и состав');
   const streamTable=attachStreamTable(lineBox,{el,select:mkSelect,table,replaceRows,unit,pct,options,
     openNode(id){
@@ -158,7 +240,7 @@ export function renderLedger(container,initialWorld){
   const quality=table(qualityBox,'quality','Качество материала',['Материал','Масса, т','Масса с анализом, т','Сера, мг/кг','Плотность, кг/м³','Температура, °C','Давление, бар абс.','Цетановое','Октановое']);
   const tankBox=details('Физические резервуары на конец периода');
   const tanks=table(tankBox,'tanks','Физические резервуары',['Резервуар','Парк','Продукт','Запас, т','Сера, мг/кг','Цетановое','Октановое','Плотность, кг/м³']);
-  const salesBox=details('Отгрузки, качество и рынки',true);
+  const salesBox=details('Отгрузки, качество и рынки');
   const saleNote=el('p','Цена и анализы партии взвешены по фактической отгрузке одного сорта с одного поста одному рынку.');saleNote.className='period-note';salesBox.append(saleNote);
   const sales=table(salesBox,'sales','Проданные партии',['Продукт / пост','Рынок','Месяц','Объём, т','Сера, мг/кг','Цетановое','Октановое','Плотность, кг/м³','₽/т','Выручка, ₽']);
   const cashBox=details('Доходы, расходы и денежный остаток');
@@ -166,7 +248,8 @@ export function renderLedger(container,initialWorld){
   const energyBox=details('Энергетический баланс');
   const energy=table(energyBox,'energy','Энергия за период',['Статья','МВт·ч']);
   const energyNote=el('p');energyNote.className='period-note';energyBox.append(energyNote);
-  content.append(flowBox,lineBox,qualityBox,tankBox,salesBox,cashBox,energyBox);
+  const impactBox=details('Изменение выпуска после переключения оборудования'),impact=el('div');impactBox.append(impact);
+  breakdown.append(flowBox,lineBox,qualityBox,tankBox,salesBox,cashBox,energyBox,impactBox);
 
   function showScopeControls(){
     const groups=scopes.filter(s=>s.level==='installation'||s.kind==='group');
@@ -227,17 +310,39 @@ export function renderLedger(container,initialWorld){
     }
     const b=r.balance,c=r.money,coverage=r.scopeCoverage;
     const start=local&&coverage?coverage.start:r.start,end=local&&coverage?coverage.end:r.end;
-    info.textContent=(r.partial||local&&coverage?.partial?'Неполный период':'Полный период')+' · '+clock(start)+' — '+clock(end)+'.';
-    if(!local && coverage && (coverage.start>start||coverage.end<end))info.textContent+=' Архив физических потоков: '+clock(coverage.start)+' — '+clock(coverage.end)+'.';
-    if(!coverage&&!local)info.textContent+=' Подробный архив линий за этот интервал отсутствует.';
-    updateMetrics(local?[['Поступило в границы',unit((b.received??0)+(b.incoming??0),'т')],['Выведено за границы',unit((b.sold??0)+(b.offsite??0)+(b.removed??0)+(b.outgoing??0),'т')],
-      ['Конечный запас',unit(b.closing,'т')],['Невязка',unit(b.residual,'т')]]:
-      [['Принято',unit(b.received,'т')],['Продано',unit(b.sold,'т')],['Конечный запас',unit(b.closing,'т')],['Выручка',unit(c?.revenue,'₽')]]);
+    const scopeLabel=r.scope?.label??'НПЗ целиком';
+    if(mode==='forecast')info.textContent='Прогноз на '+horizonText[basis.value]+' при текущей конфигурации · '+scopeLabel+
+      (forecast?.forecastApproximation?' · Переходный режим оценён приближённо':'');
+    else if(!world.time)info.textContent='Исходные запасы проекта до расчёта · '+scopeLabel;
+    else{
+      info.textContent=(r.partial||local&&coverage?.partial?'Неполный период':'Полный период')+' · '+clock(start)+' — '+clock(end)+' · '+scopeLabel;
+      if(!local && coverage && (coverage.start>start||coverage.end<end))info.textContent+=' · Потоки учтены с '+clock(coverage.start)+' до '+clock(coverage.end);
+      if(!coverage&&!local)info.textContent+=' · Архив физических линий отсутствует';
+    }
+    const hours=(end-start)/3600,entrance=(b.received??0)+(b.incoming??0),exit=local?(b.outgoing??0)+(b.sold??0)+(b.offsite??0)+(b.removed??0):b.sold;
+    const average=x=>hours>0?unit(x/hours,'т/ч в среднем'):'За выбранный период';
+    const delta=b.closing-b.opening;
+    updateMetrics([
+      ['Поступление',entrance,'т',average(entrance)],
+      [local?'Вывод из объекта':'Товарная отгрузка',exit,'т',average(exit)],
+      ['Конечный запас',b.closing,'т',(delta>0?'+':'')+unit(delta,'т за период')],
+      local?['Расход в процессах',b.consumed,'т',average(b.consumed)]:
+        ['Операционный результат',c?.operatingResult,'₽','Выручка '+compactQuantity(c?.revenue,'₽').join(' ')]
+    ]);
+    statement(r,local);composition(r,local);
     materialNote.textContent=local?(level.value==='installation'?'Запас включает аппараты и внутренние линии установки. ':'Запас включает только содержимое выбранного аппарата. ')+'Вход и выход линий учитывают пересечение этой границы.':
       'Запас включает аппараты и трубопроводы. Внутренние перемещения между установками не меняют общий запас НПЗ.';
-    replaceRows(materials,r.materials.map(m=>({attrs:{material:m.material},cells:[MATERIALS[m.material],
-      ...['opening','received','incoming','produced','consumed','outgoing','sold','offsite','removed','closing','residual'].map(k=>unit(m[k]))]})),
-      'За этот период не было запасов и материальных операций.');
+    const regraded=r.materials.some(m=>m.reclassifiedIn||m.reclassifiedOut);
+    const keys=['opening','received','incoming','produced','consumed','outgoing','sold','offsite','removed'];
+    if(regraded)keys.push('reclassifiedIn','reclassifiedOut');keys.push('closing','residual');
+    if(materials.dataset.regraded!==String(regraded)){
+      materials.closest('.period-table').remove();
+      const head=['Материал','Начало','Внешний приём','Вход линий','Выпуск','В переработку','Выход линий','Продано','На ОЗХ','Демонтаж'];
+      if(regraded)head.push('Приход при смене сорта','Расход при смене сорта');head.push('Конец','Невязка');
+      materials=table(flowBox,'materials','Материальный баланс в тоннах',head);materials.dataset.regraded=String(regraded);
+    }
+    replaceRows(materials,r.materials.map(m=>({attrs:{material:m.material,...(Math.abs(m.residual)>roundMass?{variance:'1'}:{})},cells:[MATERIALS[m.material],
+      ...keys.map(k=>unit(m[k]))]})),'За этот период не было запасов и материальных операций.');
     if(reset || lineBox.open)updateStreams(reset);
     updateQuality();
     tankBox.hidden=!Array.isArray(r.tanks);
@@ -251,39 +356,73 @@ export function renderLedger(container,initialWorld){
       cells:[MATERIALS[l.material]+' · '+l.terminal,l.channel,Number.isFinite(l.monthIndex)?l.monthIndex%12+1:'—',unit(l.tonnes),pct(l.quality?.sulfurMgKg),
         unit(l.quality?.cetane),unit(l.quality?.ron),unit(l.quality?.densityKgM3),unit(l.unitPrice),unit(l.revenue)]})),'За этот период зарегистрированных отгрузок не было.');
     operatingAccounts(r);
+    impactBox.hidden=mode!=='archive'||local||!world.productionComparison;
+    if(!impactBox.hidden)renderProductionComparison(impact,world);
   }
   function refresh(nextWorld=world){
-    if(nextWorld!==world){world=nextWorld;index=undefined;follow=true;selectedGroup='';selectedProcess='';level.value='plant';lastReport=null;scopeStamp='';}
-    const kind=basis.value,now=Math.floor(world.time/spans[kind]),known=ledgerPeriods(world,kind);
-    if(follow||index==null)index=now;
-    const all=new Set(known),yearOf=i=>Math.floor(i*spans[kind]/spans.year);
-    let indices=[...new Set([...known,index,now])].sort((a,b)=>b-a);
-    const years=[...new Set(indices.map(yearOf))],year=yearOf(index);
-    yearLabel.hidden=kind==='year'||years.length<2||indices.length<=120;
-    if(!yearLabel.hidden){
-      options(yearSelect,years.map(y=>[y,'Год '+(y+1)]));yearSelect.value=String(year);
-      indices=indices.filter(i=>yearOf(i)===year);
+    if(nextWorld!==world){
+      world=nextWorld;index=undefined;follow=true;selectedGroup='';selectedProcess='';level.value='plant';
+      forecast=null;forecastError=null;forecastProgress=0;forecastCycle++;lastReport=null;scopeStamp='';
     }
-    options(interval,indices.map(i=>[i,periodName(kind,i)+(all.has(i)?'':' · нет архива')]));
-    interval.value=String(index);prev.disabled=index<=0;next.disabled=index>=now;latest.disabled=follow;
-    const layout=[world.groups.length,world.nodes.length,world.edges.length,world.nextId].join('.');
-    const nextStamp=[kind,index,index===now?layout:'closed',known.includes(index)].join('/');
-    if(scopeStamp!==nextStamp){scopes=ledgerScopes(world,kind,index)??[];scopeStamp=nextStamp;}
+    const isForecast=mode==='forecast',kind=basis.value,now=Math.floor(world.time/spans[kind]);
+    const ready=!!forecast&&forecast.time>=spans[kind];
+    archiveButton.textContent=world.time?'Архив':'Начальные запасы';
+    forecastButton.setAttribute('aria-pressed',String(isForecast));archiveButton.setAttribute('aria-pressed',String(!isForecast));
+    for(const [k,button] of horizonButtons)button.setAttribute('aria-pressed',String(k===kind));
+    nav.hidden=intervalLabel.hidden=archiveHelp.hidden=isForecast;yearLabel.hidden=true;
+    tabs.hidden=!isForecast;basisLabel.classList.toggle('ledger-native-period',isForecast);
+    let source=isForecast&&ready?forecast:world,chosen=0,exists=true;
+    if(!isForecast){
+      const known=ledgerPeriods(world,kind);if(follow||index==null)index=now;
+      chosen=index;
+      const all=new Set(known),yearOf=i=>Math.floor(i*spans[kind]/spans.year);
+      let indices=[...new Set([...known,index,now])].sort((a,b)=>b-a);
+      const years=[...new Set(indices.map(yearOf))],year=yearOf(index);
+      yearLabel.hidden=kind==='year'||years.length<2||indices.length<=120;
+      if(!yearLabel.hidden){
+        options(yearSelect,years.map(y=>[y,'Год '+(y+1)]));yearSelect.value=String(year);
+        indices=indices.filter(i=>yearOf(i)===year);
+      }
+      options(interval,indices.map(i=>[i,periodName(kind,i)+(all.has(i)?'':' · нет архива')]));
+      interval.value=String(index);prev.disabled=index<=0;next.disabled=index>=now;latest.disabled=follow;
+      exists=all.has(index);
+    }
+    const scopeIndex=isForecast&&!ready?now:chosen;
+    const layout=[source.groups.length,source.nodes.length,source.edges.length,source.nextId].join('.');
+    const nextStamp=[mode,kind,scopeIndex,isForecast?forecastCycle:0,isForecast&&ready?'ready':'',layout,exists].join('/');
+    if(scopeStamp!==nextStamp){
+      if(isForecast&&!ready){
+        const active=source.groups.filter(g=>!g.qualitative);
+        const ids=new Set(active.map(g=>g.id));
+        scopes=[...active.map(g=>({id:'group:'+g.id,level:'installation',groupId:g.id,label:g.label})),
+          ...source.nodes.filter(n=>ids.has(n.groupId)).map(n=>({id:'process:'+n.id,level:'process',groupId:n.groupId,nodeId:n.id,label:n.label}))];
+      }else scopes=ledgerScopes(source,kind,scopeIndex)??[];
+      scopeStamp=nextStamp;
+    }
     showScopeControls();
     local=level.value!=='plant';
     const id=level.value==='process'?'process:'+selectedProcess:local?'group:'+selectedGroup:'plant';
-    const key=[kind,index,id,index===now?layout:'closed'].join('/');
-    const ctx=[kind,id].join('/'),reset=contextKey!==ctx;
+    if(isForecast&&!ready){
+      waiting.hidden=false;content.hidden=true;lastReport=null;report=null;info.textContent='';
+      waitingTitle.textContent=forecastError?'Расчёт недоступен':'Расчёт на '+horizonText[kind];
+      waitingNote.textContent=forecastError||'Модель рассчитывает движение сырья, выпуск и остатки.';
+      progressBar.hidden=!!forecastError;progressBar.value=forecastProgress;return;
+    }
+    waiting.hidden=true;
+    const key=[mode,kind,chosen,id,isForecast?forecastCycle:chosen===now?layout:'closed'].join('/');
+    const ctx=[mode,kind,id].join('/'),reset=contextKey!==ctx;
     const available=!local||scopes.some(s=>s.id===id);
-    const closed=world.time>=spans[kind]*(index+1);
-    const cached=lastReport&&lastKey===key&&(closed&&lastReport.end>=lastReport.periodEnd||lastReadTime===world.time);
-    if(cached&&!reset)return;
-    const r=known.includes(index)&&available?periodReport(world,kind,index,id):null;
-    lastKey=key;lastReport=r;lastReadTime=world.time;contextKey=ctx;render(r,reset);
+    const closed=isForecast||source.time>=spans[kind]*(chosen+1);
+    const cached=lastReport&&lastKey===key&&(closed&&lastReport.end>=lastReport.periodEnd||lastReadTime===source.time);
+    if(cached&&!reset){content.hidden=false;return;}
+    const r=exists&&available?periodReport(source,kind,chosen,id):null;
+    lastKey=key;lastReport=r;lastReadTime=source.time;contextKey=ctx;render(r,reset);
+    if(!r&&isForecast)info.textContent='Для выбранного объекта расчётных материальных операций нет.';
   }
   let activeKind=basis.value;
   basis.onchange=()=>{
-    if(!follow)index=Math.min(Math.floor(world.time/spans[basis.value]),Math.floor(index*spans[activeKind]/spans[basis.value]));
+    if(mode==='archive')archiveKind=basis.value;else forecastKind=basis.value;
+    if(mode==='archive'&&!follow)index=Math.min(Math.floor(world.time/spans[basis.value]),Math.floor(index*spans[activeKind]/spans[basis.value]));
     activeKind=basis.value;refresh();
   };
   yearSelect.onchange=()=>{
@@ -302,10 +441,22 @@ export function renderLedger(container,initialWorld){
   qualityKind.onchange=updateQuality;lineBox.addEventListener('toggle',()=>{if(lineBox.open)updateStreams();});
   function selectScope({groupId=null,nodeId=null}={}){
     follow=true;
-    const ids=ledgerScopes(world,basis.value,Math.floor(world.time/spans[basis.value]))??[];
-    const n=nodeId && ids.find(s=>s.nodeId===nodeId);
-    selectedGroup=n?.groupId??groupId??'';selectedProcess=n?.nodeId??'';
+    const n=nodeId&&world.nodes.find(s=>s.id===nodeId&&s.process!=='design');
+    selectedGroup=n?.groupId??groupId??'';selectedProcess=n?.id??'';
     level.value=n?'process':selectedGroup?'installation':'plant';lineBox.open=level.value!=='plant';refresh();
   }
-  refresh();return {refresh,selectScope,destroy(){panel.remove();}};
+  function setForecast(forecastWorld,progress=0,error=null){
+    if(error&&!forecastWorld&&forecast)forecastWorld=forecast;
+    const next=Number.isFinite(progress)?Math.max(0,Math.min(1,progress)):0;
+    if(!forecastWorld&&forecast || forecastWorld&&forecast&&(forecastWorld.time<forecast.time||next<forecastProgress)){
+      forecastCycle++;if(mode==='forecast'){lastReport=null;scopeStamp='';}
+    }
+    forecast=forecastWorld;forecastProgress=next;forecastError=error?String(error):null;
+    if(mode==='forecast')refresh();
+  }
+  function selectHorizon(kind){
+    if(!Object.hasOwn(spans,kind))return;
+    mode='forecast';basis.value=activeKind=forecastKind=kind;level.value='plant';selectedGroup='';selectedProcess='';refresh();
+  }
+  refresh();return {refresh,selectScope,selectHorizon,setForecast,destroy(){panel.remove();}};
 }

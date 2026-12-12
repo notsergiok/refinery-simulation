@@ -3,10 +3,10 @@ import {servicePainters} from './service-art.mjs';
 // Orthographic illustrations in world units. The scene caches each finished sprite.
 const ink = '#0a1427';
 // Shell paints, specified as ambient shade, key reflection, roll-off and far edge.
-const steel = ['#293e59', '#8ea9c2', '#435c78', '#23344d'];
-const teal = ['#193548', '#729eaf', '#375e72', '#1d3148'];
-const alloy = ['#332f4f', '#9394ba', '#545779', '#2a304b'];
-const cyan = '#77cbda', violet = '#a4a0da', amber = '#e2a56a';
+const steel = ['#25384f', '#bdd3dd', '#526d82', '#243649'];
+const teal = ['#153747', '#a0ccce', '#446d7b', '#1c3446'];
+const alloy = ['#322f4a', '#b7b1d4', '#656785', '#2d3048'];
+const cyan = '#83dced', violet = '#b5a7e7', amber = '#f1b179';
 
 function path(ctx, points) {
   ctx.beginPath();
@@ -96,7 +96,8 @@ function cylinder(ctx, x, base, radius, height, palette = steel, squash = 0.33) 
   const ry = radius * squash;
   const grad = ctx.createLinearGradient(x - radius, 0, x + radius, 0);
   grad.addColorStop(0,palette[0]);
-  grad.addColorStop(.24,palette[1]);
+  grad.addColorStop(.21,palette[1]);
+  grad.addColorStop(.29,palette[1]);
   grad.addColorStop(.43,palette[2]);
   grad.addColorStop(.88,palette[3]);
   grad.addColorStop(1,palette[0]);
@@ -478,7 +479,12 @@ function reactor(ctx) {
   for(const z of [-38,-30,-22]) {
     oval(ctx,-13,z,1.4,1.1,'#8596ad',ink,.55);
   }
-  line(ctx,[[-13,-38],[-16,-37],[-16,-21],[-13,-22]],'#7c87a3',.85);
+  line(ctx,[[-13,-38],[-16,-37],[-16,-21],[-13,-22]],'#b0a4cd',1);
+  // Manway on the operating landing, with the hinged cover and locking dogs.
+  oval(ctx,-9,-34,3.6,4.6,'#6e728e',ink,.85);
+  oval(ctx,-9,-34,2.2,3.2,'#4e586f','#b7b4cd',.7);
+  line(ctx,[[-12.7,-36],[-12.7,-32]],'#bdcad0',1);
+  landing(ctx,-5,-47.8,17);
   ladder(ctx,2,-52,-8,3.5);
   pipe(ctx,[[-5,-59],[-5,-66],[1,-69],[20,-62],[20,-12],[30,-8]],3.7);
   cylinder(ctx,-26,-3,5,14,teal);

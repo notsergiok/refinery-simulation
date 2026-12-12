@@ -1,21 +1,57 @@
 """Exercise site creation/deletion, unit sizing, headers and historical balances through the built game."""
 import argparse
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from playwright.sync_api import sync_playwright
 
-URL = 'https://refinery-projects-test.invalid/'
+
+@contextmanager
+def serve_standalone(html):
+    # A real origin allows WebKit to resolve the game's Blob workers during reloads.
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != '/':
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}/'
+        finally:
+            server.shutdown()
+            thread.join()
 
 
-def run(page, html):
+def run(page, url):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.route(URL, lambda route: route.fulfill(body=html, content_type='text/html; charset=utf-8'))
-    page.goto(URL)
+    page.goto(url)
     click = lambda selector: page.locator(selector).click()
     label = lambda selector: page.locator(selector).inner_text()
     page.wait_for_function("() => document.querySelector('#installation-select').options.length>2")
-    click('#pause')
+    assert page.locator('#pause').get_attribute('aria-pressed')=='false'
     click('#balance-tab')
+    assert page.locator('[data-ledger-mode="forecast"]').get_attribute('aria-pressed')=='true'
+    for forecast in ('day','week','month','year'):
+        click(f'[data-ledger-horizon="{forecast}"]')
+        assert page.locator(f'[data-ledger-horizon="{forecast}"]').get_attribute('aria-pressed')=='true'
+    click('[data-ledger-horizon="day"]')
+    page.locator('[data-ledger-check]').wait_for(timeout=120000)
+    assert 'сутки' in label('[data-ledger-status]')
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    click('[data-ledger-mode="archive"]')
     kind=page.locator('[data-ledger-kind]')
     assert kind.locator('option').evaluate_all("opts=>opts.map(x=>x.value)") == ['day','week','month','year']
     for value in ('day','week','month','year'):
@@ -33,7 +69,7 @@ def run(page, html):
     page.locator('#site-name').fill('НПЗ на реке')
     click('#site-create-confirm')
     page.wait_for_function("() => document.querySelector('#workspace-menu').textContent.includes('НПЗ на реке')")
-    assert 'Продолжить' in page.locator('#pause').get_attribute('aria-label')
+    assert page.locator('#pause').get_attribute('aria-pressed')=='false'
     click('#build-toggle')
     click('[data-build="avt"]')
     click('#place-config')
@@ -75,7 +111,7 @@ def run(page, html):
     click('#workspace-menu')
     click('[aria-label="Удалить площадку «НПЗ на реке»"]')
     click('#site-delete-dialog button[value="cancel"]')
-    assert page.locator('#workspace-dialog').is_visible()
+    page.locator('#workspace-dialog').wait_for(state='visible')
     click('[aria-label="Удалить площадку «НПЗ на реке»"]')
     click('#site-delete-confirm')
     page.wait_for_function("() => document.querySelector('#open-demo').disabled && !document.querySelector('[aria-label=\"Удалить площадку «НПЗ на реке»\"]')")
@@ -85,7 +121,7 @@ def run(page, html):
     click('#workspace-menu')
     assert page.locator('#site-list .site-choice').count()==2
     assert not errors, errors
-    print('Passed · 4 periods, 3 report levels, custom 1250 t/h, two header materials, create/delete and reload',flush=True)
+    print('Passed · day–year forecast and archive, 3 report levels, custom 1250 t/h, two header materials, create/delete and reload',flush=True)
 
 
 if __name__=='__main__':
@@ -93,12 +129,13 @@ if __name__=='__main__':
     p.add_argument('html',type=Path)
     p.add_argument('--browser',choices=['webkit','chromium'],default='chromium')
     p.add_argument('--executable')
+    p.add_argument('--width',type=int,default=1440)
     args=p.parse_args()
-    with sync_playwright() as pw:
+    with serve_standalone(args.html.read_bytes()) as url, sync_playwright() as pw:
         browser=getattr(pw,args.browser).launch(executable_path=args.executable)
-        page=browser.new_page(viewport={'width':1360,'height':900})
+        page=browser.new_page(viewport={'width':args.width,'height':900})
         try:
-            run(page,args.html.read_bytes())
+            run(page,url)
         except Exception:
             print('Page:',page.locator('#clock').inner_text(),'Notice:',page.locator('#toast').text_content(),
                   'Open dialogs:',page.locator('dialog[open]').evaluate_all('boxes=>boxes.map(b=>b.id)'),flush=True)

@@ -1,25 +1,26 @@
 import { M, COLORS } from './scenario-data.mjs';
 import { meshPath } from './flow-fields.mjs';
 import { drawEquipment } from './sprites.mjs';
+import { drawChassis,drawTubeSheet,drawVesselSkin } from './cutaway-hardware.mjs';
 
 const TAU=Math.PI*2;
 // The vessel casing and internal hardware are static. Material and temperature
 // use their own scales on top of this cool steel palette.
 const metal = {
-  navy:'#0c172b',
-  chamber:'#172943',
-  chamberLight:'#29405d',
-  cutEdge:'#d7edf9',
-  rim:'#527398',
-  structural:'#7a9abb',
-  steel:'#a3bed8',
-  tray:'#c7dce9',
-  coolAccent:'#66d0ec',
+  navy:'#0a1322',
+  chamber:'#152334',
+  chamberLight:'#253d50',
+  cutEdge:'#c8e4eb',
+  rim:'#415970',
+  structural:'#65859b',
+  steel:'#9bb9cd',
+  tray:'#b2cdd5',
+  coolAccent:'#78cccf',
   channels:'#29435e',
-  catalyst:'#433966',
-  catalystMesh:'#8e83bf',
-  catalystRim:'#c3b4fc',
-  heating:'#cb94bc',
+  catalyst:'#292845',
+  catalystMesh:'#887eac',
+  catalystRim:'#b9a8d9',
+  heating:'#dc9b68',
 };
 const shapes={
   tower:[-19,-73,38,72], vacuum:[-26,-73,52,72], bed:[-24,-69,48,66], coker:[-25,-71,50,68],
@@ -60,6 +61,20 @@ function outline(f,[x,y,w,h]) {
     p.quadraticCurveTo(u(1),v(.68),u(.955),v(.65));p.quadraticCurveTo(u(.86),v(.59),u(.85),v(.55));
     p.lineTo(u(.85),v(.12));p.quadraticCurveTo(u(.85),y,u(.65),y);p.closePath();return p;
   }
+  if(f==='coker') {
+    p.moveTo(x+w*.43,y);p.quadraticCurveTo(x+w*.06,y,x+w*.04,y+h*.16);
+    p.lineTo(x+w*.04,y+h*.75);p.quadraticCurveTo(x+w*.04,y+h*.79,x+w*.14,y+h*.83);
+    p.lineTo(x+w*.39,y+h*.96);p.lineTo(x+w*.39,y+h);p.lineTo(x+w*.61,y+h);
+    p.lineTo(x+w*.61,y+h*.96);p.lineTo(x+w*.86,y+h*.83);p.quadraticCurveTo(x+w*.96,y+h*.79,x+w*.96,y+h*.75);
+    p.lineTo(x+w*.96,y+h*.16);p.quadraticCurveTo(x+w*.94,y,x+w*.57,y);p.closePath();return p;
+  }
+  if(f==='tower'||f==='bed'||f==='settler') {
+    const cap=f==='settler'?w*.18:w*.5, rise=f==='settler'?h*.5:h*.13;
+    p.moveTo(x+cap,y);p.lineTo(x+w-cap,y);p.bezierCurveTo(x+w-cap*.44,y,x+w,y+rise*.44,x+w,y+rise);
+    p.lineTo(x+w,y+h-rise);p.bezierCurveTo(x+w,y+h-rise*.44,x+w-cap*.44,y+h,x+w-cap,y+h);
+    p.lineTo(x+cap,y+h);p.bezierCurveTo(x+cap*.44,y+h,x,y+h-rise*.44,x,y+h-rise);
+    p.lineTo(x,y+rise);p.bezierCurveTo(x,y+rise*.44,x+cap*.44,y,x+cap,y);p.closePath();return p;
+  }
   if(f==='sphere' || f==='pump') {p.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,TAU);return p;}
   if(f==='silo') {p.moveTo(x,y+3);p.lineTo(x+w/2,y);p.lineTo(x+w,y+3);p.lineTo(x+w,y+h*.63);p.lineTo(x+w*.61,y+h);p.lineTo(x+w*.39,y+h);p.lineTo(x,y+h*.63);p.closePath();return p;}
   if(f==='tank') {p.moveTo(x,y+6);p.quadraticCurveTo(x+w/2,y-5,x+w,y+6);p.lineTo(x+w,y+h);p.lineTo(x,y+h);p.closePath();return p;}
@@ -85,7 +100,18 @@ function coilPoints() {
     [.16,.60],[.84,.60],[.91,.66],[.91,.77],[.84,.82],[.04,.82]];
 }
 function routes(f,box,kind) {
-  const path=(points,step=3)=>meshPath(coordinates(box,points),step);
+  const path=(points,step=3)=>{
+    const knots=coordinates(box,points);
+    if(knots.length<3)return meshPath(knots,step);
+    // Rounded bends through the feed distributors, draw-off nozzles and impeller.
+    // Keep both physical endpoints. Build the mesh once per apparatus family.
+    const smooth=[knots[0]];
+    for(let i=1;i<knots.length;i++){
+      const [a,b]=knots[i-1],[x,y]=knots[i];
+      smooth.push([a*.84+x*.16,b*.84+y*.16],[a*.16+x*.84,b*.16+y*.84]);
+    }
+    smooth.push(knots.at(-1));return meshPath(smooth,step);
+  };
   if(f==='vacuum') return {
     feed:path([[.01,.73],[.15,.73],[.30,.72],[.41,.67]]),
     up:path([[.42,.72],[.52,.62],[.49,.54],[.47,.37],[.52,.28],[.52,.10]]),
@@ -101,10 +127,14 @@ function routes(f,box,kind) {
     }
     return {trays,up:path([[.50,.82],[.52,.71],[.47,.58],[.51,.45],[.49,.29],[.52,.13],[.5,.025]])};
   }
-  if(kind==='reform') return {feed:path([[.06,.12],[.19,.18],[.19,.40],[.41,.4],[.48,.46],[.48,.90]]),
-    product:path([[.93,.11],[.82,.20],[.82,.67],[.59,.67],[.51,.74],[.51,.90]])};
-  if(f==='bed') return {feed:path([[.09,.085],[.30,.12],[.37,.19],[.37,.45],[.49,.52],[.51,.76],[.64,.86],[.92,.91]]),
-    product:path([[.07,.08],[.57,.14],[.66,.25],[.64,.44],[.59,.54],[.73,.65],[.72,.82],[.92,.91]])};
+  if(kind==='reform') return {feed:path([[.005,.1],[.15,.1],[.18,.2],[.18,.40],[.32,.40],[.5,.43]]),
+    product:path([[.99,.1],[.83,.1],[.81,.20],[.81,.65],[.64,.65],[.5,.69],[.5,.93]])};
+  if(f==='bed'){
+    const columns=[.25,.50,.74].map((u,i)=>path([[.50,.12],[u,.15],[u,.34],
+      [u+.026*(i-1),.45],[u-.024*(i-1),.53],[u,.76],[u,.81],[.50,.875]]));
+    return {feed:path([[.015,.092],[.29,.092],[.50,.12]]),columns,
+      product:path([[.50,.875],[.67,.9],[.98,.9]])};
+  }
   if(f==='settler') return {up:path([[.035,.46],[.25,.45],[.45,.32],[.68,.29],[.96,.29]]),
     down:path([[.035,.46],[.27,.49],[.40,.64],[.58,.81],[.80,.81],[.96,.79]])};
   if(f==='coker') return {up:path([[.10,.77],[.34,.73],[.48,.54],[.54,.31],[.48,.08]]),
@@ -148,10 +178,14 @@ function drawInternals(c,geometry,kind) {
   } else if(f==='tower') {
     for(let i=1;i<7;i++) {
       const a=i%2?u(.03):u(.20), b=i%2?u(.80):u(.97), row=v(i/7), weir=i%2?b:a;
-      line(c,a,row,b,row,metal.tray,1.4);
-      line(c,weir,row-2,weir,row+.3,metal.coolAccent,1.1);
-      line(c,i%2?b+2:a-2,row+.4,i%2?b+2:a-2,row+3.1,metal.steel,.8);
-      for(let xx=a+3;xx<b-2;xx+=5.5)line(c,xx,row+.2,xx+1.6,row+.2,metal.channels,.95);
+      c.fillStyle=metal.channels;c.fillRect(a,row,b-a,1.9);
+      line(c,a,row,b,row,metal.tray,1);
+      line(c,weir,row-2,weir,row+.3,metal.coolAccent,1.0);
+      line(c,i%2?b+2:a-2,row+.4,i%2?b+2:a-2,row+3.8,metal.steel,.74);
+      for(let xx=a+2.4;xx<b-2;xx+=6.3){
+        line(c,xx,row-1.25,xx+2.8,row-1.25,metal.steel,.75);
+        line(c,xx+1.4,row-1.25,xx+1.4,row,metal.steel,.65);
+      }
     }
   } else if(f==='bed') {
     const layers=kind==='iso' ? [[.22,.58]] : kind==='dewax' ? [[.16,.13],[.38,.40]] : kind==='psa' ? [[.17,.23],[.40,.19],[.59,.20]] : [[.18,.24],[.52,.24]];
@@ -165,21 +199,47 @@ function drawInternals(c,geometry,kind) {
       return;
     }
     for(const [start,fraction] of layers) {
-      const by=v(start),bh=h*fraction;c.fillStyle=kind==='dewax' ? metal.channels : metal.catalyst;c.fillRect(x,by,w,bh);
-      c.save();c.beginPath();c.rect(x,by,w,bh);c.clip();
-      for(let a=x-bh;a<right+bh;a+=4.2) {
-        line(c,a,by,a+bh,by+bh,metal.catalystMesh,.65);line(c,a,by,a-bh,by+bh,metal.catalystMesh,.55);
+      const by=v(start),bh=h*fraction,left=u(.065),width=w*.87;
+      const cool=kind==='dewax';
+      const bedLight=c.createLinearGradient(left,by,left+width,by+bh);
+      bedLight.addColorStop(0,cool?'#173e45':'#3d3158');bedLight.addColorStop(.55,cool?'#22545b':'#524264');
+      bedLight.addColorStop(1,cool?'#173642':'#302941');c.fillStyle=bedLight;c.fillRect(left,by,width,bh);
+      // Pellet cross-sections in a fixed catalyst bed, retained between two
+      // supported screens. Offset rows avoid a misleading woven packing.
+      c.beginPath();
+      for(let row=0,yy=by+1.6;yy<by+bh-.75;row++,yy+=2.8){
+        for(let xx=left+1.3+(row%2)*1.7;xx<left+width-.6;xx+=3.4){
+          c.moveTo(xx+.68,yy);c.ellipse(xx,yy,.68,.53,0,0,TAU);
+        }
       }
-      c.restore();line(c,x,by,right,by,metal.catalystRim,1);line(c,x,by+bh,right,by+bh,metal.catalystRim,1.4);
+      c.fillStyle=cool?'#86b5b5':'#afa2bc';c.fill();
+      line(c,left,by,left+width,by,metal.steel,.85);
+      line(c,left,by+bh,left+width,by+bh,cool?metal.coolAccent:metal.catalystRim,1.25);
+      for(let xx=left+2;xx<left+width-1;xx+=5)line(c,xx,by+bh+.5,xx,by+bh+1.7,metal.structural,.65);
     }
     for(const height of kind==='iso' ? [.17,.84] : kind==='dewax' ? [.12,.33,.82] : [.13,.47,.81]) {
       line(c,u(.07),v(height),u(.93),v(height),metal.steel,1.1);
       for(let i=0;i<7;i++) line(c,u(.13+i*.12),v(height),u(.13+i*.12),v(height)+2,metal.steel,.75);
     }
   } else if(f==='coil'||f==='firebox') {
-    rail(c,paths.main,5.5,metal.rim);rail(c,paths.main,3.8,metal.navy);
-    if(f==='coil') for(let i=0;i<4;i++) line(c,u(.25+i*.16),i%2?y:v(.29),u(.25+i*.16),i%2?v(.70):bottom,metal.structural,.6);
-    else for(let i=0;i<5;i++){line(c,u(.2+i*.15),bottom-2,u(.2+i*.15),bottom-6,metal.heating,2);line(c,u(.16+i*.15),bottom-2,u(.24+i*.15),bottom-2,metal.tray,1.3);}
+    if(f==='coil')drawTubeSheet(c,x,y,w,h);
+    else {
+      // Refractory lining and recessed burner tiles at the radiant floor.
+      const lining=c.createLinearGradient(x,y,x,bottom);
+      lining.addColorStop(0,'#262630');lining.addColorStop(.6,'#342d34');lining.addColorStop(1,'#654135');
+      c.fillStyle=lining;c.fillRect(x,y,w,h);
+      for(let row=0;row<6;row++){
+        const yy=v((row+1)/7);line(c,x,yy,right,yy,'#2c2731',.48);
+        for(let xx=x+3+(row%2)*5;xx<right;xx+=12)line(c,xx,yy-h/7,xx,yy,'#342a32',.44);
+      }
+      for(let i=0;i<5;i++){
+        const xx=u(.17+i*.165);
+        line(c,xx,bottom-2,xx,bottom-5,metal.heating,1.7);
+        line(c,xx-1.6,bottom-4.8,xx+1.6,bottom-4.8,'#efb67d',.9);
+        line(c,xx-2.4,bottom-2,xx+2.4,bottom-2,metal.steel,1);
+      }
+    }
+    rail(c,paths.main,5.7,metal.rim);rail(c,paths.main,3.6,metal.navy);
   } else if(f==='settler') {
     for(let i=0;i<7;i++) if(kind==='desalter') line(c,u(.25+i*.078),v(.19),u(.25+i*.078),v(i%2?.54:.45),metal.catalystRim,1.1);
     line(c,u(.20),y,u(.20),v(.40),metal.steel,1.7);line(c,u(.79),v(.58),u(.79),bottom,metal.steel,1.7);
@@ -189,12 +249,38 @@ function drawInternals(c,geometry,kind) {
     for(const n of [.4,.72]) {line(c,u(.29),v(n)-2,u(.5),v(n)+1,metal.steel,2.3);line(c,u(.5),v(n)+1,u(.71),v(n)-2,metal.steel,2.3);}
     for(const n of [.12,.87])line(c,u(n),v(.21),u(n),v(.81),metal.coolAccent,1.2);
   } else if(f==='pump') {
-    const cx=u(.5),cy=v(.48);c.strokeStyle=metal.coolAccent;c.lineWidth=1.2;c.beginPath();c.arc(cx,cy,h*.19,0,TAU);c.stroke();
-    for(let i=0;i<6;i++) {const a=i*TAU/6;c.beginPath();c.moveTo(cx+3*Math.cos(a),cy+3*Math.sin(a));c.quadraticCurveTo(cx+h*.23*Math.cos(a+.4),cy+h*.23*Math.sin(a+.4),cx+h*.27*Math.cos(a+.8),cy+h*.27*Math.sin(a+.8));c.stroke();}
+    const cx=u(.5),cy=v(.48),diameter=Math.min(w,h),r=diameter*.32;
+    c.beginPath();c.arc(cx,cy,r+1,0,TAU);c.fillStyle=metal.channels;c.fill();
+    c.strokeStyle=metal.rim;c.lineWidth=1.6;c.stroke();
+    const blades=kind==='compressor'?11:kind==='turbine'?13:6;
+    for(let i=0;i<blades;i++) {
+      const a=i*TAU/blades;
+      c.save();c.translate(cx,cy);c.rotate(a);c.beginPath();c.moveTo(2,1.4);
+      c.quadraticCurveTo(r*.74,-1,r,-r*.17);c.quadraticCurveTo(r*.90,r*.24,2.7,2.4);c.closePath();
+      c.fillStyle=i%2?metal.structural:metal.steel;c.fill();c.restore();
+    }
+    c.beginPath();c.arc(cx,cy,r*.23,0,TAU);c.fillStyle=metal.navy;c.fill();c.strokeStyle=metal.steel;c.lineWidth=.8;c.stroke();
   } else if(f==='coker'||f==='silo') {
     line(c,u(.09),v(.79),u(.43),v(.94),metal.structural,.9);line(c,u(.91),v(.79),u(.57),v(.94),metal.structural,.9);
     line(c,u(.43),v(.94),u(.57),v(.94),metal.steel,1.2);
+    if(f==='coker'){
+      for(const top of [.20,.43,.67])line(c,u(.06),v(top),u(.94),v(top),'#334a5d',.55);
+      line(c,u(.46),y,u(.46),v(.065),metal.structural,.85);line(c,u(.54),y,u(.54),v(.065),metal.structural,.85);
+      line(c,u(.43),v(.07),u(.57),v(.07),metal.tray,1);
+    }
   } else if(f==='tank'||f==='sphere') {
+    if(f==='tank'){
+      const roof=v(.12);
+      line(c,u(.07),roof,u(.93),roof,metal.structural,.72);
+      for(let i=0;i<5;i++){
+        const xx=u(.1+i*.16);line(c,xx,roof,xx+w*.075,v(.06),'#5c7586',.60);
+        line(c,xx+w*.075,v(.06),xx+w*.15,roof,'#5c7586',.60);
+      }
+      for(let i=1;i<5;i++){
+        const yy=v(.15+i*.145);line(c,x+1.5,yy,right-1.5,yy,'#253c4c',.48);
+      }
+      line(c,u(.13),v(.85),u(.30),v(.85),metal.structural,1.45);line(c,u(.13),v(.85),u(.13),v(.97),metal.structural,1.45);
+    }
     for(let i=1;i<7;i++) {const yy=v(i/7);line(c,right-(i%2?5:8),yy,right,yy,metal.steel,.85);}
     if(kind==='heatedTank') for(let i=0;i<4;i++)line(c,u(.18),bottom-3-i*2.5,u(.73),bottom-3-i*2.5,metal.heating,.85);
   } else if(f==='rail') {
@@ -203,7 +289,14 @@ function drawInternals(c,geometry,kind) {
     c.beginPath();c.moveTo(u(.26),v(.45));c.lineTo(u(.83),v(.45));
     c.bezierCurveTo(u(.99),v(.45),u(.99),v(.86),u(.83),v(.86));c.lineTo(u(.26),v(.86));
     c.bezierCurveTo(u(.10),v(.86),u(.10),v(.45),u(.26),v(.45));c.closePath();
-    c.fillStyle=metal.chamber;c.fill();c.strokeStyle=metal.steel;c.lineWidth=1.3;c.stroke();
+    const car=c.createLinearGradient(x,v(.43),x,v(.86));
+    car.addColorStop(0,'#718d9d');car.addColorStop(.25,'#486070');car.addColorStop(.7,'#273b4d');car.addColorStop(1,'#18283a');
+    c.fillStyle=car;c.fill();c.strokeStyle=metal.steel;c.lineWidth=1.1;c.stroke();
+    for(const band of [.30,.78]){
+      line(c,u(band),v(.455),u(band),v(.845),'#728b9b',1.6);
+      line(c,u(band)+.7,v(.457),u(band)+.7,v(.842),'#2d4254',.63);
+    }
+    line(c,u(.22),v(.485),u(.87),v(.485),'#a5bcc4',.48);
     rail(c,paths.main,kind==='rackHot'?6.5:4.7,metal.steel);rail(c,paths.main,3.8,metal.navy);
     for(const n of [.30,.82]){c.beginPath();c.arc(u(n),v(.90),2.7,0,TAU);c.strokeStyle=metal.steel;c.lineWidth=1;c.stroke();}
     line(c,u(.18),v(.86),u(.91),v(.86),metal.steel,1.3);
@@ -218,52 +311,53 @@ function drawInternals(c,geometry,kind) {
   }
 }
 const baseShapes=new Map();
-function makeShape(f,kind) {
-  const box=shapes[f], [x,y,w,h]=box, right=x+w,bottom=y+h;
-  const outlinePath=outline(f,box), paths=routes(f,box,kind);
-  const tile=document.createElement('canvas');tile.width=tile.height=288;
-  const c=tile.getContext('2d');c.scale(3,3);c.translate(48,81);
-  const geometry={f,kind,box,shape:outlinePath,paths,tile};
-  // Cut steel and the internals are painted once. Directional flow and
-  // temperatures subsequently pass over them on a separate clipped layer.
-  if(f==='vacuum') {
-    line(c,x+w*.18,y+h*.89,x+3,5,metal.structural,2.2);line(c,x+w*.82,y+h*.89,right-3,5,metal.structural,2.2);
-  } else {
-    line(c,x+5,bottom,x+2,5,metal.structural,2.2);line(c,right-5,bottom,right-2,5,metal.structural,2.2);
-  }
-  line(c,x,6,right,6,metal.rim,2.2);
-  if(f==='bed'||f==='tower'||f==='vacuum'||f==='coker') {
-    line(c,0,y,0,y-3.8,metal.steel,3.3);line(c,-2.8,y-3.8,2.8,y-3.8,metal.cutEdge,1.1);
-    const ladder=f==='vacuum' ? x+w*.88 : right+3;
-    const height=f==='vacuum' ? .37 : .63;
-    line(c,ladder,y+h*.19,ladder,y+h*(.19+height),metal.structural,.7);
-    for(let i=0;i<8;i++)line(c,ladder-2,y+h*(.20+i*height/8),ladder+1,y+h*(.20+i*height/8),metal.steel,.65);
-  }
+function shellTile(geometry,density) {
+  const {f,kind,box:[x,y,w,h],shape:outlinePath}=geometry, right=x+w,bottom=y+h;
+  const tile=document.createElement('canvas');tile.width=tile.height=96*density;
+  const c=tile.getContext('2d');c.scale(density,density);c.translate(48,81);
+  c.lineJoin='round';drawChassis(c,geometry);
   flange(c,x,y+h*(f==='bed'?.09:f==='rail'?.15:f==='vacuum'?.73:kind==='atmospheric'?.73:.49),-1);
   if(f==='vacuum'){
     flange(c,x+w*.85,y+h*.35,1);
     line(c,0,bottom-.5,0,bottom+3,metal.steel,2.9);line(c,0,bottom+3,7,bottom+3,metal.steel,2.9);flange(c,7,bottom+3,1);
   }
   if(f!=='tower' && f!=='rail' && f!=='vacuum')flange(c,right,y+h*(f==='bed'?.88:.49),1);
+  if(f==='rail'){
+    drawInternals(c,geometry,kind);
+    return tile;
+  }
   c.save();c.clip(outlinePath);
   const light=c.createLinearGradient(x,y,right,bottom);
   light.addColorStop(0,metal.chamberLight);light.addColorStop(.55,metal.chamber);light.addColorStop(1,metal.navy);
   c.fillStyle=light;c.fillRect(x,y,w,h);
-  drawInternals(c,geometry,kind);c.restore();
+  drawInternals(c,geometry,kind);drawVesselSkin(c,geometry);c.restore();
   // Three concentric strokes read as a section through a steel wall.
   // All bevel work stays in the cached equipment tile.
   const bevel=c.createLinearGradient(x,y,right,bottom);
-  bevel.addColorStop(0,metal.cutEdge);bevel.addColorStop(.26,metal.steel);
-  bevel.addColorStop(.62,metal.rim);bevel.addColorStop(1,metal.steel);
-  c.lineWidth=3.4;c.strokeStyle=metal.navy;c.stroke(outlinePath);
-  c.lineWidth=2.15;c.strokeStyle=bevel;c.stroke(outlinePath);
-  c.lineWidth=.65;c.strokeStyle=metal.cutEdge;c.stroke(outlinePath);
+  bevel.addColorStop(0,'#e1f4ed');bevel.addColorStop(.16,metal.steel);bevel.addColorStop(.32,metal.structural);
+  bevel.addColorStop(.53,'#476073');bevel.addColorStop(.78,'#6d91a5');bevel.addColorStop(1,'#bfd1d4');
+  const rim=f==='bed'||f==='coker'?3.2:2.45;
+  c.lineWidth=rim+1.9;c.strokeStyle=metal.navy;c.stroke(outlinePath);
+  c.lineWidth=rim;c.strokeStyle=bevel;c.stroke(outlinePath);
+  c.lineWidth=.52;c.strokeStyle='#608094';c.stroke(outlinePath);
   const brace=f==='tower'||f==='bed'||f==='coker';
   if(brace)for(const level of [.24,.76]) {
     line(c,x-1,y+h*level,x+1.6,y+h*level,metal.cutEdge,1.4);
     line(c,right-1.6,y+h*level,right+1,y+h*level,metal.cutEdge,1.4);
   }
-  return geometry;
+  return tile;
+}
+const detailTiles=new Map();
+function imageFor(geometry,ctx){
+  if(Math.abs(ctx.getTransform().a)<=3.2)return geometry.tile;
+  let tile=detailTiles.get(geometry);
+  if(!tile){
+    // Only the few close-ups visible at once receive a second resolution.
+    // Six 576 px tiles occupy less than 8 MiB of RGBA buffers in total.
+    if(detailTiles.size>=6)detailTiles.delete(detailTiles.keys().next().value);
+    tile=shellTile(geometry,6);detailTiles.set(geometry,tile);
+  }
+  return tile;
 }
 export function cutawayGeometry(node) {
   const f=family(node);
@@ -277,13 +371,16 @@ export function cutawayGeometry(node) {
   }
   const key=f+'/'+kind;
   let geometry=baseShapes.get(key);
-  if(!geometry){geometry=makeShape(f,kind);baseShapes.set(key,geometry);}
+  if(!geometry){
+    const box=shapes[f];geometry={f,kind,box,shape:outline(f,box),paths:routes(f,box,kind)};
+    geometry.tile=shellTile(geometry,3);baseShapes.set(key,geometry);
+  }
   return geometry;
 }
 export function drawCutawayStatic(ctx,node) {
   if(node.offsiteId){drawEquipment(ctx,node);return;}
-  const {f,kind,box:[x,y,w,h],tile}=cutawayGeometry(node);
-  ctx.drawImage(tile,-48,-81,96,96);
+  const geometry=cutawayGeometry(node),{f,kind,box:[x,y,w,h]}=geometry;
+  ctx.drawImage(imageFor(geometry,ctx),-48,-81,96,96);
   if(f==='vacuum') for(const [material] of node.recipe?.outputs || []) {
     if(material===M.vgo) line(ctx,x+w*.85,y+h*.35,x+w*.85+4.5,y+h*.35,COLORS[material],1.25);
     if(material===M.vacuumResidue) line(ctx,0,y+h+3,11.6,y+h+3,COLORS[material],1.25);

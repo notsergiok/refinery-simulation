@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0a101d">
   <title>Фракция — симулятор НПЗ</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="ledger.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
@@ -13,8 +14,12 @@
     <h1 class="brand" title="Фракция · симулятор НПЗ"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Фракция</strong></h1>
     <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active" aria-current="page" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button><button id="balance-tab" class="nav-tab" title="Баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button><button id="open-advisor" class="nav-tab" title="Рекомендации по строительству" aria-label="Рекомендации по строительству"><i data-icon="branch"></i><span>Рекомендации</span></button></nav>
     <div class="commands">
-      <div class="transport"><div class="clock" title="Модельное время"><i data-icon="clock"></i><time id="clock"><span id="elapsed-days">0 д</span> <span id="elapsed-time">00:00:00</span></time></div>
-      <div class="time-controls"><button id="pause" aria-label="Приостановить моделирование" title="Пауза · Пробел"><i data-icon="pause"></i></button><button id="speed" aria-haspopup="dialog" title="Настроить модельное время">1д/60с</button></div></div>
+      <div class="transport">
+        <button id="pause" aria-label="Показать год" title="Показать год · Пробел"><i data-icon="play"></i><span>Показать год</span></button>
+        <select id="time-duration" aria-label="Длительность показа года" title="Длительность показа года">
+          <option value="300">5 мин</option><option value="180">3 мин</option><option value="60">1 мин</option>
+        </select>
+      </div>
       <button id="build-toggle" class="action" aria-label="Строительство" title="Строительство"><i data-icon="build"></i><span>Строительство</span></button>
       <button class="help-icon" id="help" title="Управление" aria-label="Справка по управлению">?</button>
     </div>
@@ -22,7 +27,9 @@
   <main>
     <section id="workspace">
       <div class="panel map-panel">
-        <div class="map-nav"><div class="map-location"><button id="workspace-menu" title="Выбрать площадку" aria-label="Выбрать площадку" aria-haspopup="dialog">Площадки ▾</button><select id="installation-select" aria-label="Перейти к установке"></select></div><span class="subtle mono" id="map-count"></span><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i><span>Инспектор</span></button></div>
+        <div class="map-nav"><div class="map-location"><button id="workspace-menu" title="Выбрать площадку" aria-label="Выбрать площадку" aria-haspopup="dialog">Площадки ▾</button><select id="installation-select" aria-label="Перейти к установке"></select></div><span class="subtle mono" id="map-count"></span>
+          <button id="open-intake" title="Настроить мощность и сорт нефти"><i data-icon="settings"></i><span>Приём нефти</span><strong id="intake-limit"></strong></button>
+          <button id="repair-outlets" hidden><i data-icon="output"></i><span>Добавить отгрузку</span></button><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i><span>Инспектор</span></button></div>
         <div class="map-area">
           <canvas id="plant" tabindex="0" aria-label="Карта НПЗ. Выберите установку или трубопровод для осмотра."></canvas>
           <div class="map-tools" aria-label="Инструменты карты"><button class="selected" id="select-tool" title="Выбрать объект" aria-label="Выбрать объект"><i data-icon="cursor"></i></button><button id="pan-tool" title="Перемещать карту" aria-label="Перемещать карту"><i data-icon="pan"></i></button></div>
@@ -35,9 +42,27 @@
           <div id="empty-site" hidden><h2>Пустая площадка</h2><p>Разместите первый комплект оборудования.</p><button id="empty-build" class="action">Открыть строительство</button></div>
           <div id="map-hint" hidden><span id="hint-text"></span><button id="place-config" hidden>Мощность</button><button id="place-nearby" hidden>Разместить рядом</button></div>
         </div>
+        <div class="year-track" hidden>
+          <time id="clock"></time><input type="range" id="year-day" min="0" max="360" step="1" value="0" aria-label="Сутки модельного года">
+          <span id="running-shipments"></span><button id="end-playback" title="Вернуться к итогам расчёта" aria-label="Завершить показ">×</button>
+        </div>
+        <section id="study-summary" aria-label="Итоги работы НПЗ">
+          <div class="horizon-picker" role="group" aria-label="Расчётный период">
+            <button data-horizon="day" aria-pressed="true">Сутки</button><button data-horizon="week">Неделя</button>
+            <button data-horizon="month">Месяц</button><button data-horizon="year" title="360 суток непрерывной работы · 8 640 ч">Год</button>
+          </div>
+          <div class="study-values">
+            <div><span>Приём нефти</span><strong id="total-receipt">…</strong></div>
+            <div><span>Отгрузка</span><strong id="total-sales">…</strong></div>
+            <div><span>Собственные нужды и вывод</span><strong id="total-offsite">…</strong></div>
+            <div><span>Изменение запасов</span><strong id="total-stock">…</strong></div>
+            <div><span>Опер. результат</span><strong id="total-net">…</strong></div>
+          </div>
+          <button id="inspect-study" aria-label="Открыть полный баланс">Баланс <i data-icon="outward" aria-hidden="true"></i></button>
+        </section>
         <footer class="map-footer">
           <div class="legend" id="legend" aria-label="Условные обозначения"></div>
-          <div class="live-stats" aria-label="Текущая производительность">
+          <div class="live-stats" aria-label="Средняя производительность" title="Средние расходы от начала расчёта до показанных суток">
             <span class="live-rate"><span>Приём нефти</span><output id="map-feed-rate" aria-live="off">0 т/ч</output></span>
             <span class="live-rate"><span>Отгрузка</span><output id="map-sale-rate" aria-live="off">0 т/ч</output></span>
             <output id="map-run-state">Работа</output>
@@ -50,44 +75,21 @@
       </aside>
     </section>
     <section class="data-screen" id="balance" hidden>
-      <header class="screen-heading"><h2><i data-icon="chart" aria-hidden="true"></i>Баланс завода</h2></header>
       <section id="period-ledger" aria-label="Баланс за выбранный период"></section>
-      <h3 class="lifetime-heading">С начала моделирования</h3>
-      <section class="metrics" aria-label="Показатели завода">
-        <div class="metric"><label><i data-icon="input"></i>Приём нефти</label><strong id="metric-input">0 <small>т</small></strong></div>
-        <div class="metric"><label><i data-icon="output"></i>Отгружено</label><strong id="metric-sold">0 <small>т</small></strong></div>
-        <div class="metric"><label><i data-icon="tank"></i>Запас на заводе</label><strong id="metric-stock">0 <small>т</small></strong></div>
-        <div class="metric"><label><i data-icon="finance"></i>Денежный остаток</label><strong id="metric-cash">0 <small>₽</small></strong></div>
-      </section>
-      <div class="balance-grid">
-        <section><h3>Материальный баланс</h3><div id="mass-ledger"></div></section>
-        <section><h3>Экономика</h3><div id="cash-ledger"></div></section>
-        <section><h3>Справочный расход АТ</h3><p class="ledger-note">Удельные нормы ReCAP на объём перегонки</p><div id="utility-ledger"></div></section>
-        <section id="process-energy" hidden><h3>Энергобаланс установок</h3><p class="ledger-note">С начала моделирования</p><div id="energy-ledger"></div></section>
-        <section><h3>Отгрузка по продуктам</h3><div id="shipment-mix" aria-hidden="true"></div><div id="products-ledger"></div></section>
-        <section><h3>Собственные нужды и вывод</h3><div id="offsite-ledger"></div></section>
-      </div>
-      <div id="production-impact" hidden></div>
     </section>
 
 
   </main>
   <div id="toast" role="status" hidden></div>
   <dialog id="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title"><h2 id="help-title">Сценарий завода</h2>
-    <p id="scenario-description">НПЗ принимает 625 т Urals в час, или 5 млн т за 8 000 часов в год. Сценарий включает две ЭЛОУ-АВТ, замедленное коксование, подготовку бензиновых компонентов, смешение и производство дизельного топлива. ОЗХ снабжает завод, хранит и отгружает продукцию.</p>
-    <p>В инспекторе выберите режим установки или откройте трубопровод для анализа партии. Товарный парк позволяет разделять партии ДТ и смешивать их до требований покупателя. В разделе «Баланс» доступны отчёты за игровой месяц и год. В разделе «Баланс» сравниваются показатели до и после последнего переключения. Цены оборудования, сырья и продукции заданы для игрового сценария.</p>
+    <p id="scenario-description">В исходном проекте НПЗ принимает 625 т нефти Urals в час, или 5 млн т за 8 000 часов в год. Сценарий включает две ЭЛОУ-АВТ, замедленное коксование, подготовку бензиновых компонентов, смешение и производство дизельного топлива. ОЗХ снабжает завод, хранит и отгружает продукцию.</p>
+    <p>В инспекторе выберите режим установки или откройте трубопровод для анализа партии. Товарный парк позволяет разделять партии ДТ и смешивать их до требований покупателя. Расчёт выполняется заново после изменения схемы. Цены и расходы учитываются в экономике проекта. Финансирование принято доступным без ограничений.</p>
     <p id="save-status" class="quiet"></p>
     <div id="prior-save" hidden><button id="download-prior">Скачать сохранение предыдущей версии</button></div>
     <label class="fps-setting"><input type="checkbox" id="show-fps">Показывать частоту кадров</label>
-    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом, жестом двумя пальцами или кнопками + и −. При приближении видны названия установок и потоки у труб.</dd><dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Вторичные установки сгруппированы по основному сырью. Команда «Соединить площадку» строит совместимые линии на всём заводе. «Автоподключение» в инспекторе и мастере строит линии выбранной установки. Через «Настроить линии» можно указать источник и получатель вручную.</dd><dt>Качество и сбыт</dt><dd>Откройте аппарат или трубу, чтобы увидеть анализ партии. В товарном парке выберите раздельную отгрузку ДТ или смешение до спецификации. В «Балансе» можно посмотреть качество, покупателей и выручку за месяц или год.</dd><dt>Рекомендации</dt><dd>Кнопка «Рекомендации» показывает варианты строительства для площадки. В инспекторе новой установки можно выбрать совместимый поток и подтвердить соединение.</dd><dt>Время</dt><dd>Пробел ставит модель на паузу. Нажмите кнопку рядом с паузой, чтобы выбрать модельные сутки, неделю или месяц и их длительность на экране. Месяц равен 30 суткам.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
-  <dialog id="time-dialog" role="dialog" aria-modal="true" aria-labelledby="time-title">
-    <h2 id="time-title">Модельное время</h2>
-    <div class="time-fields"><label for="time-period">Модельный период<select id="time-period"><option value="day">Сутки</option><option value="week">Неделя</option><option value="month">Месяц · 30 суток</option></select></label>
-    <label for="time-duration">Реальная длительность<select id="time-duration"><option value="60">60 секунд</option><option value="30">30 секунд</option><option value="10">10 секунд</option></select></label></div>
-    <form method="dialog"><button class="action">Готово</button></form>
-  </dialog>
+    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом, жестом двумя пальцами или кнопками + и −. При приближении видны названия установок и потоки у труб.</dd><dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Вторичные установки сгруппированы по основному сырью. Кнопка «Приём нефти» открывает мощность и паспорт поставки. «Добавить отгрузку» достраивает недостающие пути отвода продукции и буферные ёмкости. Команда «Соединить площадку» строит совместимые линии на всём заводе. «Автоподключение» в инспекторе и мастере строит линии выбранной установки. Через «Настроить линии» можно указать источник и получатель вручную.</dd><dt>Качество и сбыт</dt><dd>Откройте аппарат или трубу, чтобы увидеть анализ партии. В товарном парке выберите раздельную отгрузку ДТ или смешение до спецификации. В «Балансе» можно посмотреть качество, покупателей и выручку за сутки, неделю, месяц или год.</dd><dt>Рекомендации</dt><dd>Кнопка «Рекомендации» показывает варианты строительства для площадки. В инспекторе новой установки можно выбрать совместимый поток и подтвердить соединение.</dd><dt>Время</dt><dd>На схеме доступны итоги первых 1, 7, 30 и 360 суток. Кнопка «Показать год» воспроизводит расчёт за 5, 3 или 1 минуту. Пробел запускает показ и ставит его на паузу. Воспроизведение использует суточные снимки. Устойчивые режимы рассчитываются по средним расходам цикла. Если режим не стабилизировался, индикатор «Оценка режима» предупреждает о приближённом расчёте. Для проектной мощности принято 8 000 рабочих часов, для непрерывного расчёта за год — 8 640 ч.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
   <dialog id="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-title">
-    <h2 id="workspace-title">Площадки</h2><p>У каждой площадки своя схема, свой баланс и свои часы.</p>
+    <h2 id="workspace-title">Площадки</h2><p>У каждой площадки своя схема, свои балансы и настройки.</p>
     <form method="dialog" class="workspace-options">
       <div id="site-list"></div>
       <div class="dialog-actions"><button value="new" id="site-create" class="action">Добавить площадку</button><button value="cancel">Закрыть</button></div>
@@ -104,7 +106,7 @@
   <dialog id="site-create-dialog" aria-labelledby="site-create-title">
     <h2 id="site-create-title">Новая площадка</h2>
     <form method="dialog"><label class="model-field">Название<input id="site-name" required maxlength="80" autocomplete="off"></label>
-      <label class="model-field">Начальная схема<select id="site-template"><option value="empty">С нуля · 1 млрд ₽</option><option value="demo">НПЗ на нефти Urals · 5 млн т/год</option></select></label>
+      <label class="model-field">Начальная схема<select id="site-template"><option value="empty">Пустая площадка</option><option value="demo">НПЗ на нефти Urals · 5 млн т/год</option></select></label>
       <div class="dialog-actions"><button id="site-create-confirm" value="create" class="action">Создать</button><button value="cancel" formnovalidate>Отмена</button></div>
     </form>
   </dialog>
