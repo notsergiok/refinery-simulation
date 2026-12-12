@@ -148,3 +148,18 @@
   .ledger-accounts .ledger-subtotal dt{font-size:10px}
   .ledger-accounts dl>.ledger-subtotal{padding-top:6px;margin-top:auto}
 }
+.working-ledger .spec-selectors label{display:grid;flex:1 1 22rem;gap:5px;min-width:0}
+.working-ledger .spec-selectors select{width:100%;min-width:0;max-width:100%}
+.working-ledger .spec-panel a{color:#8ccfee;text-decoration-color:#497895;text-underline-offset:3px}
+.working-ledger .spec-prices{border-top:1px solid var(--book-soft);margin-top:12px}
+.working-ledger .spec-prices summary{font-size:12px;padding:12px 17px;cursor:pointer;color:var(--book-body)}
+.working-ledger .spec-prices .period-note:last-child{margin-top:10px}
+.working-ledger .spec-panel input{width:9ch;border:1px solid #355570;border-radius:4px;background:#101c2a;color:var(--book-mint);font:inherit;text-align:right;padding:3px 5px}
+.working-ledger .spec-panel input:focus{outline:1px solid var(--book-mint)}
+.working-ledger .spec-panel th[scope=row],#period-ledger .spec-panel th[scope=row]{white-space:normal;min-width:17ch}
+.working-ledger [data-ledger-benchmarks] td:nth-child(2),#period-ledger [data-ledger-benchmarks] td:nth-child(2){text-align:left;white-space:normal;min-width:12ch;max-width:22ch;font-family:inherit}
+.working-ledger .spec-panel tr:is([data-result=invalid],[data-result=outside]) td:last-child,
+#period-ledger .spec-panel tr:is([data-result=invalid],[data-result=outside]) td:last-child,
+.working-ledger .spec-panel p:is([data-result=invalid],[data-result=outside]){color:#ffc089}
+.working-ledger .spec-panel tr[data-result=within] td:last-child,#period-ledger .spec-panel tr[data-result=within] td:last-child,
+.working-ledger .spec-panel p[data-result=screened]{color:var(--book-mint)}

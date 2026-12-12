@@ -1,7 +1,9 @@
-// Fixed-reference density (15 °C, 1.01325 bar for gases), total sulfur mass
-// percent, illustrative research octane and cetane numbers. Only whole Urals
-// density and sulfur have source measurements, from separate samples.
-export const URALS_TBP=[.082,.110,.078,.223,.283,.224];
+import {URALS_ASSAY,URALS_QUALITY_REFERENCE} from '../urals-assay.mjs';
+
+// Reference density (15 °C, 1.01325 bar for gases), sulfur mass percent and
+// illustrative research octane and cetane numbers. Crude assay overrides
+// and their published sources are supplied separately in assays.mjs.
+export const URALS_TBP=Object.freeze(Object.values(URALS_ASSAY.tbpWtPct).map(x=>x/100));
 const normalise=values=>values.map(v=>v/values.reduce((sum,n)=>sum+n,0));
 const bins={
   crude:URALS_TBP, naphtha:normalise([8.2,11,0,0,0,0]), light:[1,0,0,0,0,0],
@@ -12,7 +14,7 @@ const properties=new Map();
 function group(names,density,sulfur=0,bin=null,ron=null,cetane=null) {
   for(const name of names.split(' '))properties.set(name,{densityKgM3:density,sulfurWtPct:sulfur,ron,cetane,tbpFractions:bin?bins[bin]:null});
 }
-group('crude desalted',873.5,1.44,'crude');
+group('crude desalted',URALS_ASSAY.densityAt15C_kgM3,URALS_QUALITY_REFERENCE.sulfurWtPct,'crude');
 group('naphtha unstableNaphtha',731,.085,'naphtha',63);
 group('sweetNaphtha',728,.001,'naphtha',64);
 group('lightNaphtha naturalGasoline',676,.001,'light',71);

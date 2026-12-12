@@ -5,8 +5,8 @@ const defaults=[
   {id:'demo',label:'Демонстрационный НПЗ',template:'demo',scenario:'urals-dual-avt-5mt-v1'},
   {id:'empty',label:'Своя площадка',template:'empty',scenario:'empty-layout-v1'}
 ];
-const validID=id=>typeof id==='string' && /^(demo|empty|site-[a-zA-Z0-9-]+)$/.test(id);
-function validSite(s){
+export const validID=id=>typeof id==='string' && /^(demo|empty|site-[a-zA-Z0-9-]+)$/.test(id);
+export function validSite(s){
   if(!s||!validID(s.id)||typeof s.label!=='string'||!s.label.trim()||!['demo','empty'].includes(s.template))return false;
   return s.scenario===(defaults.find(d=>d.id===s.id)?.scenario??s.id);
 }

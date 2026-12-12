@@ -21,14 +21,14 @@ test('gate prices a physical batch by its own grade, sulfur and cetane and keeps
     assert.equal(quoteSale(key,{...good,cetane:50.99}).eligible,false);
     assert.equal(quoteSale(key,null).marketId,'industrialDistillate');
   }
-  assert.equal(quoteSale('gasoline',{sulfurWtPct:.0005,ron:95}).marketId,'roadGasoline');
-  assert.equal(quoteSale('gasoline',{sulfurWtPct:.004,ron:95}).marketId,'industrialGasoline');
+  assert.equal(quoteSale('gasoline',{sulfurWtPct:.0005,ron:95,densityKgM3:750}).marketId,'roadGasoline');
+  assert.equal(quoteSale('gasoline',{sulfurWtPct:.004,ron:95,densityKgM3:750}).marketId,'industrialGasoline');
   assert.equal(quoteSale('hefaJet',null).marketId,'jetBlendComponent');
   assert.throws(()=>quoteSale('diesel',rough));
 });
 
 test('metering bounds both mass-weighted sulfur and volume-weighted cetane for each selected batch',()=>{
-  for(const [a,b] of [[clean,rough],[makeStream('finishedDiesel',1,assay(.0001,51.25,865)),makeStream('finishedDiesel',1,assay(.0002,38,790))]]){
+  for(const [a,b] of [[clean,rough],[makeStream('finishedDiesel',1,assay(.0001,51.25,835)),makeStream('finishedDiesel',1,assay(.0002,38,790))]]){
     const sample=planDieselDose(a,b,15,12,'finishedDiesel');
     assert.ok(sample.a>0&&sample.b>0);assert.ok(sample.a<=15&&sample.b<=12);
     assert.equal(sample.quote.marketId,'roadDiesel');near(sample.stream.tph,sample.a+sample.b);
@@ -128,4 +128,27 @@ test('the 5 Mt/year starter has independent premium and industrial diesel loadin
   assert.equal(ports.length,2);
   assert.ok(ports.reduce((s,n)=>s+n.soldTonnes,0)>0);
   near(totals(world).error,0);
+});
+
+test('плотность ограничивает дозу даже при достаточном качестве по сере и цетановому числу',()=>{
+  for(const rho of [790,884]){
+    const a=assay(.0004,55,835),b=assay(.0005,54,rho);
+    assert.match(quoteSale('diesel',b).reason,/плотность/);
+    const mix=planDieselDose(a,b,10,20);
+    assert.ok(mix.b>0&&mix.b<20);
+    near(mix.stream.densityKgM3,(mix.a+mix.b)/(mix.a/a.densityKgM3+mix.b/b.densityKgM3));
+    assert.equal(mix.quote.marketId,'roadDiesel');
+    near(mix.stream.densityKgM3,rho<820?820:845,4e-5);
+  }
+  assert.equal(quoteSale('gasoline',{sulfurWtPct:.0009,ron:96,densityKgM3:800}).marketId,'industrialGasoline');
+});
+
+test('судовое топливо имеет отдельные рынки по сере и ненулевую цену на дальнейшую переработку',()=>{
+  const quote=sulfurWtPct=>quoteSale('bunkerFuel',{sulfurWtPct});
+  const eca=quote(.1),global=quote(.5),feed=quote(.51);
+  assert.equal(eca.marketId,'marineECA');
+  assert.equal(global.marketId,'marineGlobal');
+  assert.equal(feed.marketId,'marineFeed');
+  assert.ok(eca.pricePerTonne>global.pricePerTonne&&global.pricePerTonne>feed.pricePerTonne&&feed.pricePerTonne>0);
+  assert.equal(quote(null).eligible,false);
 });

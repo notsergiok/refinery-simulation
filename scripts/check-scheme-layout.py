@@ -15,10 +15,12 @@ import subprocess
 import time
 
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in, saved as wait_saved
 
 
 ROOT = Path(__file__).resolve().parents[1]
-Operator = runpy.run_path(str(ROOT / 'scripts/playtest-from-scratch.py'))['Operator']
+helpers = runpy.run_path(str(ROOT / 'scripts/playtest-from-scratch.py'))
+Operator, number = helpers['Operator'], helpers['number']
 GEOMETRY = '''
 import {readFileSync} from 'node:fs';
 import {layoutPipes} from './pipe-routing.mjs';
@@ -38,16 +40,24 @@ CAPTURE_PATHS = """
   const NativePath = window.Path2D;
   const captured = window.__qaRoutePaths = [];
   window.Path2D = class extends NativePath {
-    constructor(...args) {
-      super(...args);
-      if ((new Error().stack || '').includes('updateRoutes')) {
-        this.qaCoordinates = [];
-        captured.push(this.qaCoordinates);
-        if (captured.length > 4096) captured.shift();
-      }
+    // Route paths start with a single move followed by one or more segments.
+    // Ignore individual flow fragments and avoid relying on minified names.
+    moveTo(x,y) {
+      if (!this.started) {this.qaCoordinates = [[x,y]]; this.started = true;}
+      else this.qaCoordinates = null;
+      super.moveTo(x,y);
     }
-    moveTo(x,y) { if (this.qaCoordinates) this.qaCoordinates.push([x,y]); super.moveTo(x,y); }
-    lineTo(x,y) { if (this.qaCoordinates) this.qaCoordinates.push([x,y]); super.lineTo(x,y); }
+    lineTo(x,y) {
+      const points = this.qaCoordinates;
+      if (points) {
+        points.push([x,y]);
+        if (points.length===2) {
+          captured.push(points);
+          if (captured.length > 16384) captured.splice(0,8192);
+        }
+      }
+      super.lineTo(x,y);
+    }
   };
 })();
 """
@@ -81,7 +91,17 @@ def measure(world, page):
     result = dict(groups=len(groups), nodes=len(nodes), pipes=len(edges), external=0, bridges=0,
                   externalLength=0, allLength=0, externalForeignHits=0, externalLengthInForeignBlocks=0)
     measurement = json.loads(routing.stdout)
-    visible = page.evaluate('n => window.__qaRoutePaths.slice(-n)', len(edges))
+    starts = [line[3][0] for line in measurement['polylines']]
+    visible = page.evaluate('''starts => {
+        const paths = window.__qaRoutePaths;
+        for (let i=paths.length-starts.length; i>=0; --i) {
+            if (starts.every(([x,y],j) => {
+                const p = paths[i+j][0];
+                return p && Math.hypot(p[0]-x,p[1]-y)<1e-6;
+            })) return paths.slice(i,i+starts.length);
+        }
+        return [];
+    }''', starts)
     assert len(visible) == len(edges), 'Не все маршруты были переданы в Path2D карты'
     for (key, length, bridges, points), captured in zip(measurement['polylines'], visible):
         assert len(points) == len(captured) and all(
@@ -110,6 +130,8 @@ def saved_game(page, site):
     scenario = 'empty-layout-v1' if site == 'built' else 'urals-dual-avt-5mt-v1'
     # Read the game's own autosave after the UI has saved; never seed a layout here.
     from browser_saves import read_browser_save
+    if page.locator('#login-user').count():
+        wait_saved(page)
     return read_browser_save(page, 'fraktsiya.world.'+scenario)['world']
 
 
@@ -185,12 +207,13 @@ def playthrough(page, args, report):
         # Browsers may finish a small search before another pointer event.
         page.locator('#undo-layout').click()
         report['cancel'] = 'completed before next click'
+    page.evaluate('window.__qaRoutePaths.length=0')
     report['seconds'] = arrange(page)
+    status = ui.text('#layout-status')
     after = saved_game(page, args.site)
     assert positions(after) != before_coords, 'Ни один контур не передвинут'
     assert physical_state(after) == physical_state(before), 'Состояние завода изменено при компоновке на паузе'
     take_photo(page, args.output / (stamp + '-after.png'))
-    status = ui.text('#layout-status')
     report['after'] = measure(after, page)
     assert str(report['after']['crossings']) == status.split('→')[-1].strip(), f'UI: {status}'
     print('После', report['after'], flush=True)
@@ -199,26 +222,26 @@ def playthrough(page, args, report):
     assert not report['after']['unroutedEdges']
     ui.click('#undo-layout')
     assert saved_game(page, args.site) == before, 'Отмена не восстановила точное содержимое площадки'
+    # Playback is a read-only projection. Re-layout can proceed during
+    # playback, but cannot alter the stock, cash or time of the saved design.
+    page.locator('#map-run-state[data-state="ready"]').wait_for(timeout=120000)
     ui.pause(False)
     second_duration = arrange(page)
+    page.wait_for_function("document.querySelector('#year-day').valueAsNumber > 0")
     ui.pause(True)
     rebuilt = saved_game(page, args.site)
-    assert rebuilt['time'] > before['time'] and rebuilt['sold'] > before['sold'], 'Модель не отгружала продукцию при работающей компоновке'
+    assert physical_state(rebuilt) == physical_state(before)
     assert positions(rebuilt) == positions(after), 'На той же схеме результат невоспроизводим'
     page.reload()
-    assert 'Продолжить' in page.locator('#pause').get_attribute('aria-label'), 'Режим паузы не сохранён'
+    page.locator('#account').wait_for(timeout=30000)
+    assert page.locator('#pause').get_attribute('aria-pressed') == 'false', 'Показ года запустился после перезагрузки'
     assert saved_game(page, args.site) == rebuilt, 'Перезагрузка изменила сохранённую схему'
-    before_bal = ui.ledger()
-    ui.pause(False)
-    page.wait_for_function('start => document.getElementById("metric-sold").innerText !== start',
-                           arg=ui.text('#metric-sold'), timeout=15000)
-    ui.pause(True)
-    after_bal = ui.ledger()
-    assert ui.elapsed_seconds() > before['time']
-    assert saved_game(page, args.site)['sold'] > rebuilt['sold']
+    before_bal = ui.ledger('day')
+    after_bal = ui.ledger('week')
+    assert number(after_bal['mass-ledger']['Отгрузка']) > number(before_bal['mass-ledger']['Отгрузка']) > 0
     report['checks'] = {'repeatSeconds': second_duration, 'undo': True, 'reload': True,
-                        'clock': after_bal['clock'], 'soldBefore': before_bal['mass-ledger']['Отгружено продукции'],
-                        'soldAfter': after_bal['mass-ledger']['Отгружено продукции'],
+                        'forecast': after_bal['clock'], 'soldDay': before_bal['mass-ledger']['Отгрузка'],
+                        'soldWeek': after_bal['mass-ledger']['Отгрузка'],
                         'residual': after_bal['mass-ledger']['Невязка баланса']}
 
 
@@ -235,17 +258,17 @@ def main():
     html = args.html.read_bytes()
     report = {'sha256': hashlib.sha256(html).hexdigest(), 'site': args.site}
     try:
-        with sync_playwright() as pw:
+        with helpers['serve_standalone'](html) as url, sync_playwright() as pw:
             b = getattr(pw, args.browser).launch(executable_path=args.executable)
             report['browser'] = f'{args.browser} {b.version}'
             page = b.new_page(viewport={'width': 1440, 'height': 1000}, device_scale_factor=1)
-            page.set_default_timeout(5000)
+            page.set_default_timeout(15000)
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
-            url = 'https://refinery-layout-test.invalid/'
-            page.route(url, lambda route: route.fulfill(body=html, content_type='text/html; charset=utf-8'))
             page.add_init_script(CAPTURE_PATHS)
             page.goto(url)
+            if page.locator('#login-user').count():
+                sign_in(page)
             playthrough(page, args, report)
             assert not errors, errors
             b.close()

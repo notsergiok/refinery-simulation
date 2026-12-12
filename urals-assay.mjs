@@ -32,3 +32,9 @@ export const URALS_CUTS = Object.freeze({
   vgo: cuts.from360To540 / 100,
   residue: cuts.above540 / 100,
 });
+
+// S8 #1 narrow-cut sulfur, mass-weighted within each bin with the REBCO
+// S3 #24 curve, then reconciled to S9 #37. See docs/crude-assays.md.
+const sulfurByCut = [0.0738493,0.1529309,0.3152724,0.9994275,1.708861,3.0627264];
+const bulk = Object.values(cuts).reduce((total,mass,i)=>total+mass/100*sulfurByCut[i],0);
+export const URALS_SULFUR = Object.freeze(sulfurByCut.map(s=>s*URALS_QUALITY_REFERENCE.sulfurWtPct/bulk));

@@ -1,3 +1,4 @@
+import {attachProductStandards} from './game-product-standards-view.mjs';
 import {attachStreamTable} from './game-ledger-stream-view.mjs';
 import {renderProductionComparison} from './production-monitor.mjs';
 import {MATERIALS} from './scenario-data.mjs';
@@ -243,13 +244,16 @@ export function renderLedger(container,initialWorld){
   const salesBox=details('Отгрузки, качество и рынки');
   const saleNote=el('p','Цена и анализы партии взвешены по фактической отгрузке одного сорта с одного поста одному рынку.');saleNote.className='period-note';salesBox.append(saleNote);
   const sales=table(salesBox,'sales','Проданные партии',['Продукт / пост','Рынок','Месяц','Объём, т','Сера, мг/кг','Цетановое','Октановое','Плотность, кг/м³','₽/т','Выручка, ₽']);
+  const standardsBox=details('Спецификации и ориентиры цен');
+  standardsBox.className='spec-panel';
+  const updateStandards=attachProductStandards(standardsBox,{el,select:mkSelect,options,table,replaceRows,unit,pct});
   const cashBox=details('Доходы, расходы и денежный остаток');
   const cash=table(cashBox,'cash','Денежный баланс',['Статья','Сумма, ₽']);
   const energyBox=details('Энергетический баланс');
   const energy=table(energyBox,'energy','Энергия за период',['Статья','МВт·ч']);
   const energyNote=el('p');energyNote.className='period-note';energyBox.append(energyNote);
   const impactBox=details('Изменение выпуска после переключения оборудования'),impact=el('div');impactBox.append(impact);
-  breakdown.append(flowBox,lineBox,qualityBox,tankBox,salesBox,cashBox,energyBox,impactBox);
+  breakdown.append(flowBox,lineBox,qualityBox,tankBox,salesBox,standardsBox,cashBox,energyBox,impactBox);
 
   function showScopeControls(){
     const groups=scopes.filter(s=>s.level==='installation'||s.kind==='group');
@@ -350,11 +354,15 @@ export function renderLedger(container,initialWorld){
     replaceRows(tanks,tankRows.map(t=>({attrs:{material:t.material,tank:t.id,group:t.groupId??'',key:t.key??''},
       cells:[t.label+' · '+t.id,t.group,MATERIALS[t.material],unit(t.stockT),pct(t.quality?.sulfurMgKg),unit(t.quality?.cetane),unit(t.quality?.ron),unit(t.quality?.densityKgM3)]})),
       'За этот интервал записи о физических резервуарах отсутствуют.');
-    salesBox.hidden=local&&!r.sales?.length;cashBox.hidden=local||!c;energyBox.hidden=!r.energy;
-    replaceRows(sales,[...(r.sales??[])].sort((a,b)=>b.revenue-a.revenue).map(l=>({attrs:{material:l.material,market:l.marketId,grade:l.grade},
+    // A line draining asymptotically can leave a sub-microgram balance on
+    // another market. Keep it in accounting but omit it from displayed assays.
+    const visibleSales=(r.sales??[]).filter(l=>l.tonnes>=1e-12);
+    salesBox.hidden=local&&!visibleSales.length;cashBox.hidden=local||!c;energyBox.hidden=!r.energy;
+    replaceRows(sales,visibleSales.sort((a,b)=>b.revenue-a.revenue).map(l=>({attrs:{material:l.material,market:l.marketId,grade:l.grade},
       tip:[gradeName[l.grade],l.reason].filter(Boolean).join(' · '),
       cells:[MATERIALS[l.material]+' · '+l.terminal,l.channel,Number.isFinite(l.monthIndex)?l.monthIndex%12+1:'—',unit(l.tonnes),pct(l.quality?.sulfurMgKg),
         unit(l.quality?.cetane),unit(l.quality?.ron),unit(l.quality?.densityKgM3),unit(l.unitPrice),unit(l.revenue)]})),'За этот период зарегистрированных отгрузок не было.');
+    updateStandards({...r,sales:visibleSales},lastKey);
     operatingAccounts(r);
     impactBox.hidden=mode!=='archive'||local||!world.productionComparison;
     if(!impactBox.hidden)renderProductionComparison(impact,world);

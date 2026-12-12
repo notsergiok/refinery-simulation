@@ -5,7 +5,7 @@ import {RECIPES} from './scenario-recipes.mjs';
 import {GROUP_TYPES} from './plant.mjs';
 import {EXAMPLES} from './balance-examples.mjs';
 import {processes} from './model/catalog.mjs';
-import {makeStream,mixStreams,transform} from './model/quality.mjs';
+import {makeStream,mixStreams,transform,processCharge} from './model/quality.mjs';
 import {energyBalance} from './model/energy.mjs';
 
 const materialKeys=Object.entries(M).sort((a,b)=>a[1]-b[1]).map(([key])=>key);
@@ -104,16 +104,23 @@ export function gameProcessSpec(type,key=null){
 // startup recipe. At the two alternative conditions about 0.6% of feed shifts.
 function dewaxBatch(spec,feeds,mode){
   const shift=(mode.severity-1)*.1;
-  const recipe={...spec,outputs:{...spec.outputs,diesel:spec.outputs.diesel-shift,naphtha:spec.outputs.naphtha+shift}};
-  const batch=transform(recipe,feeds,mode),out=batch.outputs,feed=feeds.sweetDiesel;
+  const hydrogen=spec.inputs.hydrogen*(1+4*(mode.severity-1));
+  const diesel=spec.outputs.diesel-shift+hydrogen-spec.inputs.hydrogen;
+  const recipe={...spec,inputs:{...spec.inputs,hydrogen},
+    outputs:{...spec.outputs,diesel,naphtha:spec.outputs.naphtha+shift}};
+  const charge={...feeds,hydrogen:{...feeds.hydrogen,tph:hydrogen}};
+  const batch=transform(recipe,charge,mode),out=batch.outputs,feed=feeds.sweetDiesel;
   const liquidMass=out.diesel.tph+out.naphtha.tph;
   const liquidS=Math.min(100,batch.sulfurInTph*100/liquidMass);
   const residualS=Math.max(0,batch.sulfurInTph-liquidMass*liquidS/100);
   for(const [m,s] of Object.entries(out)){
     const sulfurWtPct=m==='naphtha'||m==='diesel'?liquidS:residualS*100/(out.lpg.tph+out.fuelGas.tph);
-    const cetane=m==='diesel'&&feed.cetane!==null?Math.max(0,Math.min(120,feed.cetane-4*(mode.severity-1))):s.cetane;
-    out[m]=makeStream(m,s.tph,{...s,sulfurWtPct,cetane,tbpSulfurWtPct:null});
+    const cetane=m==='diesel'?(feed.cetane===null?null:Math.max(0,Math.min(120,feed.cetane-4*(mode.severity-1)))):s.cetane;
+    const densityKgM3=m==='diesel'?Math.max(1,feed.densityKgM3-12*(mode.severity-1)):s.densityKgM3;
+    out[m]=makeStream(m,s.tph,{...s,sulfurWtPct,cetane,densityKgM3,tbpSulfurWtPct:null});
   }
+  batch.dewaxing={hydrogenKgPerT:1000*hydrogen,dieselYieldPct:100*diesel,
+    description:'Превращение парафинов меняет выход ДТ и лёгких фракций. Сера остаётся в жидких продуктах. Без анализа парафинов нельзя подтвердить температуру фильтруемости.'};
   return batch;
 }
 function collectProducts(outputs,map){
@@ -142,11 +149,12 @@ export function calculateGameProcess(type,key,inputQualities={},mode='normal',op
   if(!Object.hasOwn(spec.modes,mode))throw new RangeError('Неизвестный технологический режим '+mode);
   const binding=bindings.get(`${type}/${key}`),operating=spec.modes[mode];
   const internal=type==='blend'&&key==='mixer'?mixerSetting(spec,options.inputRatios):(binding?.internal??spec);
-  const feeds=Object.fromEntries(Object.entries(internal.inputs).map(([m,q])=>{
+  const qualities=Object.fromEntries(Object.keys(internal.inputs).map(m=>{
     const state=inputQualities[M[m]]??inputQualities[m]??{};
     if(state.material!=null&&state.material!==m)throw new RangeError('Состав пробы не соответствует сорту '+m);
-    return [m,makeStream(m,q,state)];
+    return [m,state];
   }));
+  const feeds=processCharge(internal,qualities,operating);
   const batch=spec.id==='game:dewax'?dewaxBatch(internal,feeds,operating):transform(internal,feeds,operating);
   const collected=collectProducts(batch.outputs,binding?.productNames);
   const products=type==='column'&&key==='tower'?separateOverhead(collected):collected;
@@ -160,6 +168,6 @@ export function calculateGameProcess(type,key,inputQualities={},mode='normal',op
     energySpec={...internal,utilities:{...internal.utilities,electricityKWhPerT:.5*volume}};
   }
   const energy=energyBalance(energySpec,batch.consumed,thermalProducts,operating);
-  return {inputs:indexed(batch.consumed),outputs:indexed(products),primaryIndex:M[spec.primary],primaryTph:batch.primaryTph,
+  return {hydrotreating:batch.hydrotreating,dewaxing:batch.dewaxing,inputs:indexed(batch.consumed),outputs:indexed(products),primaryIndex:M[spec.primary],primaryTph:batch.primaryTph,
     outputQuality:Object.fromEntries(Object.entries(products).map(([m,s])=>[M[m],s])),energy,mode,source:spec.source};
 }

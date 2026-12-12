@@ -2,7 +2,7 @@
 // An empty map entry denotes the material's reference assay in a legacy save.
 // Equal parcels share immutable state; mixing does not alter the donor.
 import {M} from './scenario-data.mjs';
-import {makeStream} from './model/quality.mjs';
+import {blendCuts,densityProfile,makeStream} from './model/quality.mjs';
 
 const keys=Object.fromEntries(Object.entries(M).map(([key,index])=>[index,key]));
 const passports=[];
@@ -30,12 +30,30 @@ export function sameAssay(a,b,tol=1e-10) {
   const close=(x,y)=>x===y || (x!=null && y!=null && Math.abs(x-y)<=tol*Math.max(1e-3,Math.abs(x),Math.abs(y)));
   for(const key of ['sulfurWtPct','densityKgM3','ron','cetane','temperatureC','pressureBar'])
     if(!close(a[key],b[key]))return false;
-  for(const key of ['tbpFractions','tbpSulfurWtPct']) {
+  for(const key of ['tbpFractions','tbpSulfurWtPct','tbpDensityKgM3']) {
     const x=a[key],y=b[key];
-    if(x===y)continue;
+    if(x===y || x==null&&y==null)continue;
     if(!x||!y || !x.every((v,i)=>close(v,y[i])))return false;
   }
   return true;
+}
+
+// Small fluctuations in a sampled campaign are normal. A new supply may
+// have identical total sulfur and still change the duty of individual units.
+export function changingAssay(a,b) {
+  if(!a||!b||a===b)return false;
+  const changedSulfur=(x,y)=>Math.abs(x-y)>.002*Math.max(.001,x,y);
+  const changedDensity=(x,y)=>Math.abs(x-y)>.001*Math.max(x,y);
+  if(changedSulfur(a.sulfurWtPct,b.sulfurWtPct)||changedDensity(a.densityKgM3,b.densityKgM3)
+      ||Math.abs(a.ron-b.ron)>.05||Math.abs(a.cetane-b.cetane)>.05)return true;
+  if(!a.tbpFractions||!b.tbpFractions)return Boolean(a.tbpFractions)!==Boolean(b.tbpFractions);
+  const checkDensity=a.tbpDensityKgM3||b.tbpDensityKgM3;
+  const da=checkDensity&&densityProfile(a),db=checkDensity&&densityProfile(b);
+  return a.tbpFractions.some((mass,i)=>{
+    if(Math.abs(mass-b.tbpFractions[i])>.001)return true;
+    if(Math.max(mass,b.tbpFractions[i])<.001)return false;
+    return changedSulfur(a.tbpSulfurWtPct[i],b.tbpSulfurWtPct[i])||Boolean(da&&changedDensity(da[i],db[i]));
+  });
 }
 
 export function mixedAssay(a,ma,b,mb) {
@@ -45,12 +63,10 @@ export function mixedAssay(a,ma,b,mb) {
   const f=mb/(ma+mb), mix=(x,y)=>x+(y-x)*f;
   const v=(f/b.densityKgM3)/((1-f)/a.densityKgM3+f/b.densityKgM3);
   const volume=(x,y)=>x==null||y==null?null:x+(y-x)*v;
-  const tbp=a.tbpFractions&&b.tbpFractions?a.tbpFractions.map((x,j)=>mix(x,b.tbpFractions[j])):null;
-  const sulfur=tbp?.map((q,j)=>q>0?mix(a.tbpFractions[j]*a.tbpSulfurWtPct[j],b.tbpFractions[j]*b.tbpSulfurWtPct[j])/q:0)??null;
   return {material:a.material,tph:1,phase:a.phase,temperatureC:mix(a.temperatureC,b.temperatureC),
     pressureBar:Math.min(a.pressureBar,b.pressureBar),densityKgM3:1/mix(1/a.densityKgM3,1/b.densityKgM3),
     sulfurWtPct:mix(a.sulfurWtPct,b.sulfurWtPct),ron:volume(a.ron,b.ron),cetane:volume(a.cetane,b.cetane),
-    tbpFractions:tbp,tbpSulfurWtPct:sulfur};
+    ...blendCuts([a,b],[ma,mb])};
 }
 
 export function rawQuality(node,i) {return node.quality?.[i]??passport(i);}

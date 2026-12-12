@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buildGroup,connect,createWorld,createEmptyWorld,setGroupOnline,setNodeOnline,step} from './engine.mjs';
 import {M,MATERIAL_PHASES} from './scenario-data.mjs';
 import {applyProcessRoutes,planProcessRoutes,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
-import {autoRouteMessage} from './connections-view.mjs';
+import {autoRouteMessage,possibleRoutes,unambiguousRoutes} from './connections-view.mjs';
 
 function plant(types){
   const world=createEmptyWorld();world.cash=1e9;
@@ -150,4 +150,33 @@ test('a single new outside terminal cannot merge the two separate diesel lots au
   assert.equal(result.routes.length,1);
   assert.ok(['dieselOut','dieselIndustrialOut'].includes(result.routes[0].from.key));
   assert.equal(applyProcessRoutes(world,dock).added.length,0);
+});
+
+test('a dedicated H₂ line has design margin but only the active recipe is allocated',()=>{
+  for(const type of ['card:2.04','card:2.05']){
+    const {world,groups:[unit]}=plant([type,'import:distillate','import:hydrogen']);
+    const line=planProcessRoutes(world,unit).routes.find(r=>r.material===M.hydrogen);
+    assert.ok(line.throughput>=line.rate*1.35-1e-9);
+    assert.ok(Math.abs(line.throughput-line.to.nominalRate)<1e-9);
+  }
+});
+
+test('a disabled coupled reactor also closes its external ports to manual and automatic wiring',()=>{
+  const {world,groups:[unit]}=plant(['card:2.04','import:distillate','import:hydrogen']);
+  const reactor=world.nodes.find(n=>n.groupId===unit.id&&n.recipe?.coupled);
+  assert.ok(possibleRoutes(world,unit,true).length);
+  setNodeOnline(world,reactor.id,false);
+  assert.equal(planProcessRoutes(world,unit).status,'offline');
+  assert.deepEqual(possibleRoutes(world,unit,true),[]);
+  setNodeOnline(world,reactor.id,true);
+  assert.equal(planProcessRoutes(world,unit).status,'ready');
+});
+
+test('one inlet cannot be filled twice by ambiguous substitutes in a batch',()=>{
+  const to={id:'destination'};
+  const alternatives=[M.distillate,M.lightGasOil].map((i,index)=>{
+    const from={id:'source-'+index,groupId:'same-unit'};
+    return {from,b:from,to,i,inputMaterial:M.distillate};
+  });
+  assert.deepEqual(unambiguousRoutes({edges:[]},alternatives,'same-unit'),[]);
 });

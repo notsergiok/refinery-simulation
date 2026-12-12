@@ -4,6 +4,8 @@
 import {GROUP_TYPES,MATERIALS,MATERIAL_PHASES,portMaterials,effectiveGroupOnline,connectionOptions,connect,lineCost} from './engine.mjs';
 
 import {availableFunds} from './game-money.mjs';
+import {M} from './scenario-data.mjs';
+import {operatingCase} from './game-transport-process.mjs';
 import {receivedMaterial,substituteFeeds,acceptsFeed,intakeMaterial} from './feed-services.mjs';
 import {dieselDispatchLanes} from './diesel-routing.mjs';
 
@@ -22,10 +24,22 @@ function append(map,k,value){if(!map.has(k))map.set(k,[]);map.get(k).push(value)
 function add(map,k,value){map.set(k,(map.get(k)||0)+value);}
 function lookup(world,selected){return typeof selected==='string'?world.groups.find(g=>g.id===selected):selected;}
 
-function makeNetwork(world) {
+export function availableRouteGroups(world) {
   const groups=new Map(world.groups.filter(g=>!g.qualitative&&effectiveGroupOnline(world,g)).map(g=>[g.id,g]));
+  // On a catalogue card the individual reactions share a single extent.
+  // The engine stops that entire train if one of its apparatus is disabled.
+  for(const node of world.nodes)if(groups.get(node.groupId)?.cardId &&
+      (node.online===false || (node.recipe?.coupled && !node.setting)))groups.delete(node.groupId);
+  return groups;
+}
+function makeNetwork(world,includeInventory=true) {
+  const groups=availableRouteGroups(world);
   const nodes=new Map(world.nodes.map(n=>[n.id,n]));
   const enabled=n=>n && groups.has(n.groupId) && n.online!==false && n.setting>0 && n.process!=='design';
+  const dutyOf=n=>{
+    const contactLimit=n.recipe&&operatingCase(n)?.hydrotreating?.maxLoadFraction;
+    return n.nominalRate*Math.min(n.setting,contactLimit??n.setting);
+  };
   const upstream=new Map(),downstream=new Map(),used=new Set(),existing=[];
   for(const e of world.edges){
     if(e.schematic)continue;
@@ -46,7 +60,7 @@ function makeNetwork(world) {
     const cacheKey=dir+key(n.id,m);
     if(ancestors.has(cacheKey))return 0;
     if(memo.has(cacheKey))return memo.get(cacheKey);
-    let duty=n.nominalRate*n.setting;
+    let duty=dutyOf(n);
     const edges=(dir==='inputs'?downstream:upstream).get(key(n.id,m));
     const coefficient=n.recipe?.[dir]?.find(([i])=>i===m)?.[1];
     if(coefficient!=null){
@@ -57,7 +71,7 @@ function makeNetwork(world) {
         ancestors.add(cacheKey);
         for(const [feed,ratio] of n.recipe.inputs){
           const supply=upstream.get(key(n.id,feed));
-          if(supply?.length){
+          if(supply?.length&&ratio>EPS){
             const available=supply.reduce((s,e)=>s+Math.min(e.throughput,capacity(nodes.get(e.from),feed,'outputs',ancestors)),0);
             duty=Math.min(duty,available/ratio*coefficient);
           }
@@ -73,10 +87,22 @@ function makeNetwork(world) {
   }
   const role=new Map(),members=new Map();
   for(const n of world.nodes)if(groups.has(n.groupId))append(members,n.groupId,n);
+  const recipes=new Map();
   for(const [id,arr] of members){
     const type=GROUP_TYPES[groups.get(id).type]?.header?'header':arr.some(n=>n.recipe)?'process':arr.some(n=>n.process==='source')?'import':
       arr.some(n=>n.process==='sale'||n.process==='sink')?'dispatch':'buffer';
     role.set(id,type);
+    // Preserve the passport's primary feed ordering, but use the model's
+    // current coefficients across stages (e.g. sulfur-dependent H₂ uptake).
+    const base=GROUP_TYPES[groups.get(id).type]?.recipe;
+    if(base){
+      const coefficients=side=>{
+        const total=new Map();
+        for(const n of arr)for(const [i,c] of n.recipe?.[side]??[])add(total,i,c);
+        return base[side].map(([i,c])=>[i,total.get(i)??c]);
+      };
+      recipes.set(id,{inputs:coefficients('inputs'),outputs:coefficients('outputs')});
+    }
   }
   // Some plants combine imported utilities and a conversion (e.g. the PSA
   // next to a purchased-water meter). Classify each outlet's actual origin.
@@ -105,7 +131,7 @@ function makeNetwork(world) {
       for(const m of portMaterials(node,dir)||[]){
         let cap=capacity(node,m,dir);
         const spec=GROUP_TYPES[node.type];
-        const coefficient=spec?.recipe?.[dir]?.find(([i])=>i===m)?.[1];
+        const coefficient=recipes.get(node.groupId)?.[dir].find(([i])=>i===m)?.[1];
         const installed=groups.get(node.groupId).sizing;
         if(coefficient!=null)cap=Math.min(cap,(installed?installed.capacityTph/3600:spec.nominalRate)*coefficient);
         if(cap>EPS)ports[dir].set(key(node.id,m),{node,m,cap});
@@ -118,7 +144,7 @@ function makeNetwork(world) {
       let delivered=receipts.get(key(n.id,m))||0;
       for(const pipe of upstream.get(key(n.id,m))||[])
         delivered+=Math.min(pipe.throughput,output(nodes.get(pipe.from),m));
-      if(role.get(n.groupId)==='buffer')
+      if(includeInventory && role.get(n.groupId)==='buffer')
         delivered=Math.max(delivered,(n.stock[m]||0)/STOCK_HORIZON_SECONDS);
       return delivered;
     }
@@ -128,11 +154,11 @@ function makeNetwork(world) {
       if(cache.has(k))return cache.get(k);
       if(visiting.has(k))return 0;
       visiting.add(k);
-      let rate=n.nominalRate*n.setting;
+      let rate=dutyOf(n);
       const yieldRatio=n.recipe?.outputs.find(([i])=>i===m)?.[1];
       if(yieldRatio!=null){
         for(const [i,coefficient] of n.recipe.inputs)
-          rate=Math.min(rate,feed(n,i)/coefficient);
+          if(coefficient>EPS)rate=Math.min(rate,feed(n,i)/coefficient);
         rate*=yieldRatio;
       }else if(n.process!=='source')rate=Math.min(rate*(n.outputRateFactor||1),feed(n,m));
       visiting.delete(k);cache.set(k,rate);return rate;
@@ -140,23 +166,24 @@ function makeNetwork(world) {
     const coupledCaps=new Map();
     for(const [id,g] of groups){
       const spec=GROUP_TYPES[g.type];
-      if(!spec?.recipe)continue;
+      const recipe=recipes.get(id);
+      if(!recipe)continue;
       let extent=g.sizing?g.sizing.capacityTph/3600:spec.nominalRate;
       if(members.get(id)?.some(n=>n.recipe&&!enabled(n)))extent=0;
       const supplied=new Map();
       for(const n of members.get(id)||[])for(const m of portMaterials(n,'inputs')||[])
         add(supplied,m,receipts.get(key(n.id,m))||0);
-      for(const [m,coefficient] of spec.recipe.inputs)
-        extent=Math.min(extent,(supplied.get(m)||0)/coefficient);
-      for(const [m,coefficient] of spec.recipe.outputs)coupledCaps.set(key(id,m),extent*coefficient);
+      for(const [m,coefficient] of recipe.inputs)
+        if(coefficient>EPS)extent=Math.min(extent,(supplied.get(m)||0)/coefficient);
+      for(const [m,coefficient] of recipe.outputs)coupledCaps.set(key(id,m),extent*coefficient);
     }
     return new Map([...ports.outputs].map(([k,p])=>[k,Math.min(p.cap,output(p.node,p.m),coupledCaps.get(key(p.node.groupId,p.m))??Infinity)]));
 
   }
   const stored=new Set();
-  for(const n of world.nodes)if(enabled(n)&&role.get(n.groupId)==='buffer')
+  for(const n of world.nodes)if(includeInventory&&enabled(n)&&role.get(n.groupId)==='buffer')
     for(const m of n.outputs)if(n.stock[m]>EPS)stored.add(key(n.groupId,m));
-  return {groups,role,ports,existing,used,availableOutputs,stored,sourceRole};
+  return {groups,role,ports,existing,used,availableOutputs,stored,sourceRole,recipes};
 }
 
 // Each installed link reserves no more than either endpoint's design duty.
@@ -285,14 +312,14 @@ function routeState(net,planned,diverted){
   return {supply,free,reclaimable,needed,salesLines,outlets,graph,commercialOrigins,receipts};
 }
 
-export function currentPortDuties(world){
-  const net=makeNetwork(world),state=routeState(net,[],new Set());
+export function currentPortDuties(world,plan=null,{includeInventory=true}={}){
+  const net=makeNetwork(world,includeInventory),state=routeState(net,plan?.routes??[],new Set(plan?.diversions));
   const outlets=[...net.ports.outputs.entries()].map(([key,p])=>{
     const rate=state.supply.get(key)??0,free=state.free.get(key)??0;
-    return {node:p.node,material:p.m,rate,free,committed:Math.max(0,rate-free),capacity:p.cap,
+    return {node:p.node,material:p.m,rate,free,reclaimable:state.reclaimable.get(key)??0,committed:Math.max(0,rate-free),capacity:p.cap,
       role:net.sourceRole(p.node,p.m),commercial:state.commercialOrigins.has(p.node.groupId+'|'+p.m)};
   });
-  const inlets=[...net.ports.inputs.entries()].map(([k,p])=>({node:p.node,material:p.m,capacity:p.cap,free:state.needed.get(k)??0}));
+  const inlets=[...net.ports.inputs.entries()].map(([k,p])=>({node:p.node,material:p.m,capacity:p.cap,free:state.needed.get(k)??0,role:net.role.get(p.node.groupId)}));
   return {outlets,inlets};
 }
 export const currentOutletDuties=world=>currentPortDuties(world).outlets;
@@ -303,6 +330,7 @@ export function planProcessRoutes(world,groupOrId=null){
   const result=status=>({routes,missingInputs,diversions:[...diverted],cost:routes.reduce((s,r)=>s+r.cost,0),status});
   if(groupOrId!=null && (!selected||selected.qualitative||!effectiveGroupOnline(world,selected)))return result('offline');
   const net=makeNetwork(world),lanes=dieselDispatchLanes(world),inputs=new Map(),candidates=[];
+  if(selected&&!net.groups.has(selected.id))return result('offline');
   for(const p of net.ports.inputs.values()){
     append(inputs,p.m,p);
     for(const offered of substituteFeeds(p.node,p.m)){
@@ -351,7 +379,7 @@ export function planProcessRoutes(world,groupOrId=null){
           .reduce((sum,p)=>sum+(state.needed.get(key(p.node.id,m))||0),0);
         needed=Math.min(needed,use);
       }
-      const recipe=GROUP_TYPES[to.type]?.recipe;
+      const recipe=net.recipes.get(to.groupId);
       if(recipe && input!==recipe.inputs[0][0]){
         const [base,ratio]=recipe.inputs[0];
         const basis=(state.receipts.get(key(to.groupId,base))||0)/ratio;
@@ -391,7 +419,18 @@ export function planProcessRoutes(world,groupOrId=null){
   for(const l of [...net.existing,...routes])add(outletCounts,key(l.from.id,l.material),1);
   for(const r of routes){
     const unshared=outletCounts.get(r.src)===1;
-    r.throughput=unshared||r.fromRole==='header'||r.toRole==='header'?Math.max(r.rate,Math.min(net.ports.outputs.get(r.src).cap,net.ports.inputs.get(r.dst).cap)):r.rate;
+    const supply=net.ports.outputs.get(r.src).cap;
+    let intake=net.ports.inputs.get(r.dst).cap;
+    // The reactor consumes the actual H₂ requirement, while a dedicated
+    // pipe must also be able to feed a more sulfurous lot or higher severity.
+    // Keep the design margin on the pipe only, not on the allocation.
+    if(r.inputMaterial===M.hydrogen&&['card:2.04','card:2.05','diesel'].includes(r.to.type)){
+      const design=GROUP_TYPES[r.to.type].units.find(u=>u.key===r.to.key);
+      const coefficient=design?.recipe?.inputs.find(([i])=>i===M.hydrogen)?.[1];
+      const rating=coefficient?r.to.nominalRate*coefficient*1.5:r.to.nominalRate;
+      intake=Math.max(intake,rating);
+    }
+    r.throughput=unshared||r.fromRole==='header'||r.toRole==='header'?Math.max(r.rate,Math.min(supply,intake)):r.rate;
   }
   if(selected && net.role.get(selected.id)==='process'){
     for(const p of net.ports.inputs.values())
@@ -428,6 +467,20 @@ export function connectBackupFeed(world,groupId,fromId,toId,material){
   const route=planBackupFeeds(world,groupId).find(r=>r.from.id===fromId && r.to.id===toId && r.material===material);
   if(!route)throw new Error('Подача резерва изменилась. Проверьте подключения.');
   return connect(world,fromId,toId,route.kind,[material],{throughput:route.rate,receiptPriority:'surplus'});
+}
+
+// A single line selected in the advisor must retain the size and allocation
+// from the same plan as bulk wiring. Recalculate before spending, because the
+// user may have changed a feed or other connection since opening the card.
+export function applyAdvisedRoute(world,groupId,{from,to,i},scope){
+  if(scope==='backup')return connectBackupFeed(world,groupId,from.id,to.id,i);
+  const plan=planProcessRoutes(world,scope==='site'?null:groupId);
+  const route=plan.routes.find(r=>r.from.id===from.id && r.to.id===to.id && r.material===i);
+  if(!route)throw new Error('Маршрут изменился. Обновите рекомендации.');
+  const edge=connect(world,from.id,to.id,route.kind,[i],{throughput:route.throughput,priority:route.priority});
+  for(const sale of world.edges)if(sale.from===from.id && sale.materials?.includes(i) &&
+    plan.diversions.includes(sale.id))sale.priority='surplus';
+  return edge;
 }
 
 export function applyProcessRoutes(world,groupOrId=null){

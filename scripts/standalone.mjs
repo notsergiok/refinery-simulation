@@ -29,12 +29,12 @@ function demoStudy() {
 
 const studyWorker = await build({
   absWorkingDir: root, entryPoints: ['study-worker.mjs'], bundle: true,
-  format: 'iife', target: 'safari14', charset: 'utf8', write: false,
+  format: 'iife', minify: true, target: 'safari14', charset: 'utf8', write: false,
 })
 
 const worker = await build({
   absWorkingDir: root, entryPoints: ['scheme-layout-worker.mjs'], bundle: true,
-  format: 'iife', target: 'safari14', charset: 'utf8', write: false,
+  format: 'iife', minify: true, target: 'safari14', charset: 'utf8', write: false,
 })
 
 const [html, css, ledgerCSS, bundle] = await Promise.all([
@@ -45,7 +45,7 @@ const [html, css, ledgerCSS, bundle] = await Promise.all([
     absWorkingDir: root,
     entryPoints: ['app.mjs'],
     bundle: true,
-    format: 'iife',
+    format: 'iife', minify: true,
     platform: 'browser',
     target: 'safari14',
     // Prime the default plant's pipes once at build time. Browsers can open

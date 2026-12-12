@@ -4,6 +4,7 @@ import { drawMiniature, miniatureFamily } from './map-miniatures.mjs';
 import { GROUP_TYPES } from './plant.mjs';
 import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
 import { layoutPipes } from './pipe-routing.mjs';
+import { relocationIssue } from './group-relocation.mjs';
 import { createMapLayers, createDetailLayer, MapDamage } from './map-layers.mjs';
 import { createPipeFlows, markUnderpasses } from './map-flow.mjs';
 import { inheritFlowPhase } from './flow-fields.mjs';
@@ -124,6 +125,7 @@ export function createScene(canvas,world,handlers={}) {
   let width = 0, height = 0, ratio = 1;
   let cx=0, cy=0, scale=1, autoFit=true, mode='select', selected=null;
   let hover=null, lastPointer=null, press=null, pinch=null, focusId=null;
+  let movingId=null;
   const pointers = new Map();
   const miniatureSize=()=>1+clamp((.39-scale)*3,0,.44);
   const screenToWorld = (x,y) => ({x:cx+(x-width/2)/scale,y:cy+(y-height/2)/scale});
@@ -290,7 +292,7 @@ export function createScene(canvas,world,handlers={}) {
   function drawLot(g,offline) {
     const colors=palette[g.type] || palette.design;
     const left=g.x-g.width/2, top=g.y-g.height/2;
-    const active=g.id===selected || g.id===hover?.group;
+    const active=g.id===selected || g.id===hover?.group || g.id===movingId;
     const right=left+g.width, bottom=top+g.height;
     const cut=Math.min(g.width/11,g.height/11,8/scale),rim=active?'#59deeb':offline?'#aa6777':colors[1];
     const yard=ctx.createLinearGradient(left,top,left+g.width*.65,bottom);
@@ -462,6 +464,62 @@ export function createScene(canvas,world,handlers={}) {
     }
   }
 
+  // Preview from the current drawing, including an already optimized one.
+  // Keep the real apparatus and routes intact until a validated drop.
+  function lotAt(p) {
+    return world.groups?.find(g=>Math.abs(g.x-p.x)<=g.width/2 && Math.abs(g.y-p.y)<=g.height/2);
+  }
+  function moveTarget(p) {
+    const group=world.groups?.find(g=>g.id===(press?.move?.id || movingId));
+    if(!group || !p || p.x<0 || p.y<0 || p.x>width || p.y>height)return null;
+    const worldPoint=screenToWorld(p.x,p.y);
+    const x=Math.round(worldPoint.x-(press?.move?.dx || 0));
+    const y=Math.round(worldPoint.y-(press?.move?.dy || 0));
+    const issue=relocationIssue(world,group,x,y);
+    return {group,x,y,issue};
+  }
+  function paintMove(target,controls) {
+    const {group:g,x,y,issue}=target;
+    const left=x-g.width/2,top=y-g.height/2;
+    const tint=issue?'#ff8b9e':'#60f1dc';
+    ctx.save();
+    ctx.fillStyle=issue?'#431826dc':'#0e3042e6';ctx.fillRect(left,top,g.width,g.height);
+    ctx.strokeStyle=tint;ctx.lineWidth=1.6/scale;
+    ctx.setLineDash([6/scale,4/scale]);ctx.strokeRect(left,top,g.width,g.height);ctx.setLineDash([]);
+    ctx.beginPath();ctx.rect(left,top,g.width,g.height);ctx.clip();
+    ctx.translate(x-g.x,y-g.y);
+    ctx.globalAlpha=.7;ctx.lineWidth=1.2/scale;
+    for(const edge of world.edges)if(edge.groupId===g.id) {
+      const route=routes.get(edge.id);
+      if(route){ctx.strokeStyle=pipeInk(edge);ctx.stroke(route.path);}
+    }
+    ctx.globalAlpha=.93;
+    for(const n of world.nodes)if(n.groupId===g.id) {
+      const kind=equipmentArtKey(n),mini=scale<.39 && miniatureFamily(kind);
+      const size=mini?miniatureSize():1;
+      ctx.drawImage(tile(mini || kind,!!mini),n.x+LEFT*size,n.y+TOP*size,WIDTH*size,HEIGHT*size);
+    }
+    ctx.restore();
+    markWorld(overlayDamage,left-3/scale,top-3/scale,left+g.width+3/scale,top+g.height+3/scale);
+    // Use CSS pixels for the caption, even on a whole-refinery overview.
+    ctx.save();ctx.setTransform(dynamicRatio,0,0,dynamicRatio,0,0);
+    ctx.font='600 12px system-ui, sans-serif';
+    const label=issue || g.id+' · '+g.label;
+    const w=Math.min(Math.ceil(ctx.measureText(label).width)+18,width-12,300);
+    let sx=clamp(Math.round((x-cx)*scale+width/2-w/2),6,width-w-6);
+    let sy=clamp(Math.round((top-cy)*scale+height/2-31),6,height-29);
+    for(const [x0,y0,x1,y1] of controls) {
+      if(sy+23<y0 || sy>y1 || sx+w<x0 || sx>x1)continue;
+      if(x1+w+5<=width)sx=x1+5;
+      else if(x0-w-5>=0)sx=x0-w-5;
+      else sy=y1+27<=height?y1+4:y0-27;
+    }
+    ctx.fillStyle='#071524f7';ctx.fillRect(sx,sy,w,23);
+    ctx.fillStyle=tint;ctx.fillRect(sx,sy,2,23);ctx.textBaseline='middle';
+    ctx.fillText(label,sx+9,sy+11.5,w-16);ctx.restore();
+    overlayDamage.mark(sx-2,sy-2,sx+w+2,sy+25);
+  }
+
   function makeVisibleScene() {
     const x0=cx-width/(2*scale), x1=2*cx-x0, y0=cy-height/(2*scale), y1=2*cy-y0;
     const groups=world.groups || [],grouped=groups.length>0;
@@ -501,7 +559,7 @@ export function createScene(canvas,world,handlers={}) {
         (chosen || scale>=.62 || (n.groupId===selected && scale>.26));
       const preferredDpr=budget.flowDetail===0 ? 1.5 : budget.flowDetail===1 ? 2 : 3;
       const localDpr=Math.min(window.devicePixelRatio || 1,preferredDpr,Math.sqrt(1_000_000/(WIDTH*HEIGHT*scale*scale)));
-      const magnify=chosen && !placement && scale>=.6 && localDpr>Math.min(ratio,dynamicRatio)*1.12;
+      const magnify=chosen && !placement && mode!=='move' && scale>=.6 && localDpr>Math.min(ratio,dynamicRatio)*1.12;
       if(magnify) closeup={n,kind,idle,cutaway,dpr:localDpr};
       ctx.save();ctx.translate(n.x,n.y);
       const mini=scale<.39 && !cutaway ? miniatureFamily(kind) : null;
@@ -590,7 +648,7 @@ export function createScene(canvas,world,handlers={}) {
     const pad=8/scale, bounds={x0:x0-pad,y0:y0-pad,x1:x1+pad,y1:y1+pad};
     const ribbons=createPipeFlows(pipes,scale,budget.flowDetail,bounds);
     const coverage=new MapDamage();coverage.resize(width,height);
-    return {ribbons,coverage,units,gauges,groupStates,nodeStates,dependencies,cachedBands:false,
+    return {ribbons,coverage,units,gauges,groupStates,nodeStates,dependencies,controls,cachedBands:false,
       namesChanged:watchStreamNames(annotations.watched,calloutPipe),labelTick:world.time};
   }
 
@@ -661,6 +719,10 @@ export function createScene(canvas,world,handlers={}) {
       markWorld(overlayDamage,p.x-placement.width/2-5/scale,p.y-placement.height/2-5/scale,
         p.x+placement.width/2+5/scale,p.y+placement.height/2+5/scale);
     }
+    if(!pinch && (press ? press.drag && press.move : movingId)) {
+      const target=moveTarget(lastPointer);
+      if(target)paintMove(target,view.controls);
+    }
     ctx=base;
     return erased || overlayDamage.count>0 || flowDamage.count>0 || (detailLayer.ratio>0 && view.units.some(n=>n.local));
   }
@@ -695,10 +757,19 @@ export function createScene(canvas,world,handlers={}) {
     if (e.button!==0 && e.button!==1 && e.button!==2) return;
     const p=mousePoint(e);
     pointers.set(e.pointerId,p);
-    if(placement) invalidateOverlay();
+    if(placement || movingId) invalidateOverlay();
     canvas.setPointerCapture(e.pointerId);
     if (pointers.size===2) {pinchStart(); return;}
     press={p,cx,cy,drag:false,button:e.button};
+    if(e.button===0 && (mode==='move' || (mode==='select' && e.shiftKey && handlers.onMove))) {
+      const at=screenToWorld(p.x,p.y);
+      const group=movingId?world.groups.find(g=>g.id===movingId):lotAt(at);
+      if(group){
+        const grab=!movingId;
+        press.move={id:group.id,grab,dx:grab?at.x-group.x:0,dy:grab?at.y-group.y:0};
+        lastPointer=p;
+      }
+    }
   });
   canvas.addEventListener('pointermove',e=>{
     const p=mousePoint(e);lastPointer=p;
@@ -715,14 +786,23 @@ export function createScene(canvas,world,handlers={}) {
       const dx=p.x-press.p.x,dy=p.y-press.p.y;
       if (Math.hypot(dx,dy)>4) press.drag=true;
       if (press.drag) {
+        if(press.move){
+          canvas.style.cursor=moveTarget(p)?.issue?'not-allowed':'grabbing';
+          invalidateOverlay();return;
+        }
         cx=press.cx-dx/scale; cy=press.cy-dy/scale;autoFit=false;
         canvas.style.cursor='grabbing';hover=null;invalidate();
       }
     } else {
-      const next=pick(screenToWorld(p.x,p.y));
+      if(mode==='move' && movingId){
+        canvas.style.cursor=moveTarget(p)?.issue?'not-allowed':'move';
+        invalidateOverlay();return;
+      }
+      const at=screenToWorld(p.x,p.y);
+      const next=mode==='move'?{group:lotAt(at)?.id}:pick(at);
       if(next.node!==hover?.node || next.group!==hover?.group || next.edge!==hover?.edge) invalidate();
       hover=next;
-      canvas.style.cursor=mode==='pan'?'grab':mode==='select'?(hover.node || hover.edge || hover.group?'pointer':'grab'):'crosshair';
+      canvas.style.cursor=mode==='move'?(next.group?'move':'grab'):mode==='pan'?'grab':mode==='select'?(hover.node || hover.edge || hover.group?'pointer':'grab'):'crosshair';
     }
   });
   function release(e,fire) {
@@ -731,12 +811,27 @@ export function createScene(canvas,world,handlers={}) {
     if(placement) invalidateOverlay();
     if (pinch) {
       if (pointers.size<2) pinch=null;
+      lastPointer=null;invalidateOverlay();
       press=null; return;
+    }
+    if(press?.move){
+      const {move,drag}=press;
+      const target=fire && moveTarget(mousePoint(e));
+      press=null;lastPointer=null;hover=null;
+      canvas.style.cursor=mode==='move'?'move':'grab';
+      invalidate();
+      if(!target)return;
+      if(!drag && move.grab){
+        // Tapping a lot first makes a second tap a placement operation.
+        if(mode==='move')movingId=move.id;
+      }else if(target.issue)handlers.onMoveError?.(target.issue);
+      else handlers.onMove?.(move.id,target.x,target.y);
+      return;
     }
     const click=fire && press && !press.drag && press.button===0 && mode!=='pan';
     press=null;
     canvas.style.cursor=mode==='select' || mode==='pan'?'grab':'crosshair';
-    if (!click) return;
+    if (!click || mode==='move') return;
     const p=mousePoint(e), w=screenToWorld(p.x,p.y), hit=pick(w);
     if (placement) handlers.onGround?.(w.x,w.y);
     else if (hit.node!==undefined) handlers.onNode?.(hit.node);
@@ -786,18 +881,24 @@ export function createScene(canvas,world,handlers={}) {
     },
     setWorld(nextWorld) {
       world=nextWorld;selected=null;hover=null;press=null;pinch=null;lastPointer=null;
-      pointers.clear();placement=null;placementSprites=[];mode='select';canvas.style.cursor='grab';
+      pointers.clear();placement=null;placementSprites=[];mode='select';movingId=null;canvas.style.cursor='grab';
       cached=null;lastDrawTime=-1;lastPresentation=-1;focus(null);
     },
     zoomBy(factor) {if (factor>0) zoom(factor);},
+    geometryChanged() {
+      // Keep the destination beneath the cursor. Rebuild pipe paths once,
+      // in draw(), without invoking auto-fit or restarting the forecast.
+      autoFit=false;hover=null;press=null;movingId=null;invalidate();
+    },
     fit(precomputed) {if(precomputed instanceof Map) updateRoutes(precomputed);focus(null);},
     focus, focusGroup:focus, focusNode:focus,
     select(id) {if(selected!==id) {selected=id;invalidate();}},
-    setMode(next) {
-      mode=next || 'select';invalidate();
+    setMode(next,moveId=null) {
+      if(mode==='move' || press?.move || next==='move'){press=null;hover=null;lastPointer=null;}
+      mode=next || 'select';movingId=mode==='move'?moveId:null;invalidate();
       placement=GROUP_TYPES[mode] || (isBlueprintType(mode) ? designGroupSpec(mode) : null);
       placementSprites=(placement?.nodes || placement?.units || []).map(unit=>({x:unit.x,y:unit.y,
         art:equipmentArtKey({...unit,type:mode,offsiteId:placement.offsiteId})}));
-      canvas.style.cursor=mode==='select' || mode==='pan'?'grab':'crosshair';}
+      canvas.style.cursor=mode==='move'?'move':mode==='select' || mode==='pan'?'grab':'crosshair';}
   };
 }

@@ -28,7 +28,10 @@ const inlet=node(g,'feed'),line=s=>connect(world,node(s,'buffer').id,inlet.id,'l
 const p=line(a),q=line(b);
 world.time=15*86400-600;resetLedger(world);step(world,720);
 const view=renderLedger(document.querySelector('main'),world);
-const projected=createEmptyWorld();projected.cash=1e9;buildGroup(projected,'import:water',0,0);resetLedger(projected);advanceTime(projected,86400);
+const projected=createEmptyWorld();projected.cash=1e9;const vendor=buildGroup(projected,'import:finishedDiesel',0,0);
+const account=projected.nodes.find(n=>n.groupId===vendor.id&&n.key==='account');
+setSourceQuality(projected,account.id,{sulfurWtPct:.0008,cetane:53,densityKgM3:832});
+resetLedger(projected);advanceTime(projected,86400);
 window.fixture={ready:()=>view.setForecast(projected,1/360),horizon:k=>view.selectHorizon(k),g:g.id,inlet:inlet.id,oil:M.crude,p:p.id,q:q.id,open:()=>view.selectScope({groupId:g.id,nodeId:inlet.id})};
 </script>"""
 
@@ -87,12 +90,33 @@ def run(browser, url):
     page.evaluate("fixture.open()")
     assert select("process").input_value() == values["inlet"]
     assert select("period").input_value() == "15"
+    page.locator(".spec-panel > summary").click()
+    select("standard").select_option("bnd-70")
+    assert select("sample").input_value() == "manual"
+    penetration = page.locator('[data-test-value="penetration25"]')
+    outcome = page.locator('[data-criterion="penetration25"]')
+    penetration.fill("70")
+    assert outcome.get_attribute("data-result") == "outside"
+    select("standard").select_option("en-bitumen-70")
+    assert outcome.get_attribute("data-result") == "within"
+    select("standard").select_option("diesel-C")
+    sulfur = page.locator('[data-test-value="sulfurMgKg"]')
+    sulfur.fill("9,5")
+    assert page.locator('[data-criterion="sulfurMgKg"]').get_attribute('data-result') == 'within'
+    sulfur.fill("10.4")
+    assert page.locator(".spec-panel p[data-result=outside]").count() == 1
+    page.locator(".spec-prices > summary").click()
+    assert select("benchmarks").locator('tbody a[href^="https://"]').count() == 9
     page.set_viewport_size({"width": 320, "height": 672})
     assert page.evaluate("document.documentElement.scrollWidth <= 320"), "Report overflows the narrow viewport"
     page.evaluate("fixture.horizon('day')")
     assert page.locator('[data-ledger-mode="forecast"]').get_attribute('aria-pressed') == 'true'
     assert select("level").input_value() == 'plant'
     assert not page.locator(".ledger-waiting").is_visible()
+    assert select("sample").input_value() != "manual"
+    assert page.locator('[data-criterion="sulfurMgKg"] td').nth(1).inner_text() == "8"
+    assert page.locator(".spec-panel p[data-result=partial]").count() == 1
+    assert page.locator('[data-test-value="sulfurMgKg"]').count() == 0
     assert not errors, errors
     page.close()
 

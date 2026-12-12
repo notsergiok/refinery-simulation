@@ -1,5 +1,5 @@
 import {materials} from './catalog.mjs';
-import {makeStream,transform} from './quality.mjs';
+import {transform,processCharge} from './quality.mjs';
 import {defaultLHV,enthalpyKJkg,thermalProperties,waterCp} from './energy-properties.mjs';
 import {supplementalFuelLHV,utilityBoundary} from './energy-offsites.mjs';
 export {utilityBoundary};
@@ -171,7 +171,10 @@ export function energyBalance(process,feeds,outputs,mode,options={}){
   const legs=[];
   const ins=materialLegs(feeds,true,opC,key,legs);
   const outs=materialLegs(outputs,false,opC,key,legs);
-  const reactionMW=number(u.reactionKJPerKg,'тепловой эффект')*tph/3600;
+  // Scale the representative hydrogenation heat by actual fresh H₂ uptake.
+  const hydrogenScale=['card:2.04','card:2.05','game:dewax'].includes(process.id) && tph>0
+    ? feeds.hydrogen.tph/(tph*process.inputs.hydrogen):1;
+  const reactionMW=number(u.reactionKJPerKg,'тепловой эффект')*tph*hydrogenScale/3600;
   const reactionAtOperatingMW=reactionMW+outs.anchorMW-ins.anchorMW;
   const electricityMW=tph*number(u.electricityKWhPerT,'электропотребление',0)/1000;
   const generatedMW=tph*number(u.generatedKWhPerT??0,'отпуск электроэнергии',0)/1000;
@@ -244,10 +247,7 @@ export function energyBalance(process,feeds,outputs,mode,options={}){
 
 export function specificEnergy(process,mode,options={}){
   const selected=operatingMode(process,mode),feedConditions=options.feeds??{};
-  const feeds=Object.fromEntries(Object.entries(process.inputs).map(([m,tph])=>{
-    const stream=makeStream(m,tph,feedConditions[m]??{});
-    return [m,stream];
-  }));
+  const feeds=processCharge(process,feedConditions,selected);
   const predicted=transform(process,feeds,selected).outputs;
   const outputs=Object.fromEntries(Object.entries(predicted).map(([m,s])=>[m,{...s,...options.outputs?.[m],material:m,tph:s.tph}]));
   return energyBalance(process,feeds,outputs,selected,options);

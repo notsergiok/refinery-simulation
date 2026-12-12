@@ -134,7 +134,7 @@ const outgoing=[
   ['coke','Крытый склад кокса','cokeSilo',150,'rackSolid','Погрузка кокса в полувагоны'],
 ];
 function dieselSections(grade,y) {
-  const keys=[grade],description='Проба каждой партии определяет приём в отдельный РВС. Дозирование допускает смесь в пределах 10 ppm серы и ЦЧ 51.';
+  const keys=[grade],description='Проба каждой партии определяет приём в отдельный РВС. Для летнего дорожного ДТ в модели проверяются сера до 10 мг/кг, ЦЧ от 51 и плотность 820–845 кг/м³.';
   const equipment=[
     apparatus('diesel','Анализатор и распределитель ДТ','meter',-280,y,keys,keys,{capacity:180,residence:1,description}),
     tank('dieselA','РВС-А · дорожный компонент','productTank',-102,y-68,keys,180),

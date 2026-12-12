@@ -1,4 +1,5 @@
 import { materials, processes } from './catalog.mjs';
+import {hydrotreatingPlan} from './hydrotreating.mjs';
 import { makeStream, mixStreams, transform } from './quality.mjs';
 import { energyBalance, utilityBoundary } from './energy.mjs';
 import { inspectInternals } from './internals.mjs';
@@ -94,10 +95,20 @@ function route({ sources, specs, lines }, outputs) {
 function operate(spec, received, left) {
   const { id, process, mode, operating, capacity, load, online } = spec;
   const supply = blend(received);
-  const demands = Object.entries(process.inputs);
+  const hydrotreating=supply.distillate && hydrotreatingPlan(process,supply,operating);
+  const demands = Object.entries(hydrotreating?
+    {...process.inputs,hydrogen:hydrotreating.hydrogenKgPerT/1000}:process.inputs);
   const available = Math.min(...demands.map(([m, ratio]) => (supply[m]?.tph ?? 0) / ratio));
   const min = capacity * operating.minLoad, requested = capacity * load;
-  let rate = Math.min(requested, available), limiting = [];
+  const contactLimit=capacity*(hydrotreating?.maxLoadFraction??operating.maxLoad);
+  let rate = Math.min(requested, available, contactLimit), limiting = [];
+  if(hydrotreating && online){
+    if(contactLimit<requested-1e-8)limiting.push('catalyst-contact');
+    const otherLimit=Math.min(requested,contactLimit,...demands.filter(([m])=>m!=='hydrogen')
+      .map(([m,q])=>(supply[m]?.tph??0)/q));
+    if((supply.hydrogen?.tph??0)*1000/hydrotreating.hydrogenKgPerT<otherLimit-1e-8)
+      limiting.push('hydrogen');
+  }
   function run(tph) {
     const consumed = Object.fromEntries(demands.map(([m, ratio]) => [m, portion(supply[m], ratio * tph)]));
     const calculation = transform(process, consumed, operating);
@@ -115,7 +126,7 @@ function operate(spec, received, left) {
     const factor = Math.min(1, ...limits.filter(k => result.thermal[k] > 0)
       .map(k => left[k] / result.thermal[k]));
     if (factor < 1 - 1e-12) {
-      limiting = limits.filter(k => result.thermal[k] > left[k] + 1e-12);
+      limiting.push(...limits.filter(k => result.thermal[k] > left[k] + 1e-12));
       rate *= factor;
       if (rate < min - 1e-9 || !rate) status = 'utility-shortage';
       else result = run(rate);
@@ -137,7 +148,7 @@ function operate(spec, received, left) {
   const missing = Object.fromEntries(demands.map(([m, ratio]) =>
     [m, Math.max(0, requested * ratio - (supply[m]?.tph ?? 0))]).filter(([,n]) => n > 1e-10));
   return { id, process: process.id, mode, status, actualTph: rate, load: rate / capacity,
-    capacityTph: capacity, requestedTph: requested, minimumTph: min, missing, limiting, qualityIssues, received:supply, unused, ...result };
+    hydrotreating, capacityTph: capacity, requestedTph: requested, minimumTph: min, missing, limiting, qualityIssues, received:supply, unused, ...result };
 }
 // Compare the transported state, including composition. A stable flow with a
 // changing recycle composition must continue iterating.

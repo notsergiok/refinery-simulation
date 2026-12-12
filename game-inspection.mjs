@@ -1,24 +1,58 @@
 import { M, MATERIALS } from './scenario-data.mjs';
-import { makeStream } from './model/quality.mjs';
+import { makeStream, densityProfile } from './model/quality.mjs';
 import { crudeAssays } from './model/assays.mjs';
 import { gameProcessSpec } from './game-process.mjs';
 import { getOperatingCase, inventoryQuality } from './engine.mjs';
 import { escapeText } from './inspector-notes.mjs';
 
+import { operatingTarget } from './game-operating-targets.mjs';
+import { assaySelector, browseCrudes, cutTable } from './crude-browser.mjs';
+import { formatDaily } from './capacity-units.mjs';
+
 const names = Object.keys(M);
 const num = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const precision = new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:4});
-const labels = { low:'Мягкий', normal:'Штатный', high:'Жёсткий' };
 const phase = {liquid:'Жидкость',gas:'Газ',solid:'Твёрдая фаза'};
 const kv=(label,value)=>'<div class="kv"><span>'+escapeText(label)+'</span><strong>'+escapeText(String(value))+'</strong></div>';
 const val=(n,unit)=>Number.isFinite(n)?precision.format(n)+' '+unit:'—';
 
 export function operatingControls(group,nodes) {
-  if (!group || !nodes.some(n=>n.recipe && gameProcessSpec(n.type,n.key))) return '';
+  if(!group)return '';
+  const specs=nodes.filter(n=>n.recipe).map(n=>gameProcessSpec(n.type,n.key)).filter(Boolean);
+  if(!specs.length)return '';
+  const spec=specs.find(s=>['card:2.04','card:1.02','card:3.01','card:3.02'].includes(s.id))??specs[0];
   const mode=group.operatingMode??'normal';
-  return '<section class="model-section"><label class="model-field" for="process-mode">Технологический режим<select id="process-mode">'+
-    Object.entries(labels).map(([v,label])=>'<option value="'+v+'" '+(v===mode?'selected':'')+'>'+label+'</option>').join('')+
-    '</select></label><div id="operating-readout"></div></section>';
+  return '<section class="model-section"><label class="model-field" for="process-mode">Режим всей установки<select id="process-mode">'+
+    ['low','normal','high'].map(v=>'<option value="'+v+'" '+(v===mode?'selected':'')+'>'+escapeText(operatingTarget(spec,v).label)+'</option>').join('')+
+    '</select></label><p class="target-note">'+escapeText(operatingTarget(spec,mode).description)+'</p><div id="operating-readout"></div></section>';
+}
+
+function products(calc,node){
+  if(!calc?.outputs?.length)return '';
+  const best=[...calc.outputs].sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const h=calc.hydrotreating,d=calc.dewaxing;
+  const details=[];
+  if(h){
+    details.push('<div class="sulfur-goal" data-target="'+h.targetSulfurMgKg+'">'+
+      kv('Цель по сере',val(h.targetSulfurMgKg,'мг/кг'))+
+      kv('Вход → расчётный выход',num.format(h.inletSulfurMgKg)+' → '+num.format(h.productSulfurMgKg)+' мг/кг')+'</div>',
+      kv('Предельная загрузка по контакту',val(h.maxLoadFraction*100,'%')),
+      kv('Время контакта при этой загрузке',val(h.contactFactor,'× ном.')));
+    if(!h.targetAchieved||h.note)details.push('<p class="target-warning">'+escapeText(h.note||'Цель по сере недостижима при заданных условиях.')+'</p>');
+  }
+  if(h||d)details.push(kv('H₂ на тонну основного сырья',val((h??d).hydrogenKgPerT,'кг/т')));
+  if(d)details.push('<p class="target-note">'+escapeText(d.description)+'</p>');
+  for(const [i,k] of best){
+    const q=calc.outputQuality?.[i];
+    if(k<=0)continue;
+    details.push(kv(MATERIALS[i],num.format(100*k/calc.primaryTph)+' % · '+formatDaily(node.rate*k*3600)));
+    if(q?.cetane!=null||q?.ron!=null){
+      details.push('<div class="output-spec">'+
+        (q.cetane!=null?'ЦЧ '+num.format(q.cetane):'ИОЧ '+num.format(q.ron))+' · S '+val(q.sulfurWtPct*10000,'мг/кг')+
+        ' · '+val(q.densityKgM3,'кг/м³')+'</div>');
+    }
+  }
+  return details.join('');
 }
 export function operatingReadout(world,group,nodes) {
   const cases=nodes.filter(n=>n.recipe && (!n.recipe.coupled || n.recipe.primaryBasis>0));
@@ -28,6 +62,7 @@ export function operatingReadout(world,group,nodes) {
     if(!spec)continue;
     const calc=getOperatingCase(world,node);
     const point=spec.modes?.[group.operatingMode??'normal'];
+    rows.push('<article class="process-target" data-process="'+escapeText(spec.id)+'"><h4>'+escapeText(operatingTarget(spec,group.operatingMode??'normal').label)+'</h4>');
     if(point) {
       rows.push(kv(node.label, val(point.temperatureC,'°C')+' · '+val(point.pressureBar,'бар абс.')));
       if(Number.isFinite(point.minLoad) && Number.isFinite(point.maxLoad) && node.nominalRate>0) {
@@ -36,12 +71,16 @@ export function operatingReadout(world,group,nodes) {
       }
     }
     if(calc?.error)rows.push('<p class="quiet">'+escapeText(calc.error)+'</p>');
+    if(calc?.outputs?.length){
+      rows.push('<p class="target-note">Основные выходы · % к основному сырью и темп за сутки</p>',products(calc,node));
+    }
     if(calc?.energy && node.rate>0) {
       const tph=node.rate*3600,energy=calc.energy;
       rows.push('<div class="duty-strip" aria-label="Ресурсы аппарата">'+
         ['heatingMW','coolingMW','electricityMW'].map((key,i)=>'<span>'+['Нагрев','Отвод тепла','Электричество'][i]+' <b>'+
           val(energy[key]*tph,'МВт')+'</b></span>').join('')+'</div>');
     }
+    rows.push('</article>');
   }
   return rows.join('');
 }
@@ -50,9 +89,7 @@ export function sourceControl(nodes) {
     makeStream(names[n.outputs[0]],0).tbpFractions));
   if(!node)return '';
   const i=node.outputs[0], q=makeStream(names[i],0,node.sourceQuality??{});
-  const assay=i===M.crude?'<label class="model-field" for="feed-assay">Нефть на входе<select id="feed-assay">'+
-    Object.entries({urals:'Urals',light:'Лёгкая малосернистая',heavy:'Тяжёлая сернистая',custom:'Свой анализ'}).map(([v,label])=>
-    '<option value="'+v+'" '+(v===(node.assayName??'urals')?'selected':'')+'>'+label+'</option>').join('')+'</select></label>':'';
+  const assay=i===M.crude?assaySelector(node.assayName??'urals',q):'';
   const field=(name,label,value,step,min,max)=>'<label>'+label+'<input type="number" name="'+name+'" value="'+value+'" min="'+min+
     '" max="'+max+'" step="'+step+'" required></label>';
   return '<section class="model-section" data-feed-node="'+escapeText(node.id)+'">'+assay+
@@ -63,24 +100,61 @@ export function sourceControl(nodes) {
     (q.ron!=null?field('ron','Октановое число (ИОЧ)',q.ron,'any',0,150):'')+
     (i===M.crude?'<label class="assay-bins">Выходы TBP, мас. % <small>до 100 / 180 / 240 / 360 / 540 °C и остаток</small><span>'+
       q.tbpFractions.map((f,j)=>'<input aria-label="Разрез TBP '+(j+1)+'" type="number" min="0" max="100" step="any" name="cut'+j+'" value="'+Number((f*100).toFixed(5))+'" required>').join('')+'</span></label>':'')+
+    (i===M.crude?'<label class="profile-choice"><input name="profiles" type="checkbox">Задать серу и плотность каждой фракции</label>'+
+      '<fieldset class="cut-editor" disabled hidden><legend>Общие свойства будут рассчитаны по фракциям</legend>'+
+      '<b>°C</b><b>S, мг/кг</b><b>кг/м³</b>'+
+      densityProfile(q).map((v,j)=>'<span>'+['до 100','100–180','180–240','240–360','360–540','от 540'][j]+'</span>'+
+        field('s'+j,'',Number((q.tbpSulfurWtPct[j]*1e4).toFixed(4)),'any',0,1e6)+field('d'+j,'',Number(v.toFixed(2)),'any',1,2500)).join('')+
+      '</fieldset>':'')+
     '<button class="action" type="submit">Применить к новой поставке</button></form></details></section>';
 }
-export function bindSourceControl(panel,world,apply) {
+export function bindSourceControl(panel,world,apply,openDialog) {
   const root=panel.querySelector('[data-feed-node]');
   if(!root)return;
   const n=world.nodes.find(n=>n.id===root.dataset.feedNode),select=root.querySelector('#feed-assay');
-  const details=root.querySelector('details');
+  const details=root.querySelector('details.feed-analysis');
+  const form=details.querySelector('form');
+  if(select){
+    root.querySelector('#browse-crudes').onclick=()=>browseCrudes(document.getElementById('assay-dialog'),select.value,
+      openDialog,id=>apply(n,id,{...crudeAssays[id]}));
+    const {profiles,sulfur,density}=form.elements;
+    profiles.onchange=()=>{
+      const cuts=form.querySelector('.cut-editor');
+      cuts.hidden=cuts.disabled=!profiles.checked;
+      sulfur.disabled=density.disabled=profiles.checked;
+    };
+    for(const label of form.querySelectorAll('.cut-editor label')){
+      const input=label.querySelector('input');
+      input.setAttribute('aria-label',(input.name[0]==='s'?'Сера':'Плотность')+' фракции '+(Number(input.name[1])+1));
+    }
+    form.oninput=()=>form.elements.cut0.setCustomValidity('');
+  }
   if(select)select.onchange=()=>{
     if(select.value==='custom'){details.open=true;details.querySelector('input').focus();return;}
     apply(n,select.value,{...crudeAssays[select.value]});
   };
-  root.querySelector('form').onsubmit=event=>{
+  form.onsubmit=event=>{
     event.preventDefault();
     const input=event.currentTarget.elements;
     const props={sulfurWtPct:input.sulfur.valueAsNumber/10000,densityKgM3:input.density.valueAsNumber};
     if(input.cetane)props.cetane=input.cetane.valueAsNumber;
     if(input.ron)props.ron=input.ron.valueAsNumber;
-    if(input.cut0) props.tbpFractions=Array.from({length:6},(_,j)=>input['cut'+j].valueAsNumber/100);
+    if(input.cut0){
+      const fractions=Array.from({length:6},(_,j)=>input['cut'+j].valueAsNumber/100);
+      const total=fractions.reduce((a,b)=>a+b,0);
+      if(Math.abs(total-1)>1e-6){
+        input.cut0.setCustomValidity('Сумма выходов должна быть 100 %. Сейчас '+precision.format(total*100)+' %.');
+        input.cut0.reportValidity();
+        return;
+      }
+      const f=props.tbpFractions=fractions.map(x=>x/total);
+      if(input.profiles.checked){
+        props.tbpSulfurWtPct=f.map((_,i)=>input['s'+i].valueAsNumber/10000);
+        props.tbpDensityKgM3=f.map((_,i)=>input['d'+i].valueAsNumber);
+        props.sulfurWtPct=f.reduce((s,m,i)=>s+m*props.tbpSulfurWtPct[i],0);
+        props.densityKgM3=1/f.reduce((v,m,i)=>v+m/props.tbpDensityKgM3[i],0);
+      }
+    }
     apply(n,'custom',props);
   };
 }
@@ -100,9 +174,7 @@ export function qualityReadout(node,edge) {
       kv('Сера',val(q.sulfurWtPct*10000,'мг/кг'))+kv('Плотность при 15 °C',val(q.densityKgM3,'кг/м³'))+
       kv('Состояние', (phase[q.phase]??'')+' · '+val(q.temperatureC,'°C')+' · '+val(q.pressureBar,'бар абс.'))+
       (q.cetane!=null?kv('Цетановое число',num.format(q.cetane)):'')+(q.ron!=null?kv('ИОЧ',num.format(q.ron)):'')+
-      (q.tbpFractions?'<p class="quiet">Разгонка до 180 / 360 / 540 °C и остаток, мас. % · '+
-        [q.tbpFractions[0]+q.tbpFractions[1],q.tbpFractions[2]+q.tbpFractions[3],q.tbpFractions[4],q.tbpFractions[5]]
-          .map(v=>num.format(100*v)).join(' / ')+'</p>':'')+'</article>');
+      cutTable(q)+'</article>');
   }
   return rows.join('') || '<p class="quiet">Для анализа нужна партия в этом аппарате или линии.</p>';
 }

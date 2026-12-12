@@ -1,11 +1,13 @@
+import {hydrotreatingPlan} from './hydrotreating.mjs';
 import {materials} from './catalog.mjs';
-import {materialQuality} from './quality-properties.mjs';
+import {materialQuality,URALS_TBP} from './quality-properties.mjs';
+import {URALS_SULFUR,URALS_QUALITY_REFERENCE} from '../urals-assay.mjs';
 import {enthalpyKJkg,thermalProperties} from './energy-properties.mjs';
 
 const H2S_S=32/34;
 const supplyState={steam:[184,10],hpSteam:[350,40],steamCondensate:[90,1.01325]};
 const cutDensities=[665,743,799,845,928,1013];
-const streamFields=new Set(['phase','temperatureC','pressureBar','densityKgM3','sulfurWtPct','ron','cetane','tbpFractions','tbpSulfurWtPct','material','tph']);
+const streamFields=new Set(['phase','temperatureC','pressureBar','densityKgM3','sulfurWtPct','ron','cetane','tbpFractions','tbpSulfurWtPct','tbpDensityKgM3','material','tph']);
 const sum=values=>values.reduce((a,b)=>a+b,0);
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const sulfurFlow=s=>s.tph*s.sulfurWtPct/100;
@@ -52,6 +54,37 @@ function sulfurProfile(tbp,bulkPct) {
   const mass=propertyWeights(bulkPct/100,tbp,[.025,.11,.24,.68,1.3,2.1],Array(6).fill(1));
   return mass.map((s,i)=>tbp[i]>0?s/tbp[i]*100:0);
 }
+// A measured cut profile has priority over the generic gravity curve.
+// In either case the cut volumes must add up to the whole sample volume.
+function specificVolume(fractions,densities) {
+  return sum(fractions.map((f,i)=>f/densities[i]));
+}
+function matchDensity(densities,fractions,bulk) {
+  const scale=bulk*specificVolume(fractions,densities);
+  return densities.map(d=>positive(d*scale,'Плотность фракции, кг/м³'));
+}
+export function densityProfile(stream) {
+  if(!stream.tbpFractions)return null;
+  return stream.tbpDensityKgM3??matchDensity(cutDensities,stream.tbpFractions,stream.densityKgM3);
+}
+// Share the same per-cut mixing rule with the inventory/pipe model.
+export function blendCuts(streams,masses) {
+  if(!streams.every(s=>s.tbpFractions))return {tbpFractions:null,tbpSulfurWtPct:null,tbpDensityKgM3:null};
+  const throughput=sum(masses),bins=Array(6).fill(0),sulfur=Array(6).fill(0);
+  const volumes=streams.some(s=>s.tbpDensityKgM3)?Array(6).fill(0):null;
+  for(let j=0;j<streams.length;j++){
+    const s=streams[j],density=volumes&&densityProfile(s);
+    for(let i=0;i<6;i++){
+      const m=masses[j]*s.tbpFractions[i];
+      bins[i]+=m;
+      sulfur[i]+=m*s.tbpSulfurWtPct[i];
+      if(volumes)volumes[i]+=m/density[i];
+    }
+  }
+  return {tbpFractions:bins.map(m=>m/throughput),
+    tbpSulfurWtPct:bins.map((m,i)=>m?sulfur[i]/m:0),
+    tbpDensityKgM3:volumes&&bins.map((m,i)=>m?m/volumes[i]:cutDensities[i])};
+}
 export function makeStream(material,tph,overrides={}) {
   if(typeof material!=='string'||!own(materials,material))throw new RangeError('Неизвестный сорт '+material);
   number(tph,'Массовый расход, т/ч',0);
@@ -72,9 +105,21 @@ export function makeStream(material,tph,overrides={}) {
     tbpSulfurWtPct=checkVector(q.tbpSulfurWtPct,'Сера в разрезе TBP',100);
     const mean=sum(tbpFractions.map((f,i)=>f*tbpSulfurWtPct[i]));
     if(Math.abs(mean-sulfurWtPct)>1e-7)throw new RangeError('Сера по фракциям TBP не совпадает с серой всей пробы');
-  }else if(tbpFractions)tbpSulfurWtPct=sulfurProfile(tbpFractions,sulfurWtPct);
+  }else if(tbpFractions){
+    const urals=(material==='crude'||material==='desalted') && sulfurWtPct===URALS_QUALITY_REFERENCE.sulfurWtPct &&
+      q.densityKgM3===defaults.densityKgM3 && tbpFractions.every((v,i)=>Math.abs(v-URALS_TBP[i])<1e-12);
+    tbpSulfurWtPct=urals?URALS_SULFUR.slice():sulfurProfile(tbpFractions,sulfurWtPct);
+  }
+  const densityKgM3=positive(q.densityKgM3,'Справочная плотность, кг/м³');
+  let tbpDensityKgM3=null;
+  if(q.tbpDensityKgM3!=null){
+    if(!tbpFractions)throw new RangeError('Для профиля плотности требуется TBP');
+    const values=checkVector(q.tbpDensityKgM3,'Плотность фракции, кг/м³');
+    if(values.some(x=>x<=0))throw new RangeError('Плотность фракции должна быть положительной');
+    tbpDensityKgM3=matchDensity(values,tbpFractions,densityKgM3);
+  }
   return {material,tph,phase,temperatureC:temperature(q.temperatureC??supplyState[material]?.[0]??15),pressureBar:pressure(q.pressureBar??supplyState[material]?.[1]??1.01325),
-    densityKgM3:positive(q.densityKgM3,'Справочная плотность, кг/м³'),sulfurWtPct,
+    densityKgM3,sulfurWtPct,tbpDensityKgM3,
     ron:q.ron===null?null:number(q.ron,'Исследовательское октановое число',0,150),
     cetane:q.cetane===null?null:number(q.cetane,'Цетановое число',0,120),tbpFractions,tbpSulfurWtPct};
 }
@@ -112,14 +157,8 @@ function mixedQuality(streams,material) {
     if(flowing.some(s=>s[name]==null))return null;
     return sum(flowing.map(s=>(volumeBasis?volume(s):s.tph)*s[name]))/(volumeBasis?volumeSum:throughput);
   };
-  let tbpFractions=null,tbpSulfurWtPct=null;
-  if(flowing.every(s=>s.tbpFractions)) {
-    const bins=Array.from({length:6},(_,i)=>sum(flowing.map(s=>s.tbpFractions[i]*s.tph)));
-    tbpFractions=bins.map(m=>m/throughput);
-    tbpSulfurWtPct=bins.map((m,i)=>m?sum(flowing.map(s=>s.tbpFractions[i]*s.tph*s.tbpSulfurWtPct[i]))/m:0);
-  }
   const result=makeStream(material,throughput,{temperatureC:prop('temperatureC'),pressureBar:Math.min(...flowing.map(s=>s.pressureBar)),
-    densityKgM3:throughput/volumeSum,sulfurWtPct:prop('sulfurWtPct'),ron:prop('ron',true),cetane:prop('cetane',true),tbpFractions,tbpSulfurWtPct});
+    densityKgM3:throughput/volumeSum,sulfurWtPct:prop('sulfurWtPct'),ron:prop('ron',true),cetane:prop('cetane',true),...blendCuts(flowing,flowing.map(s=>s.tph))});
   result.temperatureC=equalEnthalpyTemperature(flowing,result);
   return result;
 }
@@ -159,15 +198,15 @@ function distil(id,feed,severity) {
   return cutProperties(feed,split);
 }
 function cutProperties(feed,split){
-  const specificVolume=fractions=>sum(fractions.map((f,i)=>f/cutDensities[i]));
-  const densityScale=feed.densityKgM3*specificVolume(feed.tbpFractions);
+  const densities=densityProfile(feed);
   const output={};
   for(const [key,bins] of Object.entries(split)) {
     const tph=sum(bins);
     if(!tph){output[key]={tph:0};continue;}
     const tbpFractions=bins.map(m=>m/tph);
     const tbpSulfurWtPct=feed.tbpSulfurWtPct.map((s,i)=>bins[i]>0?s:0);
-    output[key]={tph,densityKgM3:densityScale/specificVolume(tbpFractions),tbpFractions,tbpSulfurWtPct,sulfurWtPct:sum(tbpFractions.map((f,i)=>f*tbpSulfurWtPct[i]))};
+    output[key]={tph,densityKgM3:1/specificVolume(tbpFractions,densities),tbpDensityKgM3:feed.tbpDensityKgM3,
+      tbpFractions,tbpSulfurWtPct,sulfurWtPct:sum(tbpFractions.map((f,i)=>f*tbpSulfurWtPct[i]))};
   }
   return output;
 }
@@ -190,8 +229,10 @@ function splitNaphtha(process,feed,mode){
   }));
 }
 const hydroRemoval={
-  '2.01':.985,'2.02':.96,'2.03':.985,'2.04':.995,'2.05':.992,'2.06':.975,'2.07':.91,'2.08':.72,
-  '4.04':.985,'4.05':.9,'4.06':.85,'6.02':.985
+  '2.01':.985,'2.02':.96,'2.03':.985,'2.06':.975,'2.07':.91,'2.08':.72,
+  // Full conversion includes upstream hydrotreating. At 2 wt% feed sulfur
+  // the reference retains about 5 mg S per kg of feed across the products.
+  '4.04':.99975,'4.05':.9,'4.06':.85,'6.02':.985
 };
 const conversionPairs={
   '4.01':['fccSlurry','fccNaphtha'],'4.02':['fccSlurry','fccNaphtha'],'4.03':['fccSlurry','c3OlefinCut'],
@@ -219,7 +260,7 @@ function redistribute(yields,carrier,newTph,candidates) {
 function organicProducts(yields) {
   return Object.keys(yields).filter(k=>materialQuality(k,materials[k].phase).tbpFractions);
 }
-function assignSulfur(id,charge,yields,severity) {
+function assignSulfur(id,charge,yields,severity,hds) {
   const sulfurIn=total(charge,sulfurFlow),locked={};
   if(id==='2.12') {
     locked.sulfur=sulfurIn;
@@ -232,6 +273,15 @@ function assignSulfur(id,charge,yields,severity) {
     redistribute(yields,'stripperAcidGas',gasCarrier+stripped/H2S_S,['water']);
     locked.sludge=organic;
     locked.stripperAcidGas=stripped;
+  }else if(hds) {
+    const basis=charge.distillate.tph;
+    const receiver=own(yields,'acidGas')?'acidGas':'sourGas';
+    const liquids=organicProducts(yields);
+    redistribute(yields,receiver,(hds.carrier+hds.dryGas)*basis,liquids);
+    for(const k of Object.keys(yields))locked[k]=liquids.includes(k)?yields[k]*hds.productSulfurMgKg/1e6:0;
+    locked[receiver]=(hds.removedSulfur-hds.dissolved)*basis;
+    if(own(yields,'sourWater'))locked.sourWater=hds.dissolved*basis;
+    return locked;
   }else if(own(hydroRemoval,id)) {
     const solvent=charge.leanAmine,solventS=solvent?sulfurFlow(solvent):0;
     const donorS=sulfurIn-solventS;
@@ -297,6 +347,15 @@ function blendQuality(feed,material) {
   }
   return mixed;
 }
+// Stoichiometric demand for a requested operating point. Unlike transform(),
+// this helper sizes a supply, without assuming it has actually arrived.
+export function processCharge(process,qualities={},mode=process.modes.normal,rateTph=1){
+  const streams=Object.fromEntries(Object.entries(process.inputs).map(([m,q])=>
+    [m,makeStream(m,q*rateTph,qualities[m]??{})]));
+  const hds=hydrotreatingPlan(process,streams,mode);
+  if(hds)streams.hydrogen.tph=rateTph*hds.hydrogenKgPerT/1000;
+  return streams;
+}
 export function transform(process,feeds,mode=process?.modes?.normal) {
   if(!process?.inputs||!process.outputs||!own(process.inputs,process.primary))throw new TypeError('Неверный паспорт процесса');
   if(!feeds||typeof feeds!=='object'||Array.isArray(feeds))throw new TypeError('Ожидался набор потоков');
@@ -317,13 +376,16 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
     available[k]=own(feeds,k)?checkedStream(feeds[k]):makeStream(k,0);
     if(available[k].material!==k)throw new RangeError('Сорт потока не соответствует вводу '+k);
   }
-  const extent=Math.min(...inputs.map(k=>available[k].tph/process.inputs[k]));
+  const hydrotreating=hydrotreatingPlan(process,available,mode);
+  const demand=hydrotreating?{...process.inputs,hydrogen:hydrotreating.hydrogenKgPerT/1000}:process.inputs;
+  const extent=Math.min(...inputs.map(k=>available[k].tph/demand[k]));
   const consumed={},remaining={};
   for(const k of inputs) {
-    const stream=available[k],tph=Math.min(stream.tph,process.inputs[k]*extent);
+    const stream=available[k],tph=Math.min(stream.tph,demand[k]*extent);
     consumed[k]={...stream,tph};remaining[k]={...stream,tph:Math.max(0,stream.tph-tph)};
   }
   const yields=Object.fromEntries(outputs.map(k=>[k,process.outputs[k]*extent])),result={};
+  if(hydrotreating)yields.sweetDiesel+=(demand.hydrogen-process.inputs.hydrogen)*extent;
   const isColumn=id==='1.02'||id==='1.03';
   const conversionShiftTph=changeConversion(id,process,consumed,yields,severity);
   if(extent===0) {
@@ -345,7 +407,7 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
     result[k]=makeStream(k,mixed.tph,{...mixed,temperatureC:mode.outletTemperaturesC?.[k]??mixed.temperatureC,
       pressureBar:mode.outletPressuresBar?.[k]??mixed.pressureBar});
   }else{
-    const sulfur=assignSulfur(id,consumed,yields,severity);
+    const sulfur=assignSulfur(id,consumed,yields,severity,hydrotreating);
     for(const k of outputs) {
       const tph=yields[k], s= tph>0 ? (own(fixedSulfur,k)?fixedSulfur[k]:clamp(sulfur[k]/tph*100,0,100)) :
         materialQuality(k,materials[k].phase).sulfurWtPct;
@@ -356,6 +418,7 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
         if(id==='2.01'&&feed.tbpFractions){
           q.densityKgM3=feed.densityKgM3*productRef.densityKgM3/feedRef.densityKgM3;
           q.tbpFractions=feed.tbpFractions;
+          q.tbpDensityKgM3=feed.tbpDensityKgM3;
           if(feed.sulfurWtPct>0){
             const scaled=feed.tbpSulfurWtPct.map(x=>x*s/feed.sulfurWtPct);
             if(scaled.every(x=>x<=100))q.tbpSulfurWtPct=scaled;
@@ -364,6 +427,10 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
         for(const [key,sensitivity] of [['ron',-1.6],['cetane',1.8]])
           if(productRef[key]!=null && feed[key]!=null && feedRef[key]!=null)
             q[key]=clamp(productRef[key]+(feed[key]-feedRef[key])*.8+sensitivity*(severity-1),0,key==='ron'?150:120);
+      }
+      if(hydrotreating&&k==='sweetDiesel'){
+        q.cetane=hydrotreating.productCetane;
+        q.densityKgM3=hydrotreating.productDensityKgM3;
       }
       if(((id==='3.01'||id==='3.02')&&k==='reformate')||(id==='3.03'&&k==='isomerate')){
         const feed=consumed[process.primary],feedRef=materialQuality(feed.material,'liquid');
@@ -375,6 +442,7 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
       if(id==='1.01'&&k==='desalted'){
         q.densityKgM3=consumed.crude.densityKgM3;
         q.tbpFractions=consumed.crude.tbpFractions;
+        q.tbpDensityKgM3=consumed.crude.tbpDensityKgM3;
         if(q.tbpFractions && consumed.crude.sulfurWtPct>0) {
           const scale=s/consumed.crude.sulfurWtPct;
           q.tbpSulfurWtPct=consumed.crude.tbpSulfurWtPct.map(x=>x*scale);
@@ -388,5 +456,5 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
   const sulfurInTph=total(consumed,sulfurFlow),sulfurOutTph=total(result,sulfurFlow);
   if(Math.abs(massOutTph-massInTph)>1e-9*Math.max(massInTph,1e-12) ||
      Math.abs(sulfurOutTph-sulfurInTph)>1e-9*Math.max(sulfurInTph,1e-12))throw new Error('Внутренняя ошибка материального баланса '+process.id);
-  return {outputs:result,consumed,remaining,primaryTph,massInTph,massOutTph,sulfurInTph,sulfurOutTph,conversionShiftTph};
+  return {outputs:result,consumed,remaining,primaryTph,massInTph,massOutTph,sulfurInTph,sulfurOutTph,conversionShiftTph,...(hydrotreating?{hydrotreating}:{})};
 }

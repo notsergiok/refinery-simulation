@@ -6,6 +6,7 @@ import re
 import runpy
 
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in, saved
 
 serve_standalone = runpy.run_path(str(Path(__file__).with_name('playtest-refinery-projects.py')))['serve_standalone']
 PRODUCTS = {
@@ -29,6 +30,7 @@ def check(page, url):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(url)
+    sign_in(page)
     picker = page.locator('#installation-select')
     repair = page.locator('#repair-outlets')
 

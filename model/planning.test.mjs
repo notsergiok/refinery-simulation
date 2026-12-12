@@ -84,7 +84,7 @@ test('отсутствие действующих установок допус�
 });
 
 test('повышенная жёсткость предлагается, если в штатном режиме не выполняется заданный критерий по сере',()=>{
-  const state={units:[hds],surplus:{distillate:100,hydrogen:1},productSpecs:{sweetDiesel:{sulfurWtPct:{max:.0026}}}};
+  const state={units:[hds],surplus:{distillate:100,hydrogen:.75},productSpecs:{sweetDiesel:{sulfurWtPct:{max:.0006}}}};
   const rows=recommendAfter(state,hds);
   assert.equal(find(rows,'connect').status,'conditional');
   const high=find(rows,'mode',{mode:'high'});
@@ -130,7 +130,20 @@ test('фактический контрактный дефицит вызыва�
 });
 
 test('полная загрузка не скрывает возможность сменить режим для соблюдения спецификации',()=>{
-  const state={units:[{...hds,actualTph:100,outputQuality:{sweetDiesel:{sulfurWtPct:.01}}}],surplus:{},productSpecs:{sweetDiesel:{sulfurWtPct:{max:.0026}}}};
+  const state={units:[{...hds,actualTph:100,outputQuality:{sweetDiesel:{sulfurWtPct:.01}}}],surplus:{hydrogen:.25},productSpecs:{sweetDiesel:{sulfurWtPct:{max:.0006}}}};
   const high=find(recommendAfter(state,hds),'mode',{mode:'high'});
   near(high.rateTph,100);near(high.additionalTph,0);
+});
+
+test('состав тяжёлого дистиллята меняет доступную подачу, расход водорода и предложение подключения',()=>{
+  function assess(sulfurWtPct){
+    const unit={...hds,feedQuality:{distillate:{sulfurWtPct,cetane:42,densityKgM3:880}}};
+    const state={units:[unit],surplus:{distillate:200,hydrogen:2}};
+    const options=recommendNext(state);
+    assert.ok(!options.some(r=>r.kind==='process'&&r.processId===unit.process));
+    return find(options,'connect',{targetUnitId:unit.id});
+  }
+  const light=assess(.5),sour=assess(1.8);
+  assert.ok(sour.rateTph<light.rateTph && sour.rateTph>=60);
+  assert.ok(sour.inputs.hydrogen/sour.rateTph>light.inputs.hydrogen/light.rateTph);
 });

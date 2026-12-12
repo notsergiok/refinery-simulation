@@ -8,7 +8,7 @@ import {periodReport,MONTH_SECONDS} from './game-ledger.mjs';
 import {mixedAssay} from './game-transport.mjs';
 
 const near=(a,b,tol=1e-8)=>assert.ok(Math.abs(a-b)<=tol,`${a} vs ${b}`);
-const assays=[{sulfurWtPct:.00042,cetane:56,densityKgM3:812},{sulfurWtPct:.006,cetane:44,densityKgM3:861}];
+const assays=[{sulfurWtPct:.00042,cetane:56,densityKgM3:822},{sulfurWtPct:.006,cetane:44,densityKgM3:861}];
 
 test('bulk and TBP sulfur and specific volume close when two physical crude lots mix',()=>{
   const a=makeStream('crude',1,{sulfurWtPct:1}),b=makeStream('crude',1,{sulfurWtPct:3,densityKgM3:908,tbpFractions:[.03,.12,.08,.19,.28,.30]});

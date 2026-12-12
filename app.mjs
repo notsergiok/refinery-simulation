@@ -19,7 +19,8 @@ import { createInspectorPreview } from './inspector-preview.mjs';
 import { renderConnections, autoRouteMessage } from './connections-view.mjs';
 import { updateThermalState, thermalReadout, thermalLegendHTML } from './thermal.mjs';
 import { M } from './scenario-data.mjs';
-import { URALS_ASSAY, URALS_CUTS, URALS_QUALITY_REFERENCE } from './urals-assay.mjs';
+import {formatCapacity,formatDaily} from './capacity-units.mjs';
+import {syncDrawing} from './group-relocation.mjs';
 
 import { operatingControls, operatingReadout, sourceControl, bindSourceControl, qualityPanel, qualityReadout } from './game-inspection.mjs';
 import { mountGameAdvisor } from './game-advisor-view.mjs';
@@ -32,15 +33,19 @@ import { equipmentPassport,configureSizeDialog } from './build-sizing-view.mjs';
 import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
 import { setHeaderPriority } from './engine.mjs';
 import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey } from './site-directory.mjs';
+import {enter,exitProfile} from './account-access.mjs';
 import { siteStore } from './site-save-store.mjs';
 
 async function startGame(){
 const $ = id => document.getElementById(id);
 const priorKeys = ['fraktsiya.world.equipment-cdu-r01-visbreaking-r11-v1','fraktsiya.world.cdu-r01-visbreaking-r11-v1'];
-let storage,largeStorage;
-try{storage=window.localStorage;}catch{}
+let browserStorage,largeStorage;
+try{browserStorage=window.localStorage;}catch{}
 try{largeStorage=window.indexedDB;}catch{}
-const repository=siteStore(storage,largeStorage);
+const repository=await enter(browserStorage,largeStorage);
+const storage=repository.storage;
+const projectKey=repository.siteKey;
+const savedMessage=repository.server?'Сохранено на сервере':'Сохранено в этом браузере';
 let sites=loadDirectory(storage);
 const siteById=id=>sites.find(s=>s.id===id);
 const sessionSaves=new Map();
@@ -57,6 +62,8 @@ const sum = numbers => numbers.reduce((a,b) => a+b, 0);
 const amount = (n, unit) => (unit === '₽' ? money : fmt).format(n) + ' ' + unit;
 const pipeNames = {all:'Универсальная линия',gas:'Газопровод',liquid:'Жидкостная линия',heavy:'Линия тяжёлого продукта',solid:'Транспорт твёрдого продукта'};
 const iconPaths = {
+  person:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2c0-7 16-7 16 0v2',
+  move:'M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M8 9h8v6H8z',
   outward:'M6 18 18 6M6 6h12v12',
   settings:'M3 7h5m4 0h9M3 17h9m4 0h5 M8 4h4v6H8z M12 14h4v6h-4z',
   branch:'M4 19v-7q0-3 3-3h10 M12 4l5 5-5 5 M4 17h15',
@@ -89,7 +96,7 @@ function paintIcons(root=document){
 }
 async function restore(site){
   if(sessionSaves.has(site.id))return sessionSaves.get(site.id);
-  const record=await repository.read(siteSaveKey(site));
+  const record=await repository.read(projectKey(site));
   if(!record)return null;
   const decoded=readSavedWorld(record,site.scenario);
   if(!decoded)throw new Error('Сохранение площадки «'+site.label+'» не удалось прочитать.');
@@ -172,22 +179,26 @@ function showInspector(show){
 }
 showInspector(saved?.inspectorOpen===true);
 const scene=createScene($('plant'),study.view,{onNode:clickNode,onGroup:clickGroup,onEdge:clickEdge,onGround:clickGround,
-  onInvalidate:invalidateMap,
+  onInvalidate:invalidateMap,onMoveError:toast,
+  onMove(id,x,y){
+    try{
+      arrangement.relocate(id,x,y);
+      setTool('select');pick(id);toast('Установка перемещена');
+    }catch(error){toast(error.message);}
+  },
   onZoom(scale){setText($('zoom-value'),Math.round(scale*100)+'%');}
 });
 scene.select(selected);
-const arrangement=createLayoutControls(()=>world,routes=>{
-  const view=study.view;
-  for(const key of ['nodes','groups']){
-    world[key].forEach((o,i)=>{view[key][i].x=o.x;view[key][i].y=o.y;});
-  }
-  view.layoutRouting=world.layoutRouting;
-  scene.fit(routes);invalidateMap();save();
+const arrangement=createLayoutControls(()=>world,(routes,keepCamera=false)=>{
+  syncDrawing(world,study.view);
+  if(keepCamera)scene.geometryChanged();else scene.fit(routes);
+  invalidateMap();save();
 });
 function isPlacement(mode){return Object.prototype.hasOwnProperty.call(GROUP_TYPES,mode)||isBlueprintType(mode);}
 function focusObject(id){pick(id);scene.focus(id);}
 function startConnections(group,direct=null){
   construction=false;tool='select';origin=null;scene.setMode(tool);
+  $('move-tool').classList.remove('selected');
   $('build-toggle').classList.remove('on');$('build-toggle').setAttribute('aria-pressed','false');
   $('build-toggle').querySelector('span').textContent='Строительство';$('map-hint').hidden=true;
   selected=group.id;scene.select(selected);wizard={groupId:group.id,direction:'in',direct,firstOpen:true};showInspector(true);renderAside();
@@ -209,11 +220,18 @@ function save(){
   sessionSaves.set(site.id,record);
   const sequence=++saveSequence;
   needsSave=false;
-  repository.write(siteSaveKey(site),record).then(()=>{
+  setText($('save-status'),'Сохраняем изменения…');
+  return repository.write(projectKey(site),record).then(()=>{
     if(activeSite!==site.id && sessionSaves.get(site.id)===record)sessionSaves.delete(site.id);
-    if(sequence===saveSequence)setText($('save-status'),'Сохранено в этом браузере');
-  }).catch(()=>{
-    if(sequence===saveSequence){needsSave=true;setText($('save-status'),'Хранилище недоступно · изменения пока в памяти');}
+    if(sequence===saveSequence)setText($('save-status'),savedMessage);
+    return true;
+  }).catch(error=>{
+    if(sequence===saveSequence){
+      needsSave=true;
+      const warning=error.status===401?'Сеанс истёк. Проект остаётся в памяти вкладки.':'Хранилище недоступно. Изменения остаются в памяти вкладки.';
+      setText($('save-status'),warning);toast(warning);
+    }
+    return false;
   });
 }
 function saveIfNeeded(){if(needsSave)save();}
@@ -232,20 +250,27 @@ function toast(message){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').hidden=true;},3100);
 }
 function pick(id){wizard=null;selected=id;markForSave();scene.select(id);renderAside();$('inspector').scrollTop=0;}
-function setTool(next){
-  if(next!==tool)buildCapacity=undefined;
-  wizard=null;tool=next;origin=null;scene.setMode(next);
+function setTool(next,moveId=null,requestedCapacity){
+  if(next!==tool||requestedCapacity!=null)buildCapacity=requestedCapacity;
+  if(next==='move')arrangement.cancel();
+  wizard=null;tool=next;origin=null;scene.setMode(next,moveId);
+  $('move-tool').classList.toggle('selected',next==='move');
   $('select-tool').classList.toggle('selected',next==='select');
   $('pan-tool').classList.toggle('selected',next==='pan');
   const hint=$('map-hint');
   $('place-nearby').hidden=!isPlacement(next);
   const design=sizingOptions(next);
   $('place-config').hidden=!design;
-  if(design)$('place-config').textContent='Мощность · '+fmt.format(buildCapacity??design.defaultTph)+' т/ч';
+  if(design){
+    const tph=buildCapacity??design.defaultTph;
+    $('place-config').textContent='Мощность · '+formatDaily(tph);
+    $('place-config').title=formatCapacity(tph);
+  }
   const text=$('hint-text');
-  text.textContent=isPlacement(next)?'Разместите '+(GROUP_TYPES[next]?.label || designGroupSpec(next).label):next==='connect'?'Выберите аппарат-отправитель':next==='delete'?'Выберите объект для демонтажа':'';
+  text.textContent=isPlacement(next)?'Разместите '+(GROUP_TYPES[next]?.label || designGroupSpec(next).label):next==='connect'?'Выберите аппарат-отправитель':next==='delete'?'Выберите объект для демонтажа':
+    next==='move'?(moveId?'Укажите новое место':'Перетащите установку или выберите её и укажите место')+' · Esc — отмена':'';
   hint.hidden=!text.textContent;
-  if(smallScreen.matches && (isPlacement(next)||['delete','connect'].includes(next)))showInspector(false);
+  if(smallScreen.matches && (isPlacement(next)||['delete','connect','move'].includes(next)))showInspector(false);
   renderAside();
 }
 function build(on){
@@ -259,6 +284,7 @@ function setView(next){
   if(next!=='scheme')arrangement.cancel();
   view=next;
   if(next==='balance'&&study.playing)study.toggle();
+  if(next==='balance'&&tool==='move')setTool('select');
   for(const name of ['scheme','balance']){
     $(name==='scheme'?'workspace':name).hidden=name!==next;
     const tab=$(name+'-tab');
@@ -384,8 +410,8 @@ function primaryShare(model){
 function chargePassport(model,group){
   if(!model?.feedMix)return '';
   const capacity=(group?.sizing?.capacityTph??model.nominalRate)/primaryShare(model);
-  return '<div class="group">'+heading('Паспортная подача шихты',amount(capacity,'т/ч'))+
-    model.feedMix.map(({material,fraction})=>kv(MATERIALS[material],amount(fraction*100,'%')+' · '+amount(fraction*capacity,'т/ч'))).join('')+'</div>';
+  return '<div class="group">'+heading('Паспортная подача шихты',formatCapacity(capacity))+
+    model.feedMix.map(({material,fraction})=>kv(MATERIALS[material],amount(fraction*100,'%')+' · '+formatCapacity(fraction*capacity))).join('')+'</div>';
 }
 function stageRecipe(recipe,title='Материальный расчёт',model) {
   const basis=model?.feedMix?'углеводородной шихты':'основного сырья';
@@ -457,20 +483,6 @@ function serviceLinks(group) {
   return '<details class="recipe service-links"><summary>Обслуживаемые установки · '+links.length+'</summary><p class="quiet">Остановка этого объекта приостановит все отмеченные установки целиком.</p>'+checks.join('')+'</details>';
 }
 
-function uralsAssayPanel() {
-  const cuts=[
-    ['До 180 °C · нафта и лёгкие концы', URALS_CUTS.naphtha + URALS_CUTS.lightEnds],
-    ['180–360 °C · средние дистилляты', URALS_CUTS.distillate],
-    ['360–540 °C · вакуумный газойль', URALS_CUTS.vgo],
-    ['Выше 540 °C · вакуумный остаток', URALS_CUTS.residue],
-  ];
-  return '<details class="recipe"><summary>Справочный assay Urals</summary>'+
-    kv('Плотность при 15 °C',amount(URALS_ASSAY.densityAt15C_kgM3,'кг/м³'))+
-    heading('Выход на 100 т образца')+cuts.map(([label,share])=>kv(label,amount(share*100,'т'))).join('')+
-    '<a class="ref-link" href="'+URALS_ASSAY.source+'" target="_blank" rel="noopener">Лабораторная разгонка TBP · таблица 1 ↗</a>'+
-    '<p class="quiet">Сера в отдельном образце Urals — '+amount(URALS_QUALITY_REFERENCE.sulfurWtPct,'мас. %.')+'</p>'+
-    '<a class="ref-link" href="'+URALS_QUALITY_REFERENCE.supplement+'" target="_blank" rel="noopener">Анализ серы · таблица S9 ↗</a></details>';
-}
 function renderGroup(group) {
   const members=world.nodes.filter(n=>n.groupId===group.id);
   const offsite=group.offsiteId && offsiteById(group.offsiteId);
@@ -479,10 +491,10 @@ function renderGroup(group) {
   const specification=GROUP_TYPES[group.type];
   const model=PROCESS_TYPES[group.type];
   return '<div class="identity"><div class="object-icon">'+icon('map')+'</div><div><h3>'+escapeText(group.label)+'</h3><div class="item-code">'+escapeText(group.id)+' · '+label+'</div></div></div>'+
-    intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button>'+connectionControls(group)+
+    intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button><button data-move>Переместить</button>'+connectionControls(group)+
     (group.qualitative?'':'<button data-period-report>Баланс установки</button>')+
     '<button data-remove-installation>Демонтировать установку</button></div>'+
-    (!group.qualitative?renderProcessUses(group,members):'')+offsiteDetails(offsite)+serviceLinks(group)+(group.type==='source'?uralsAssayPanel():'')+
+    (!group.qualitative?renderProcessUses(group,members,world):'')+offsiteDetails(offsite)+serviceLinks(group)+
     chargePassport(model,group)+(group.cardId && specification?.recipe?stageRecipe(specification.recipe,'Баланс установки',model):'')+
     (specification?.modelNote?'<p class="quiet">'+escapeText(specification.modelNote)+'</p>':'')+
     (group.qualitative?'':'<div class="group">'+heading('В границах установки')+'<div id="group-stats"></div></div>')+
@@ -516,16 +528,15 @@ function renderObject(node,edge,group) {
   const offsite=node?.offsiteId && offsiteById(node.offsiteId);
   const calculation=schematic?'':(node&&group?'<button class="model-report-button" data-period-report>Баланс процесса</button>'+operatingControls(group,[node])+sourceControl([node]):'')+qualityPanel();
   return back+title+intakeForm(group,node?[node]:[])+nav+cutaway+calculation+(node && group && !schematic?'<div class="group-actions">'+connectionControls(group)+'</div>':'')+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
-    (node?.type==='source'?uralsAssayPanel():'')+
     (lineList?'<details class="recipe" '+(schematic?'open':'')+'><summary>'+(node?'Подключённые потоки':'Концы линии')+'</summary><div class="apparatus-list">'+lineList+'</div></details>':'');
 }
-function chooseBuild(type) {
+function chooseBuild(type,capacityTph) {
   const spec=GROUP_TYPES[type] || (isBlueprintType(type)?designGroupSpec(type):null);
   if(!spec)return;
   const design=sizingOptions(type);
   const minimum=design?quoteProcessSize(type,design.minTph).cost:spec.cost;
   if(availableFunds(world)<minimum){toast('Недостаточно средств на строительство');return;}
-  buildMenu.selectProcess(type);build(true);setTool(type);
+  buildMenu.selectProcess(type);build(true);setTool(type,null,capacityTph);
 }
 function changeMode(groupId,mode) {
   guard(()=>{
@@ -542,13 +553,13 @@ function attachAdvisor(panel,group=null) {
   mountGameAdvisor(host,world,{
     groupId:group?.id??null,
     measurements:()=>study.view,
-    onBuild:chooseBuild,
+    onBuild:chooseBuild,onRepair:id=>repairOutlets(id),
     onInspect(id){if(construction)build(false);showInspector(true);focusObject(id);},
     onMode:changeMode,
-    onConnect({groupId,from,to,kind,material,receiptPriority}) {
+    onConnect({groupId,from,to,kind,material,receiptPriority,planned}) {
       const sender=objectById(from),receiver=objectById(to),group=objectById(groupId);
       if(!sender||!receiver||!group)return;
-      startConnections(group,{from:sender,to:receiver,kind,material,receiptPriority});
+      startConnections(group,{from:sender,to:receiver,kind,material,receiptPriority,planned});
     },
   });
 }
@@ -564,7 +575,8 @@ let outletPlan=planOutletRepair(world);
 function updateDesignControls(){
   const sources=crudeSources(world);
   const target=sum(sources.map(n=>n.nominalRate*n.setting*3600));
-  $('intake-limit').textContent=hourlyRate.format(target)+' т/ч';
+  $('intake-limit').textContent=formatDaily(target);
+  $('open-intake').title='Настроить приём нефти · '+formatCapacity(target);
   $('open-intake').hidden=!sources.length;
   const repair=$('repair-outlets');
   repair.hidden=outletPlan.status!=='ready';
@@ -579,7 +591,7 @@ function outletStatus(group){
     return reason?'<p class="outlet-reason">'+escapeText(reason.detail)+'</p>':'';
   }
   return '<div class="outlet-reason"><strong>Ограничения отгрузки</strong>'+
-    plan.issues.map(i=>'<div>'+escapeText(MATERIALS[i.material])+' · '+escapeText(i.reason)+' · '+amount(i.rateTph,'т/ч')+'</div>').join('')+
+    plan.issues.map(i=>'<div>'+escapeText(MATERIALS[i.material])+' · '+escapeText(i.reason)+' · '+formatDaily(i.rateTph)+'</div>').join('')+
     '<button data-repair>Добавить отгрузку · '+amount(plan.cost,'₽')+'</button></div>';
 }
 function repairOutlets(group=null){
@@ -598,7 +610,7 @@ $('open-intake').onclick=()=>{
   if(!intake)return;
   if(construction)build(false);
   inspectPicked(intake.groupId??intake.id);
-  $('intake-tph')?.focus();
+  $('intake-day')?.focus();
 };
 function renderAside(){
   boundariesNav();
@@ -630,6 +642,9 @@ function renderAside(){
   }else if(g){
     $('aside-tag').textContent=g.offsiteId?'ОЗХ':'УСТАНОВКА';panel.innerHTML=renderGroup(g);
     panel.querySelector('[data-focus]').onclick=()=>scene.focus(g.id);
+    panel.querySelector('[data-move]').onclick=()=>{
+      scene.fit();setTool('move',g.id);
+    };
   }else if(n||e){
     const group=world.groups.find(o=>o.id===(n||e).groupId);
     $('aside-tag').textContent=n?'АППАРАТ':'ЛИНИЯ';panel.innerHTML=renderObject(n,e,group);
@@ -693,7 +708,7 @@ function renderAside(){
   }
   for(const button of panel.querySelectorAll('[data-object]'))button.onclick=()=>focusObject(button.dataset.object);
   for(const button of panel.querySelectorAll('[data-build-process]'))button.onclick=()=>{
-    const key=button.dataset.buildProcess;chooseBuild(GROUP_TYPES[key]?key:'card:'+key);
+    const key=button.dataset.buildProcess;chooseBuild(GROUP_TYPES[key]?key:'card:'+key,Number(button.dataset.capacityTph)||undefined);
   };
   if(construction || g || !n&&!e)attachAdvisor(panel,construction?null:g);
   const selector=$('process-mode');
@@ -701,7 +716,7 @@ function renderAside(){
   bindSourceControl(panel,world,(node,assay,props)=>guard(()=>{
     setSourceQuality(world,node.id,props);node.assayName=assay;
     renderAside();toast('Новый паспорт применяется к следующим поставкам');
-  }));
+  }),openDialog);
   const park=$('park-strategy');
   if(park && g)park.onchange=()=>guard(()=>{changeParkStrategy(world,g,park.value);renderAside();});
   if(!construction && (g || n))appendTechnicalNotes(panel,selectedGroup);
@@ -771,7 +786,7 @@ function updateReadouts(){
   const stock=n?n.stock:MATERIALS.map((_,i)=>e.cells.reduce((acc,c)=>acc+c[i],0));
   const stockMass=sum(stock);
   setMarkup($('object-stats'),kv(n?'Фактическая нагрузка':'Расход на входе',amount((n||e).rate*3600,'т/ч'))+
-    (n?kv('Номинальная нагрузка',amount(n.nominalRate*3600,'т/ч'))+kv('Вместимость',amount(n.capacity,'т')):kv('Направление',e.from+' → '+e.to))+
+    (n?kv('Номинальная нагрузка',formatCapacity(n.nominalRate*3600))+kv('Вместимость',amount(n.capacity,'т')):kv('Направление',e.from+' → '+e.to))+
     (n?.drumPhase?kv('Фаза камеры',{fill:'Подача сырья',finish:'Завершение партии',unload:'Выгрузка кокса'}[n.drumPhase]):'')+
     kv('Температура · оценка',thermalReadout(n||e))+kv('Масса внутри',amount(stockMass,'т'))+
     (n?kv('Заполнение',amount(fillPercent(n),'%'))+'<div class="fill-gauge"><i style="width:'+fillPercent(n)+'%"></i></div>':'')+(n?.process==='sale'?kv('Отгружено всего',amount(n.soldTonnes,'т')):''));
@@ -811,7 +826,7 @@ $('installation-select').onchange=e=>{
   else {pick(null);scene.fit();}
 };
 try {
-  const previous=priorKeys.map(key=>localStorage.getItem(key)).find(Boolean);
+  const previous=priorKeys.map(key=>storage.getItem(key)).find(Boolean);
   if(previous){
     $('prior-save').hidden=false;
     $('download-prior').onclick=()=>{
@@ -849,6 +864,7 @@ async function openSite(id,{preserveCurrent=true}={}){
   buildMenu.selectCategory('process');animationClock=0;
   $('build-toggle').classList.remove('on');$('build-toggle').setAttribute('aria-pressed','false');
   $('build-toggle').querySelector('span').textContent='Строительство';
+  $('move-tool').classList.remove('selected');
   $('map-hint').hidden=true;$('select-tool').classList.add('selected');$('pan-tool').classList.remove('selected');
   delete $('installation-select').dataset.revision;
   updateThermalState(world);
@@ -860,15 +876,16 @@ async function openSite(id,{preserveCurrent=true}={}){
   }finally{switching=false;}
 }
 async function editDirectory(edit){
-  function apply(){
+  async function apply(){
     // Another tab may have created or removed sites since this dialog opened.
     const current=storage?.getItem(DIRECTORY_KEY)?loadDirectory(storage):sites;
     const rows=edit(current);
+    await repository.updateDirectory?.(rows);
     if(storage)storage.setItem(DIRECTORY_KEY,JSON.stringify(rows));
     sites=rows;
     return rows;
   }
-  if(navigator.locks?.request)return navigator.locks.request(DIRECTORY_KEY,apply);
+  if(navigator.locks?.request)return navigator.locks.request(repository.directoryKey,apply);
   return apply();
 }
 function populateSites(){
@@ -883,7 +900,7 @@ function populateSites(){
     const note=document.createElement('small');
     const layout=button.disabled?world:sessionSaves.get(site.id)?.world;
     note.textContent=layout?(button.disabled?'Открыта':'Продолжить')+' · Установок '+layout.groups.length+' · Аппаратов '+layout.nodes.length:
-      site.template==='demo'?'Стартовая схема · 5 млн т/год':'Собственная схема НПЗ';
+      site.template==='demo'?'Стартовая схема · 5 000 тыс. т/год':'Собственная схема НПЗ';
     button.append(label,note);
     const remove=document.createElement('button');remove.value='delete:'+site.id;remove.textContent='Удалить';
     remove.className='site-remove';remove.setAttribute('aria-label','Удалить площадку «'+site.label+'»');
@@ -925,19 +942,19 @@ $('site-delete-dialog').addEventListener('close',async()=>{
     }
     const rows=await editDirectory(current=>withoutSite(current,site.id));
     if(activeSite===site.id)await openSite(rows[0].id,{preserveCurrent:false});
-    sessionSaves.delete(site.id);await repository.remove(siteSaveKey(site));
+    sessionSaves.delete(site.id);await repository.remove(projectKey(site));
     toast('Площадка удалена');showSites();
   }catch(e){toast(e.message);}
 });
 window.addEventListener('storage',async event=>{
-  if(event.key===DIRECTORY_KEY){
+  if(event.key===repository.directoryKey){
     sites=loadDirectory(storage);
     if(!siteById(activeSite)){
       sessionSaves.delete(activeSite);
       try{await openSite(sites[0].id,{preserveCurrent:false});}catch(e){toast(e.message);}
     }
     if($('workspace-dialog').hasAttribute('open'))populateSites();
-  }else for(const site of sites)if(site.id!==activeSite && event.key===siteSaveKey(site))sessionSaves.delete(site.id);
+  }else for(const site of sites)if(site.id!==activeSite && event.key===projectKey(site))sessionSaves.delete(site.id);
 });
 $('empty-build').onclick=()=>{buildMenu.selectCategory('storage');build(true);};
 $('inspect-toggle').onclick=()=>{showInspector($('workspace').classList.contains('inspector-hidden'));save();};
@@ -957,8 +974,72 @@ $('pause').onclick=()=>{
   settleClock();study.toggle();resetSamples();resetFps();
 };
 $('help').onclick=()=>openDialog($('help-dialog'));
+const profileStatus=$('profile-status');
+const legacyFlag='fraktsiya.legacy-linked';
+$('account').onclick=()=>{
+  profileStatus.textContent=(siteById(activeSite)?.label??'')+' · '+($('save-status').textContent||'Автосохранение');
+  $('import-legacy').hidden=true;
+  try{
+    if(!repository.server && browserStorage && !browserStorage.getItem(legacyFlag)){
+      const old=loadDirectory(browserStorage);
+      $('import-legacy').hidden=!old.some(site=>browserStorage.getItem(siteSaveKey(site)));
+    }
+  }catch{}
+  openDialog($('profile-dialog'));
+};
+async function profileAction(operation){
+  const controls=Array.from($('profile-dialog').querySelectorAll('button'));
+  for(const button of controls)button.disabled=true;
+  profileStatus.textContent='Сохраняем изменения…';
+  try{
+    if(!await save()){profileStatus.textContent=$('save-status').textContent;return;}
+    await repository.flush();
+    await operation();
+  }catch(error){
+    profileStatus.textContent=error.message;
+  }finally{
+    for(const button of controls)button.disabled=false;
+  }
+}
+$('save-now').onclick=()=>profileAction(()=>{
+  profileStatus.textContent=savedMessage+' · '+siteById(activeSite).label;
+});
+$('logout').onclick=()=>profileAction(()=>exitProfile(repository));
+$('import-legacy').onclick=()=>profileAction(async()=>{
+  // An anonymous project never silently becomes the first visitor's data.
+  const original=siteStore(browserStorage,largeStorage);
+  if(browserStorage.getItem(legacyFlag))return;
+  const copies=[];
+  let skipped=0;
+  try{
+    for(const site of loadDirectory(browserStorage)){
+      const key=siteSaveKey(site);
+      if(!browserStorage.getItem(key))continue;
+      let record;
+      try{record=readSavedWorld(await original.read(key),site.scenario);}
+      catch{skipped++;continue;}
+      if(!record){skipped++;continue;}
+      const copy=newSite(site.label,site.template);
+      copies.push(copy);
+      await repository.write(projectKey(copy),{...record,scenario:copy.scenario});
+    }
+    if(copies.length)await editDirectory(rows=>[...rows,...copies]);
+  }catch(error){
+    await Promise.allSettled(copies.map(site=>repository.remove(projectKey(site))));
+    throw error;
+  }
+  if(copies.length){
+    browserStorage.setItem(legacyFlag,repository.user);
+    $('import-legacy').hidden=true;
+  }
+  profileStatus.textContent='Проектов скопировано · '+copies.length+(skipped?' · Не удалось прочитать '+skipped+'. Оригиналы сохранены.':'');
+});
 $('select-tool').onclick=()=>setTool('select');
 $('pan-tool').onclick=()=>setTool('pan');
+$('move-tool').onclick=()=>{
+  if(construction)build(false);
+  setTool(tool==='move'?'select':'move');
+};
 $('build-toggle').onclick=()=>build(!construction);
 $('zoom-in').onclick=()=>scene.zoomBy(1.25);
 $('zoom-out').onclick=()=>scene.zoomBy(1/1.25);
@@ -1071,4 +1152,5 @@ requestFrame();
 startGame().catch(error=>{
   const message=document.getElementById('toast');
   message.hidden=false;message.textContent='Не удалось открыть площадку. '+error.message;
+  if(document.body.classList.contains('locked'))document.getElementById('login-error').textContent=message.textContent;
 });

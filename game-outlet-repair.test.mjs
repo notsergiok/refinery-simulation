@@ -164,7 +164,7 @@ test('removing the demo rail racks provisions each real product once and keeps t
   assert.deepEqual(p.builds.map(b=>b.material).sort((a,b)=>a-b),grades.sort((a,b)=>a-b));
   const diesel=p.routes.filter(r=>r.material===M.diesel);
   assert.equal(diesel.length,1);
-  assert.equal(w.nodes.find(n=>n.id===diesel[0].from).key,'dieselIndustrialOut');
+  assert.equal(w.nodes.find(n=>n.id===diesel[0].from).key,'dieselOut');
   assert.equal(planOutletRepair(w).status,'none');
   step(w,1200);
   const before=w.soldByMaterial.slice();step(w,300);

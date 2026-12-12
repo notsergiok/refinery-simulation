@@ -11,8 +11,11 @@ import json
 import math
 import statistics
 from pathlib import Path
+import runpy
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in
 
+serve_standalone = runpy.run_path(str(Path(__file__).with_name("playtest-refinery-projects.py")))["serve_standalone"]
 
 # On the first real paint by each monitored canvas in an animation frame, remove
 # the per-instance wrappers. Remaining strokes then run at native speed.
@@ -103,7 +106,7 @@ def describe(times, elapsed):
     }
 
 
-def exercise(browser, html, args):
+def exercise(browser, url, args):
     context = browser.new_context(viewport={"width": args.width, "height": args.height},
                                   device_scale_factor=args.dpr)
     try:
@@ -114,10 +117,14 @@ def exercise(browser, html, args):
         if args.throttle != 1:
             cdp = context.new_cdp_session(page)
             cdp.send("Emulation.setCPUThrottlingRate", {"rate": args.throttle})
-        # Same origin and fresh storage in both builds. Every byte of the app is in HTML.
-        url = "https://refinery-benchmark.invalid/index.html"
-        page.route(url, lambda route: route.fulfill(body=html, content_type="text/html; charset=utf-8"))
         page.goto(url)
+        if page.locator('#login-user').count():
+            sign_in(page)
+        replay = bool(page.locator('#year-day').count())
+        if replay:
+            page.locator('#map-run-state[data-state="ready"]').wait_for(timeout=120000)
+            page.select_option('#time-duration', '300' if args.calendar else '180')
+            page.click('#pause')
         selector = page.locator('#installation-select')
         option = selector.locator('option').filter(has_text='Комбинированная бензиновая').first
         group=option.get_attribute('value')
@@ -125,16 +132,19 @@ def exercise(browser, html, args):
         page.locator('#inspector button[data-object]').filter(has_text='Реактор гидроочистки нафты').first.click()
         page.locator('#specimen').scroll_into_view_if_needed()
         scenes = {}
-        sequence = ["day/detail", "day/overview", "month/overview", "month/detail", "paused"] if args.calendar else ["detail", "overview", "paused"]
+        slow, fast = ("year-300s", "year-60s") if replay else ("day", "month")
+        sequence = [f"{slow}/detail", f"{slow}/overview", f"{fast}/overview", f"{fast}/detail", "paused"] if args.calendar else ["detail", "overview", "paused"]
         for scene in sequence:
-            if scene in ("overview", "day/overview"):
+            if scene in ("overview", f"{slow}/overview"):
                 page.locator("#fit").click()
+            elif scene == "year-60s/overview":
+                page.select_option('#time-duration', '60')
             elif scene == "month/overview":
                 page.locator("#speed").click()
                 page.locator("#time-period").select_option("month")
                 page.locator("#time-duration").select_option("10")
                 page.locator("#time-dialog button.action").click()
-            elif scene == "month/detail":
+            elif scene == f"{fast}/detail":
                 selector.select_option(group)
                 page.locator('#inspector button[data-object]').filter(has_text='Реактор гидроочистки нафты').first.click()
                 page.locator('#specimen').scroll_into_view_if_needed()
@@ -154,8 +164,11 @@ def exercise(browser, html, args):
                     raise ValueError(f"{scene}: simulation clock did not advance")
                 if not all(times for times in events.values()):
                     raise ValueError(f"{scene}: map or inspector did not paint")
-            if args.calendar and scene == "paused" and (any(events.values()) or result["initialClock"] != result["finalClock"]):
-                raise ValueError("Paused scene drew another frame or advanced its clock")
+            # The forecast animates flows independently of the paused year replay.
+            if scene == "paused" and result["initialClock"] != result["finalClock"]:
+                raise ValueError("Paused scene advanced its clock")
+            if args.calendar and scene == "paused" and not replay and any(events.values()):
+                raise ValueError("Paused scene drew another frame")
             scenes[scene] = result
         if page_errors:
             raise RuntimeError(page_errors)
@@ -168,7 +181,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path, nargs="?", help="second build to compare against the first")
-    parser.add_argument("--calendar", action="store_true", help="measure day/60 s and month/10 s in flow-enabled builds")
+    parser.add_argument("--calendar", action="store_true", help="measure year/300 s and year/60 s (legacy day/60 s and month/10 s)")
     parser.add_argument("--browser", choices=["chromium", "webkit"], default="chromium")
     parser.add_argument("--executable")
     parser.add_argument("--dpr", type=float, default=2)
@@ -196,7 +209,8 @@ def main():
         for run in range(args.runs):
             order = list(files) if run % 2 == 0 else list(reversed(files))
             for name in order:
-                scenes = exercise(browser, files[name], args)
+                with serve_standalone(files[name]) as url:
+                    scenes = exercise(browser, url, args)
                 report["samples"].append({"run":run+1,"build":name,"scenes":scenes})
                 print(name,run+1,{k:v["paint"] for k,v in scenes.items()},flush=True)
         browser.close()

@@ -42,11 +42,11 @@ test('all passports preserve each named direction, trace the actual operating bo
 });
 
 test('diesel hydrotreating traces net feed and H2S but cannot determine recycle compressor flow or reactor-side stream temperatures',()=>{
-  const {report,outputs}=run('card:2.04',100,'high',{distillate:{sulfurWtPct:1.55}});
+  const {report,outputs,consumed}=run('card:2.04',100,'high',{distillate:{sulfurWtPct:1.55}});
   const r=report.equipment.find(e=>e.id==='r');
   const fresh=report.lines.find(l=>l.name==='Подпитка H₂'),hot=segment(report,'f','r'),recycle=segment(report,'c','r');
   near(fresh.tph,.5);assert.equal(fresh.pressureBar,1.01325);
-  near(hot.tracedTph,100.5);assert.equal(hot.tph,null);assert.equal(hot.temperatureC,null);
+  assert.ok(consumed.distillate.tph<100);near(hot.tracedTph,consumed.distillate.tph+.5);assert.equal(hot.tph,null);assert.equal(hot.temperatureC,null);
   assert.deepEqual(hot.components.map(c=>c.material).sort(),['distillate','hydrogen']);
   assert.equal(recycle.basis,'unknown');assert.equal(recycle.tracedTph,null);
   assert.equal(r.operatingPoint.temperatureC,processes['card:2.04'].modes.high.temperatureC);

@@ -4,7 +4,7 @@
 import {postMoney,availableFunds} from './game-money.mjs';
 import {recordProcessing,recordTransaction} from './game-ledger.mjs';
 import {receivedMaterial} from './feed-services.mjs';
-import {rekeyAssay,inventoryQuality,receiveQuality,rawQuality,productQuality,mixedAssay,supplyQuality,passport} from './game-transport.mjs';
+import {rekeyAssay,inventoryQuality,receiveQuality,rawQuality,productQuality,mixedAssay,supplyQuality,passport,changingAssay} from './game-transport.mjs';
 import {processWork} from './game-transport-process.mjs';
 import {saleOffer} from './game-transport-market.mjs';
 import {startSampling,sampledSales,sampledReaction,sampledOffsite,sampleAssay} from './game-transport-sample.mjs';
@@ -112,6 +112,7 @@ function profile(net,start,end,prev,period,allowStorage) {
     if(amount>1e-12) {
       const c={...tx,amount};
       if(tx.recipe){
+        c.limit=Math.min(c.limit,tx.node.nominalRate*(processWork(tx.node)?.maxLoadFraction??1));
         const measured=sampledReaction(tx.node);
         c.recipe=measured?.recipe??tx.node.recipe;
         c.energy=measured?.energy;
@@ -182,14 +183,8 @@ function profile(net,start,end,prev,period,allowStorage) {
   // Reject startup and unstable measurements. A sample with no boundary flow
   // can still be a slug progressing through a long pipeline.
   const scale=Math.max(1e-9,gross);
-  const changingQuality=net.stores.some((s,j)=>s.indices.some((m,k)=>{
-    const a=start.samples[j][k], b=end.samples[j][k];
-    if(!a || !b || a===b)return false;
-    return Math.abs(a.sulfurWtPct-b.sulfurWtPct)>.002*Math.max(.001,a.sulfurWtPct,b.sulfurWtPct)
-      || Math.abs(a.ron-b.ron)>.05 || Math.abs(a.cetane-b.cetane)>.05
-      || a.tbpFractions && b.tbpFractions && a.tbpFractions.some((v,i)=>Math.abs(v-b.tbpFractions[i])>.001);
-
-  }));
+  const changingQuality=net.stores.some((s,j)=>s.indices.some((m,k)=>
+    changingAssay(start.samples[j][k],end.samples[j][k])));
   const transfers=fittedPipeFlows(net,columns,start,end,period),reachable=transfers!==null;
   return {columns,changes,drift,period,reachable,transfers,changingQuality,distortion:distortion/scale,unsettled:Math.max(0,moving-measuredNet)/scale,
     travel:end.travel.map((v,i)=>v-start.travel[i]),

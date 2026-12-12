@@ -1,13 +1,13 @@
 // Run from any directory with Node: node scripts/compare-diesel-strategies.mjs
 // Two identical copies of the running 5 Mt/y starter use one external delivery
-// of clean diesel plus the actual product stream from the site's HDS/dewaxer.
+// of a higher-sulfur diesel component plus the actual product stream from the site's HDS/dewaxer.
 import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
 import {buildGroup,connect,createWorld,setProductParkStrategy,setSourceQuality,step,totals} from '../engine.mjs';
 import {M} from '../scenario-data.mjs';
 
 const warmupSeconds=2400,measuredSeconds=1200;
-const purchasedTph=100,assay={sulfurWtPct:.0003,cetane:62,densityKgM3:812};
+const purchasedTph=100,assay={sulfurWtPct:.002,cetane:49,densityKgM3:845};
 function groupNode(world,group,key){
   const n=world.nodes.find(n=>n.groupId===group.id&&n.key===key);
   assert.ok(n,group.type+'.'+key);

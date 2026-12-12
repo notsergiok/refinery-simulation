@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {materials,processes} from './catalog.mjs';
 import {enthalpyKJkg,thermalProperties} from './energy-properties.mjs';
-import {makeStream,mixStreams,transform} from './quality.mjs';
+import {makeStream,mixStreams,transform,processCharge} from './quality.mjs';
 
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8*Math.max(1,Math.abs(b)),a+' ≠ '+b);
 const plant=id=>processes['card:'+id];
@@ -13,7 +13,7 @@ test('all catalog grades have a validated reference and every train closes on ma
   for(const key of Object.keys(materials)) assert.ok(makeStream(key,1).densityKgM3>0,key);
   let count=0;
   for(const p of Object.values(processes))for(const mode of Object.values(p.modes)) {
-    const feeds=charge(p,17.35),r=transform(p,feeds,mode);
+    const feeds=processCharge(p,{},mode,17.35),r=transform(p,feeds,mode);
     near(r.primaryTph,17.35);near(r.massInTph,r.massOutTph);near(r.sulfurInTph,r.sulfurOutTph);
     for(const s of Object.values(r.outputs)){assert.ok(s.sulfurWtPct>=0&&s.sulfurWtPct<=100);assert.ok(s.tph>=0);}
     count++;
@@ -45,9 +45,11 @@ test('partial feed, clean and sulfur-rich HDS, and downstream Claus conserve bot
   const p=plant('2.04'),feeds=charge(p);
   feeds.distillate=makeStream('distillate',120,{sulfurWtPct:1.55});
   const low=transform(p,feeds,p.modes.low),high=transform(p,feeds,p.modes.high);
-  near(high.consumed.distillate.tph,100);near(high.remaining.distillate.tph,20);
+  near(high.consumed.distillate.tph,500/high.hydrotreating.hydrogenKgPerT);
+  near(high.remaining.distillate.tph,120-high.primaryTph);
+  assert.ok(high.primaryTph<low.primaryTph);
   assert.ok(high.outputs.sweetDiesel.sulfurWtPct<low.outputs.sweetDiesel.sulfurWtPct);
-  assert.ok(high.outputs.acidGas.tph>low.outputs.acidGas.tph);
+  assert.ok(high.outputs.acidGas.tph/high.primaryTph>low.outputs.acidGas.tph/low.primaryTph);
   near(high.outputs.acidGas.sulfurWtPct,3200/34);
   const claus=plant('2.12'),feed=high.outputs.acidGas;
   const recovery=transform(claus,{acidGas:feed,air:makeStream('air',feed.tph*claus.inputs.air)});

@@ -7,8 +7,8 @@ function element(tag,text){
   if(text!=null)node.textContent=text;
   return node;
 }
-const verbs={build:'Выбрать для строительства',connect:'Проверить соединение',inspect:'Открыть установку',mode:'Применить режим'};
-const callbacks={build:'onBuild',connect:'onConnect',inspect:'onInspect',mode:'onMode'};
+const verbs={repair:'Обеспечить отвод',build:'Выбрать для строительства',connect:'Проверить соединение',inspect:'Открыть установку',mode:'Применить режим'};
+const callbacks={repair:'onRepair',build:'onBuild',connect:'onConnect',inspect:'onInspect',mode:'onMode'};
 const css=`
 .game-advisor{margin:9px 0;padding:9px 11px;border:1px solid var(--line);border-radius:6px;color:var(--text);min-width:0}
 .game-advisor summary{cursor:pointer;color:var(--accent,var(--body));font-size:13px;font-weight:600}
@@ -38,7 +38,7 @@ export function mountGameAdvisor(container,world,options={}){
     pending=null;
     if(!box.open || box.parentNode!==container || !container.isConnected)return;
     try{
-      const answer=gameAdvice(options.measurements?.()??world,options.groupId??null),frag=document.createDocumentFragment();
+      const answer=gameAdvice(world,options.groupId??null,options.measurements?.()??world),frag=document.createDocumentFragment();
       for(const row of answer.rows){
         const article=element('article');article.className='advisor-row';
         const tag=element('small',row.origin+(Number.isFinite(row.cost)?' · '+amount.format(row.cost)+' ₽':''));
@@ -51,7 +51,7 @@ export function mountGameAdvisor(container,world,options={}){
             if(action.kind==='connect'){
               if(!routeIsValid(action)){status.textContent='Доступные порты изменились. Обновите варианты.';return;}
               handler({...action,kind:action.routeKind});
-            }else if(action.kind==='build')handler(action.type);
+            }else if(action.kind==='build')handler(action.type,action.capacityTph);
             else if(action.kind==='mode')handler(action.groupId,action.mode);
             else handler(action.groupId);
           };

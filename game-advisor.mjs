@@ -1,3 +1,4 @@
+import {formatDaily} from './capacity-units.mjs';
 import {availableFunds} from './game-money.mjs';
 import {receivedMaterial} from './feed-services.mjs';
 import {GROUP_TYPES, connectionOptions, effectiveGroupOnline, getOperatingCase, inventoryQuality, isNodeOnline, portMaterials} from './engine.mjs';
@@ -7,14 +8,15 @@ import {recommendNext,recommendAfter} from './model/planning.mjs';
 import {makeStream,mixStreams} from './model/quality.mjs';
 import {quoteSale} from './game-market.mjs';
 import {inspectProductPark} from './game-product-park.mjs';
-import {planProcessRoutes,planBackupFeeds,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
+import {availableRouteGroups,planProcessRoutes,planBackupFeeds} from './process-routing.mjs';
+import {planOutletRepair} from './game-outlet-repair.mjs';
+import {constructionDuties,immediateRoute,initialChoices,missingFeeds,newProcesses} from './game-advisor-design.mjs';
 
 const EPS=1e-6;
 const hour=3600;
 const keys=Object.keys(M).sort((a,b)=>M[a]-M[b]);
 const fmt=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const money=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
-const tph=n=>`${fmt.format(n)} т/ч`;
 const nonnegative=x=>Number.isFinite(x)?Math.max(0,x):0;
 const add=(pool,key,x)=>{pool[key]=(pool[key]??0)+x;};
 const rows=Object.entries;
@@ -41,14 +43,6 @@ function measuredUse(node,material,side){
   if(node.process==='source')return side==='outputs' && node.outputs[0]===material?node.rate*hour:0;
   if(node.process==='sale'||node.process==='sink')return side==='inputs'&&node.inputs.length===1&&node.inputs[0]===material?node.rate*hour:0;
   return (node.recipe?.[side]?.find(([i])=>i===material)?.[1]??0)*node.rate*hour;
-}
-function capImports(state){
-  const caps={};
-  for(const key of keys){
-    const spec=GROUP_TYPES['import:'+key];
-    if(spec)caps[key]=(state.supply[key]??0)+spec.nominalRate*hour;
-  }
-  return caps;
 }
 function groupsOf(world){
   const byNode=new Map(),members=new Map();
@@ -169,167 +163,34 @@ function installedBasis(raw,mode,qualities){
     if(!c)return null;
     return {inputs:Object.fromEntries(c.inputs.map(([i,x])=>[keys[i],makeStream(keys[i],x,qualities[keys[i]])])),
       outputs:Object.fromEntries(c.outputs.map(([i,x])=>[keys[i],makeStream(keys[i],x,c.outputQuality[i])])),
-      duty:c.energy};
+      duty:c.energy,maxLoadFraction:c.hydrotreating?.maxLoadFraction};
   }catch(error){
     if(!(error instanceof RangeError)||!error.message.includes('баланс физически несовместим'))throw error;
     return {inputs:{},outputs:{},duty:{},issues:[{side:'input',reason:error.message}]};
   }
 }
-function buildChoice(world,type,title,reason,origin,material=null){
-  const template=GROUP_TYPES[type];
-  if(!template||template.cost>availableFunds(world))return null;
-  return {title,reason,origin,material,action:{kind:'build',type},cost:template.cost};
-}
-function marketDetail(snapshot,material,owner){
-  const lots=snapshot.lots.filter(l=>l.stream.material===material && (!owner||l.id===owner));
-  const channels=new Map();
-  for(const {stream} of lots){
-    const quote=quoteSale(material,stream),key=quote.channel;
-    channels.set(key,(channels.get(key)??0)+stream.tph);
-  }
-  return [...channels].map(([label,rate])=>label+' — '+tph(rate)).join('. ');
-}
-function observedSource(snapshot,group,material){
-  const local=(snapshot.members.get(group)??[]).some(n=>portMaterials(n,'inputs').includes(M[material]));
-  return local && snapshot.transfers.some(f=>f.to===group && f.inputMaterial===material);
-}
-function pendingSupply(world,snapshot,material,target){
-  const i=M[material];
-  for(const g of world.groups){
-    const members=snapshot.members.get(g.id)??[];
-    if(!members.some(n=>n.process==='source' && n.outputs.includes(i) && isNodeOnline(world,n) && n.setting>0))continue;
-    for(const n of members){
-      if(!portMaterials(n,'outputs')?.includes(i) || !isNodeOnline(world,n) || !n.setting)continue;
-      const assigned=world.edges.filter(e=>!e.groupId && e.from===n.id && e.materials?.includes(i));
-      if(!assigned.length || target && assigned.some(e=>snapshot.byNode.get(e.to)?.groupId===target))return true;
-    }
-  }
-  return false;
-}
-function existingOfftake(world,snapshot,focus,material){
-  const origins=snapshot.lots.filter(l=>l.stream.material===material && (!focus||l.id===focus)).map(l=>snapshot.owners.get(l.id)??l.id);
-  const reachable=new Set(origins),queue=[...reachable];
-  for(let j=0;j<queue.length;j++){
-    for(const f of snapshot.transfers){
-      if(f.from!==queue[j]||f.material!==material||reachable.has(f.to))continue;
-      queue.push(f.to);reachable.add(f.to);
-    }
-  }
-  for(const id of reachable){
-    const sinks=(snapshot.members.get(id)??[]).filter(n=>(n.process==='sink'||n.process==='sale')&&n.inputs.includes(M[material])&&isNodeOnline(world,n));
-    const headroom=sinks.reduce((sum,n)=>sum+Math.max(0,n.nominalRate*n.setting-n.rate)*hour,0);
-    if(headroom>.01)return {id,label:snapshot.groups.get(id).label,headroom};
-  }
-  return null;
-}
-function rowForPlan(world,snapshot,rec){
-  const {kind,material,processId}=rec;
-  const target=snapshot.owners.get(rec.targetUnitId),supplier=snapshot.owners.get(rec.supplierUnitId);
-  const title=(prefix,key=material)=>prefix+' · '+(MATERIALS[M[key]]??key);
-  if(kind==='mode' && target){
-    // Changing a compound group's operating regime affects other live stages
-    // as well. A single-stage proposal cannot predict their joint result.
+function operationalChoice(snapshot,rec){
+  const target=snapshot.owners.get(rec.targetUnitId);
+  if(!target)return null;
+  if(rec.kind==='mode'){
+    // A single stage cannot predict a regime change for a coupled complex.
     if(snapshot.byGroup.get(target)?.length!==1)return null;
     return {title:'Изменить технологический режим',reason:rec.reason,origin:'Модель режима',action:{kind:'mode',groupId:target,mode:rec.mode}};
   }
-  if(kind==='commission'||kind==='quality')return target?{title:snapshot.groups.get(target).label,reason:rec.reason,
-    origin:'Состояние установки',action:{kind:'inspect',groupId:target}}:null;
-  if(kind==='import'||kind==='supply'){
-    if(target && !(snapshot.members.get(target)??[]).some(n=>portMaterials(n,'inputs').includes(M[material])))return null;
-    // A nameplate deficit in a regulated, fed installation is not itself a
-    // reason to purchase more feed. Show the real operating rate instead.
-    if(target && observedSource(snapshot,target,material))return null;
-  }
-  if(kind==='import'&&rec.rateTph>EPS){
-    if(pendingSupply(world,snapshot,material,target))return null;
-    const label=target?snapshot.groups.get(target).label:null;
-    return buildChoice(world,'import:'+material,title('Подвести сырьё'),(label?label+'. ':'')+
-      'Для целевой загрузки требуется дополнительно '+tph(rec.required)+'. Один узел поставки сможет дать до '+tph(rec.rateTph)+'.','Внешняя поставка',material);
-  }
-  if(kind==='process'||kind==='supply'){
-    if(supplier||!GROUP_TYPES[processId])return null;
-    return buildChoice(world,processId,GROUP_TYPES[processId].label,rec.reason,'Расчёт переработки',material);
-  }
-  if(kind==='dispatch'||kind==='offsite'){
-    if(!(rec.freeMaterialTph>.01))return null;
-    const type='dispatch:'+material, isSale=GROUP_TYPES[type]?.units.some(n=>n.process==='sale');
-    const quotes=isSale?marketDetail(snapshot,material,rec.targetUnitId):'Внешняя передача без выручки.';
-    const outlet=existingOfftake(world,snapshot,rec.targetUnitId,material);
-    if(outlet && outlet.headroom>=rec.freeMaterialTph)return {
-      title:title('Проверить отвод'),reason:'В выводном оборудовании накапливается '+tph(rec.freeMaterialTph)+'. Действующий маршрут ведёт в «'+outlet.label+'». Резерв отгрузочных аппаратов — '+tph(outlet.headroom)+'. '+quotes,
-      origin:'Измеренный поток',material,action:{kind:'inspect',groupId:outlet.id}
-    };
-    return buildChoice(world,type,title(isSale?'Отвод продукции':'Передать на обработку'),
-      'На доступных выводах накапливается '+tph(rec.freeMaterialTph)+'. '+quotes,'Измеренный поток',material);
-  }
-  if(kind==='storage' && rec.freeMaterialTph>.01){
-    // Only propose physical storage which accepts the grade at an external port.
-    const type=['primaryStorage','intermediate','tank','finishedDieselPark'].find(t=>{
-      const spec=GROUP_TYPES[t];
-      return spec?.units.some(n=>spec.ports.inputs.includes(n.key) && n.inputs?.includes(M[material]));
-    });
-    if(!type || world.groups.some(g=>g.type===type))return null;
-    return buildChoice(world,type,title('Буфер для продукта'),'Прирост '+tph(rec.freeMaterialTph)+'. За '+rec.hours+
-      ' ч потребуется '+fmt.format(rec.capacityTonnes)+' т свободного места.','Измеренный поток',material);
-  }
+  if(rec.kind==='quality')return {title:snapshot.groups.get(target).label,reason:rec.reason,
+    origin:'Состояние установки',action:{kind:'inspect',groupId:target}};
   return null;
 }
 function routeChoice(world,snapshot,plan,r,groupId){
   if(r.cost>availableFunds(world) || !connectionOptions(world,r.from.id,r.to.id,r.kind).includes(r.material))return null;
   const from=snapshot.groups.get(r.from.groupId),to=snapshot.groups.get(r.to.groupId);
-  const paths=from.label+' / '+r.from.label+' → '+to.label+' / '+r.to.label+'.'+(r.inputMaterial!==r.material?' Приём в составе потока «'+MATERIALS[r.inputMaterial]+'».':'');
+  const endpoint=(g,n)=>g.label+' ('+g.id+') / '+n.label+' ('+n.id+')';
+  const paths=endpoint(from,r.from)+' → '+endpoint(to,r.to)+'.'+(r.inputMaterial!==r.material?' Приём в составе потока «'+MATERIALS[r.inputMaterial]+'».':'');
   const shared=world.edges.some(e=>plan.diversions.includes(e.id)&&e.from===r.from.id&&e.materials.includes(r.material));
   return {title:'Подключить · '+MATERIALS[r.material],
-    reason:paths+' Оценка подачи '+tph(r.rate*hour)+'.'+(shared?' Потребуется отвести часть потока от действующей отгрузки.':''),
+    reason:paths+' Оценка подачи '+formatDaily(r.rate*hour)+'.'+(shared?' Потребуется отвести часть потока от действующей отгрузки.':''),
     origin:'Проект линии',cost:r.cost,material:keys[r.material],
-    action:{kind:'connect',groupId:groupId??to.id,from:r.from.id,to:r.to.id,material:r.material,routeKind:r.kind}};
-}
-// This alternative deliberately uses throughput already sold. Offer it under
-// a separate heading, preserving the existing allocations in the base state.
-function salesAlternative(world,snapshot,options){
-  if(!snapshot.sales.length)return null;
-  const offered=snapshot.sales.map(({id,stream})=>({id,stream:makeStream(stream.material,stream.tph*(1-DISPATCH_RESERVE_SHARE),stream)}));
-  const lots=[...snapshot.lots,...offered],quality=accumulateLots(lots);
-  const alt={...snapshot.state,lots,quality,surplus:Object.fromEntries(rows(quality).map(([m,s])=>[m,s.tph]))};
-  const offers=accumulateLots(offered);
-  const alternatives=[];
-  for(const rec of recommendNext(alt,options)){
-    if(rec.kind!=='process' || GROUP_TYPES[rec.processId]?.cost>availableFunds(world))continue;
-    const spec=gameProcessSpec(rec.processId);
-    if(!spec || !offers[spec.primary] || rec.qualityIssues.length)continue;
-    // Keep unavailable reagent make-up explicit. The output rate below is
-    // conditional on constructing those metered terminals and piping them.
-    const feed=spec.inputs,makeup={},sources={};
-    let rate=spec.nominalTph;
-    for(const [m,c] of rows(feed)){
-      if(!(c>0))continue;
-      const smallReagent=m!==spec.primary && c<.15 && GROUP_TYPES['import:'+m];
-      if(!smallReagent)rate=Math.min(rate,(alt.surplus[m]??0)/c);
-    }
-    if(rate<spec.nominalTph*spec.modes.normal.minLoad || rate<.01)continue;
-    for(const [m,c] of rows(feed)){
-      const delta=Math.max(0,c*rate-(snapshot.state.surplus[m]??0));
-      const diverted=Math.min(delta,offers[m]?.tph??0);
-      if(diverted>.001)sources[m]=diverted;
-      if(delta>diverted+.001)makeup[m]=delta-diverted;
-    }
-    if(!Object.keys(sources).length || Object.keys(makeup).length>2)continue;
-    if(rows(makeup).some(([m,v])=>v>(GROUP_TYPES['import:'+m]?.nominalRate??0)*hour))continue;
-    const missingCost=Object.keys(makeup).reduce((sum,m)=>sum+GROUP_TYPES['import:'+m].cost,0);
-    if(GROUP_TYPES[rec.processId].cost+missingCost>availableFunds(world))continue;
-    const diverted=Object.values(sources).reduce((a,b)=>a+b,0);
-    alternatives.push({rec,sources,makeup,rate,diverted});
-  }
-  alternatives.sort((a,b)=>Object.keys(a.makeup).length-Object.keys(b.makeup).length ||
-    b.diverted-a.diverted || a.rec.processId.localeCompare(b.rec.processId));
-  const best=alternatives[0];
-  if(!best)return null;
-  const list=q=>rows(q).map(([m,v])=>MATERIALS[M[m]]+' — '+tph(v)).join(', ');
-  const {rec,sources,makeup,rate}=best;
-  return buildChoice(world,rec.processId,GROUP_TYPES[rec.processId].label,'Перенаправить из текущей отгрузки '+list(sources)+'. '+
-    (Object.keys(makeup).length?'Дополнительно подвести '+list(makeup)+'. ':'')+
-    'При этих условиях подача основного сырья составит '+tph(rate)+'. Не менее 20% текущей отгрузки каждого сорта останется на продажу.','Вариант перераспределения',rec.material);
-
+    action:{kind:'connect',groupId:groupId??to.id,from:r.from.id,to:r.to.id,material:r.material,routeKind:r.kind,planned:groupId?'unit':'site'}};
 }
 function currentDeliveries(snapshot,groupId){
   // Already committed flows provide a navigable endpoint when a working
@@ -338,7 +199,7 @@ function currentDeliveries(snapshot,groupId){
     .sort((a,b)=>b.acceptedTph-a.acceptedTph);
   return deliveries.map(f=>{
     const recipient=snapshot.groups.get(f.to),s=f.sample,grade=MATERIALS[M[f.material]];
-    let reason='Получатель принимает '+tph(f.acceptedTph)+' действующей подачи.';
+    let reason='Получатель принимает '+formatDaily(f.acceptedTph)+' действующей подачи.';
     if(['diesel','finishedDiesel','gasoline'].includes(f.material) && s){
       const o=quoteSale(f.material,s);
       reason+=' По пробе линии: '+o.channel+', '+fmt.format(s.sulfurWtPct*10000)+' мг/кг серы, '+money.format(o.pricePerTonne)+' ₽/т.';
@@ -347,65 +208,72 @@ function currentDeliveries(snapshot,groupId){
   });
 }
 
-export function gameAdvice(world,groupId=null){
-  const snapshot=gamePlanningSnapshot(world),{state,byGroup,groups}=snapshot;
-  const group=groups.get(groupId),stages=byGroup.get(groupId)??[];
+function repairChoice(world,group,plan){
+  const repair=planOutletRepair(world,group);
+  if(repair.status!=='ready'||!repair.issues.length)return null;
+  // Connect the installed equipment first. A new receiving station may no
+  // longer be necessary when those lines have been commissioned.
+  if(repair.issues.some(p=>plan.routes.some(r=>r.from.id===p.nodeId&&r.material===p.material)))return null;
+  const grades=[...new Set(repair.issues.map(p=>MATERIALS[p.material]))];
+  return {title:'Обеспечить отвод продукции',origin:'Отгрузка и обработка',cost:repair.cost,
+    reason:grades.join(', ')+'. Новых узлов — '+repair.builds.length+', линий — '+repair.routes.length+'.',
+    action:{kind:'repair',groupId:group?.id??null}};
+}
+export function gameAdvice(world,groupId=null,measurements=world){
+  const group=world.groups.find(g=>g.id===groupId);
   if(groupId&&!group)return {rows:[],note:'Выбранная установка удалена.'};
   if(group?.qualitative)return {rows:[],note:'Для этого объекта не заданы количественные материальные потоки.'};
-  if(group&&!effectiveGroupOnline(world,group))return {rows:[],note:'Установка остановлена. После ввода в работу обновите рекомендации.'};
-  const options={installedProcesses:snapshot.installed,installedBasis,imports:capImports(state)};
-  const advice=stages.length?stages.flatMap(u=>recommendAfter(state,u.id,options)):recommendNext(state,options);
-  const plan=planProcessRoutes(world,group),items=[],seen=new Set();
+  if(group&&!availableRouteGroups(world).has(group.id))return {rows:[],note:'Установка остановлена. Проверьте оборудование и снабжение, затем обновите рекомендации.'};
+  if(measurements!==world && (measurements.groups.length!==world.groups.length ||
+    world.groups.some((g,i)=>measurements.groups[i].id!==g.id) || measurements.edges.length!==world.edges.length))measurements=world;
+  const items=[],seen=new Set();
   const take=row=>{
-    if(!row)return;
+    if(!row||items.length>=6)return;
     const a=row.action,key=[a.kind,a.type,a.groupId,a.from,a.to,a.material,a.mode].join('|');
     if(!seen.has(key)){seen.add(key);items.push(row);}
   };
-  if(!state.units.length && (!Object.keys(state.surplus).length || (state.supply.crude??0)>0)){
-    const first='card:1.01',spec=gameProcessSpec(first);
-    take(buildChoice(world,first,GROUP_TYPES[first].label,'Для начала подготовки нефти подведите '+Object.keys(spec.inputs).map(m=>MATERIALS[M[m]]).join(', ')+'.','Первичная переработка'));
-  }
-  const lines=plan.routes.map(r=>routeChoice(world,snapshot,plan,r,groupId)).filter(Boolean);
-  for(const r of lines.slice(0,group?3:2))take(r);
-  if(group){
-    const backup=planBackupFeeds(world,group).find(r=>r.cost<=availableFunds(world) && !lines.some(l=>l.action.to===r.to.id && l.action.material===r.material));
-    if(backup){
-      const supplier=snapshot.groups.get(backup.from.groupId);
-      take({title:'Резервная подача · '+MATERIALS[backup.material],origin:'Надёжность снабжения',material:keys[backup.material],cost:backup.cost,
-        reason:'При остановке основной подачи «'+supplier.label+'» сможет подать до '+tph(backup.rate*hour)+' на вход «'+backup.to.label+'».',
-        action:{kind:'connect',groupId:group.id,from:backup.from.id,to:backup.to.id,material:backup.material,routeKind:backup.kind,receiptPriority:'surplus'}});
+  if(!world.groups.length){
+    for(const r of initialChoices(world))take(r);
+  }else{
+    // Use measurements for operating and quality checks only. All changes to
+    // the topology are proposed against the actual editable design.
+    const snapshot=gamePlanningSnapshot(measurements),{state,byGroup}=snapshot;
+    const plan=planProcessRoutes(world,group),duties=constructionDuties(world,plan);
+    const lines=plan.routes.filter(r=>immediateRoute(duties,r))
+      .map(r=>routeChoice(world,snapshot,plan,r,groupId)).filter(Boolean);
+    for(const r of lines.slice(0,3))take(r);
+    for(const r of missingFeeds(world,group,duties))take(r);
+    if(items.length<6)take(repairChoice(world,group,plan));
+    if(items.length<6){
+      const stages=byGroup.get(groupId)??[];
+      if(group?stages.length:state.units.length){
+        const options={installedProcesses:snapshot.installed,installedBasis,operatingOnly:true};
+        const suggestions=group?stages.flatMap(u=>recommendAfter(state,u.id,options)):recommendNext(state,options);
+        for(const rec of suggestions)take(operationalChoice(snapshot,rec));
+      }
     }
+    const park=group && inspectProductPark(measurements,group.id,inventoryQuality);
+    if(park && park.strategy==='separate' && park.blend.stream){
+      take({title:'Дозировать две партии ДТ',origin:'Анализ запасов',
+        reason:'Доступна смесь '+fmt.format(park.blend.a)+' т из РВС-А и '+fmt.format(park.blend.b)+' т из РВС-Б. В смеси '+
+          fmt.format(park.blend.stream.sulfurWtPct*10000)+' мг/кг серы, ЦЧ '+fmt.format(park.blend.stream.cetane)+'. Выберите «Смешение до спецификации» в настройках парка.',
+        material:park.grade,action:{kind:'inspect',groupId:group.id}});
+    }
+    if(group && items.length<6){
+      const backup=planBackupFeeds(world,group).find(r=>r.cost<=availableFunds(world) &&
+        !plan.routes.some(l=>l.to.id===r.to.id && l.inputMaterial===r.inputMaterial));
+      if(backup){
+        const supplier=snapshot.groups.get(backup.from.groupId);
+        take({title:'Резервная подача · '+MATERIALS[backup.material],origin:'Надёжность снабжения',material:keys[backup.material],cost:backup.cost,
+          reason:'При остановке основной подачи «'+supplier.label+'» сможет подать до '+formatDaily(backup.rate*hour)+' на вход «'+backup.to.label+'».',
+          action:{kind:'connect',groupId:group.id,from:backup.from.id,to:backup.to.id,material:backup.material,routeKind:backup.kind,receiptPriority:'surplus',planned:'backup'}});
+      }
+    }
+    for(const r of lines.slice(3))take(r);
+    if(items.length<6)for(const r of newProcesses(world,group,duties))take(r);
+    if(groupId)for(const r of currentDeliveries(snapshot,groupId))take(r);
   }
-  const park=group && inspectProductPark(world,group.id,inventoryQuality);
-  if(park && park.strategy==='separate' && park.blend.stream){
-    take({title:'Дозировать две партии ДТ',origin:'Анализ запасов',
-      reason:'Доступна смесь '+fmt.format(park.blend.a)+' т из РВС-А и '+fmt.format(park.blend.b)+' т из РВС-Б. Расчёт: '+
-        fmt.format(park.blend.stream.sulfurWtPct*10000)+' мг/кг серы, ЦЧ '+fmt.format(park.blend.stream.cetane)+'. Выберите «Смешение до спецификации» в настройках парка.',
-      material:park.grade,action:{kind:'inspect',groupId:group.id}});
-  }
-  if(snapshot.sales.length && (!group || stages.some(u=>[...u.exportable].some(m=>snapshot.sales.some(l=>l.stream.material===m))))) {
-    const alternative=salesAlternative(world,snapshot,options);
-    if(!group || alternative && stages.some(u=>Object.keys(gameProcessSpec(alternative.action.type).inputs).some(m=>u.exportable.has(m))))take(alternative);
-  }
-
-  for(const r of advice){
-    if(items.length>=6)break;
-    if(r.kind==='import'&&plan.routes.some(l=>l.inputMaterial===M[r.material]&&l.to.groupId===snapshot.owners.get(r.targetUnitId)))continue;
-    // Sub-percent regulation ripples and conditional 0 t/h processes do not
-    // warrant new construction unless the site has a measurable feed.
-    if(r.kind==='process' && !(r.rateTph>.01) && !(r.startupCoverage>.1))continue;
-    if((r.kind==='import'||r.kind==='supply') && !(r.rateTph>.01))continue;
-    const converted=rowForPlan(world,snapshot,r);
-    if(converted)take(converted);
-  }
-  if(group && !stages.length && !lines.length && world.groups.some(g=>g.id!==group.id)){
-    // Informational advice for an infrastructure selection must remain local.
-    for(let i=items.length-1;i>=0;i--)if(items[i].material!=null &&
-      !(snapshot.members.get(group.id)??[]).some(n=>n.inputs.includes(M[items[i].material])||n.outputs.includes(M[items[i].material])||items[i].action.to===n.id))items.splice(i,1);
-  }
-  for(const r of lines.slice(group?3:2)){if(items.length>=6)break;take(r);}
-  if(groupId)for(const r of currentDeliveries(snapshot,groupId)){if(items.length>=6)break;take(r);}
-  const note=items.length?'Расходы приведены по последнему расчётному шагу. Варианты используют один и тот же доступный поток.':
+  const note=items.length?'Подключения учитывают занятые линии. Варианты строительства могут использовать одно и то же сырьё. Стоимость блока указана без внешних трубопроводов.':
     availableFunds(world)<=0?'Нет средств на доступные соединения и строительство.':'Сейчас доступных новых линий и обеспеченных вариантов строительства не найдено.';
   return {rows:items,note};
 }

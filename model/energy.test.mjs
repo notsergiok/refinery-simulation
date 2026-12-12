@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {energyBalance,specificEnergy} from './energy.mjs';
 import {processes} from './catalog.mjs';
-import {makeStream,transform} from './quality.mjs';
+import {makeStream,transform,processCharge} from './quality.mjs';
 
 const near=(a,b,tol=1e-9)=>assert.ok(Math.abs(a-b)<tol,`${a} vs ${b}`);
 const zeroLoss={heatLossFraction:0,heaterEfficiency:1,heatRecoveryFraction:1};
@@ -60,7 +60,7 @@ test('electrolyzer accounts for thermoneutral work, direct heating and cooling s
 test('all 57 working variants close the first law in each mode and scale linearly at fixed conditions',()=>{
   assert.equal(Object.keys(processes).length,57);
   for(const process of Object.values(processes))for(const m of Object.values(process.modes)){
-    const feeds=Object.fromEntries(Object.entries(process.inputs).map(([id,q])=>[id,makeStream(id,3*q)]));
+    const feeds=processCharge(process,{},m,3);
     const outputs=transform(process,feeds,m).outputs;
     const e=energyBalance(process,feeds,outputs,m),s=specificEnergy(process,m);
     for(const k of ['heatingMW','coolingMW','electricityMW','generatedMW','fuelMW','recoveredMW']){

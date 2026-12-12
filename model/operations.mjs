@@ -1,7 +1,7 @@
 // Dynamic operating model. Inventory and the cumulative ledgers use tonnes,
 // working rates use tonnes of primary feed per hour, and durations use hours.
 import {processes,sizeEquipment as catalogueSize} from './catalog.mjs';
-import {makeStream,mixStreams,transform} from './quality.mjs';
+import {makeStream,mixStreams,transform,processCharge} from './quality.mjs';
 import {energyBalance} from './energy.mjs';
 
 const EPS=1e-10;
@@ -259,25 +259,27 @@ function stopUnit(u,why){
 function stage(u,name,hours){u.phase=name;u.remainingHours=hours;}
 function operatingRate(state,u,available,h,left){
   const p=processes[u.process],mode=p.modes[u.mode],requested=u.installedTph*u.load,min=u.installedTph/u.trainCount*mode.minLoad;
-  const feedLimit=Math.min(...Object.entries(p.inputs).map(([m,q])=>state.tanks[u.inputs[m]].stockT/(q*h)));
+  const assays=Object.fromEntries(Object.keys(p.inputs).map(m=>[m,state.tanks[u.inputs[m]].quality]));
+  const charge=processCharge(p,assays,mode);
+  const feedLimit=Math.min(...Object.entries(charge).map(([m,s])=>state.tanks[u.inputs[m]].stockT/(s.tph*h)));
   const feedHours=feedLimit*h/requested;
   if(available<min-EPS||feedLimit<min-EPS)
     return {rate:0,min,requested,feedHours,reason:available<min-EPS?'equipment':'feed'};
-  const charge=Object.fromEntries(Object.entries(p.inputs).map(([m,q])=>[m,makeStream(m,q,state.tanks[u.inputs[m]].quality)]));
-  const yields=transform(p,charge,mode).outputs,thermal=energyBalance(p,charge,yields,mode);
+  const {outputs:yields,hydrotreating}=transform(p,charge,mode),thermal=energyBalance(p,charge,yields,mode);
+  const contactLimit=u.installedTph*(hydrotreating?.maxLoadFraction??mode.maxLoad);
   const deltas={};
   for(const [m,s] of Object.entries(yields))add(deltas,u.outputs[m],s.tph);
-  for(const [m,q] of Object.entries(p.inputs))add(deltas,u.inputs[m],-q);
+  for(const [m,s] of Object.entries(charge))add(deltas,u.inputs[m],-s.tph);
   let room=Infinity;
   for(const [id,q] of Object.entries(deltas))if(q>EPS){
     const t=state.tanks[id];room=Math.min(room,Math.max(0,t.capacityT-t.stockT)/(h*q));
   }
   const demand={electricityMW:Math.max(0,thermal.electricityMW-thermal.generatedMW),fuelMW:thermal.fuelMW,coolingMW:thermal.coolingMW};
   const utility=Math.min(Infinity,...resources.filter(r=>demand[r]>0).map(r=>left[r]/demand[r]));
-  let rate=Math.min(available,requested,feedLimit,room,utility);
+  let rate=Math.min(available,requested,feedLimit,room,utility,contactLimit);
   const reason=room<min-EPS?'storage':utility<min-EPS?'utilities':null;
   if(reason)rate=0;
-  return {rate,min,requested,feedHours,reason,yields,thermal};
+  return {rate,min,requested,feedHours,reason,yields,thermal,charge};
 }
 function unitTick(state,u,h,left,power){
   for(const m of u.equipment)settleMachine(m);
@@ -316,8 +318,8 @@ function unitTick(state,u,h,left,power){
         const dispatched=dispatchTrains(trains,rate,op.min,p.modes[u.mode].maxLoad);
         rate=dispatched.rate;active=dispatched.active;
         const mass=rate*h;
-        for(const [m,q] of Object.entries(p.inputs)){
-          const t=state.tanks[u.inputs[m]];
+        for(const [m,s] of Object.entries(op.charge)){
+          const q=s.tph,t=state.tanks[u.inputs[m]];
           t.stockT=Math.max(0,t.stockT-mass*q);add(u.consumedT,m,mass*q);
         }
         for(const [m,s] of Object.entries(op.yields)){

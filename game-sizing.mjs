@@ -1,3 +1,4 @@
+import {formatDaily} from './capacity-units.mjs';
 import {GROUP_TYPES} from './plant.mjs';
 import {processes,sizeEquipment} from './model/catalog.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
@@ -99,7 +100,7 @@ function quote(type,capacityTph){
   const options=sizingOptions(type);
   if(!options)return null;
   const q=capacityTph===undefined?options.defaultTph:capacityTph;
-  if(!Number.isFinite(q)||q<options.minTph||q>options.maxTph)throw new RangeError('Проектная подача должна составлять от 0,001 до 1 000 000 т/ч.');
+  if(!Number.isFinite(q)||q<options.minTph||q>options.maxTph)throw new RangeError('Проектная подача должна составлять от '+formatDaily(options.minTph)+' до '+formatDaily(options.maxTph)+'.');
   const base=GROUP_TYPES[type],ref=standardLayout(type),d=q===options.defaultTph?ref:layout(type,q);
   // Count each installed position once. A duplicated half-size train does
   // not cost the same as a single train at double diameter. Calibrate the

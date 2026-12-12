@@ -1,6 +1,7 @@
+import {formatDaily} from './capacity-units.mjs';
 import {availableFunds} from './game-money.mjs';
 import {feedServiceReason,intakeMaterial,receivedMaterial} from './feed-services.mjs';
-import {planProcessRoutes,applyProcessRoutes,planBackupFeeds,connectBackupFeed,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
+import {availableRouteGroups,planProcessRoutes,applyProcessRoutes,applyAdvisedRoute,planBackupFeeds,connectBackupFeed,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
 import { GROUP_TYPES, MATERIALS, MATERIAL_PHASES, connectionOptions, connect, redirectMaterial, removeEdge, lineCost, portMaterials } from './engine.mjs';
 
 const lineLabels = {gas:'Газопровод', liquid:'Жидкостная линия', heavy:'Линия тяжёлого продукта', solid:'Транспорт твёрдого продукта'};
@@ -21,13 +22,17 @@ function portNodes(world,group,direction) {
 }
 
 export function possibleRoutes(world,group,incoming,direct) {
+  if(direct)incoming=false;
   const local=incoming?'inputs':'outputs', remote=incoming?'outputs':'inputs';
   const ends=direct ? [direct.from] : portNodes(world,group,local);
   const others=direct ? [direct.to] : world.groups.filter(g=>g.id!==group.id&&!g.qualitative).flatMap(g=>portNodes(world,g,remote));
   const options=[];
+  const available=availableRouteGroups(world);
+  const active=new Set(world.nodes.filter(n=>n.process!=='design' && n.setting>0 && n.online!==false && (!n.groupId||available.has(n.groupId))).map(n=>n.id));
   for(const a of ends){
     for(const b of others){
       const from=incoming?b:a, to=incoming?a:b;
+      if(!active.has(from.id) || !active.has(to.id))continue;
       const inputPorts=from.groupId===to.groupId?to.inputs:portMaterials(to,'inputs');
       const offered=from.groupId===to.groupId?from.outputs:portMaterials(from,'outputs');
       for(const i of offered){
@@ -40,7 +45,15 @@ export function possibleRoutes(world,group,incoming,direct) {
       }
     }
   }
-  return options;
+  // Keep legitimate parallel and reserve lines selectable, but list open
+  // ports before branches and exact grades before substitutions.
+  const used=new Set();
+  for(const e of world.edges)if(!e.groupId)for(const m of e.materials??[]){
+    used.add('out:'+e.from+':'+m);used.add('in:'+e.to+':'+receivedMaterial(e,m));
+  }
+  const rank=r=>4*used.has('in:'+r.to.id+':'+r.inputMaterial)+
+    2*used.has('out:'+r.from.id+':'+r.i)+Number(r.inputMaterial!==r.i);
+  return options.sort((a,b)=>rank(a)-rank(b));
 }
 
 // Bulk wiring is available for distinct, unambiguous streams between the same
@@ -52,7 +65,10 @@ export function unambiguousRoutes(world, options, remoteId) {
     routes.push(route);byMaterial.set(route.i,routes);
   }
   return [...byMaterial.values()].filter(routes=>routes.length===1).map(([route])=>route)
-    .filter(route=>!world.edges.some(edge=>!edge.groupId && edge.from===route.from.id && edge.materials.includes(route.i)));
+    .filter(route=>!options.some(r=>r!==route && r.b.groupId===remoteId && r.to===route.to && r.inputMaterial===route.inputMaterial))
+    .filter(route=>!world.edges.some(e=>!e.groupId &&
+      ((e.from===route.from.id && e.materials.includes(route.i)) ||
+       (e.to===route.to.id && e.materials.some(m=>receivedMaterial(e,m)===route.inputMaterial)))));
 }
 
 function populate(select,pairs) {
@@ -87,7 +103,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
   if(!direct && !previousLine){
     const button=byId('auto-connect-process'),status=byId('auto-connect-description');
     const proposed=planProcessRoutes(world,group);
-    button.disabled=proposed.status==='none'||proposed.status==='offline';
+    button.disabled=proposed.status!=='ready';
     status.textContent=autoRouteMessage(proposed);
     button.onclick=()=>{
       try{
@@ -108,7 +124,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
       const select=document.createElement('select');select.setAttribute('aria-label','Поставщик резервной подачи и получатель');
       for(const [i,r] of choices.entries()){
         const producer=world.groups.find(g=>g.id===r.from.groupId);
-        select.add(new Option(MATERIALS[r.material]+' · '+producer.label+' ('+producer.id+') → '+r.to.label+' · до '+format.format(r.rate*3600)+' т/ч',String(i)));
+        select.add(new Option(MATERIALS[r.material]+' · '+producer.label+' ('+producer.id+') → '+r.to.label+' · до '+formatDaily(r.rate*3600),String(i)));
       }
       const button=document.createElement('button');
       const refresh=()=>{const r=choices[Number(select.value)];button.textContent='Проложить резервную линию · '+format.format(r.cost)+' ₽';button.disabled=availableFunds(world)<r.cost;};
@@ -232,12 +248,15 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     const cost=lineCost(route.from,route.to);
     description.textContent=(previousLine?'Замена линии '+previousLine.id+'. ':'')+endpoint(route.from)+' → '+endpoint(route.to)+'. '+(lineLabels[route.kind] || 'Линия')+' · '+format.format(cost)+' ₽';
     if(previousLine) action.textContent='Перенаправить поток';
-    else if(world.edges.some(edge=>!edge.groupId && edge.from===route.from.id && edge.materials.includes(route.i)))
+    else if(direct?.planned && direct.planned!=='backup')
+      description.textContent+=' Подача и приоритет рассчитываются по доступному сырью и потребности получателя.';
+    else if(!direct?.planned && world.edges.some(edge=>!edge.groupId && edge.from===route.from.id && edge.materials.includes(route.i)))
       description.textContent+=' У источника уже есть получатель. Новая линия разделит поток между выходами.';
     if(route.inputMaterial!==route.i)description.textContent+=' Приём как «'+MATERIALS[route.inputMaterial]+'». '+feedServiceReason(route.to,route.i,route.inputMaterial);
     const feeders=world.edges.filter(e=>!e.groupId && e.to===route.to.id && e.materials?.some(m=>receivedMaterial(e,m)===route.inputMaterial));
     const metered=feeders.every(e=>e.materials.length===1);
-    byId('receipt-choice').hidden=Boolean(previousLine) || !feeders.length || !metered;
+    byId('receipt-choice').hidden=Boolean(previousLine || direct?.planned) || !feeders.length || !metered;
+    if(direct?.planned==='backup')description.textContent+=' Резервная ветвь сработает при недостатке основной подачи.';
     if(feeders.length && !previousLine)description.textContent+=metered?
       ' К этому входу уже подведена независимая линия. Совместные подачи делят приём, резерв покрывает его свободную часть.':
       ' На этот вход также подаётся многокомпонентный поток. Новая линия добавит выбранный сорт.';
@@ -265,6 +284,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
       }
       beforeChange();
       const edge=previousLine?redirectMaterial(world,previousLine.id,route.i,route.to.id,route.kind):
+        direct?.planned?applyAdvisedRoute(world,group.id,route,direct.planned):
         connect(world,route.from.id,route.to.id,route.kind,[route.i],byId('receipt-choice').hidden?{}:{receiptPriority:byId('receipt-priority').value});
       edge.label=MATERIALS[route.i];editor.replaceEdgeId=null;
       onConnected(edge,previousLine?'Перенаправлено':'Подключено');

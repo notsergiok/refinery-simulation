@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Operate the integrated five-million-tonne demo from the normal browser UI.
 
+The desktop replay targets the legacy running clock and mutable counters.
+Use check-study.py for current forecasts. --mobile-width tests the current UI.
+
 Requires Playwright for Python plus a matching browser. Run for each engine:
   python3 scripts/playtest-integrated-model.py dist/index.html --browser chromium --output /tmp/refinery-integration
 
@@ -17,6 +20,7 @@ import runpy
 import time
 
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in, saved as wait_saved
 
 
 HELPERS = runpy.run_path(str(Path(__file__).with_name('playtest-from-scratch.py')))
@@ -30,6 +34,8 @@ SAVE_KEY = 'fraktsiya.world.urals-dual-avt-5mt-v1'
 
 def saved(page):
     from browser_saves import read_browser_save
+    if page.locator('#login-user').count():
+        wait_saved(page)
     data = read_browser_save(page, SAVE_KEY)
     assert data, 'Демонстрационная площадка не сохранилась'
     return data['world'], len(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8'))
@@ -255,7 +261,7 @@ def replay(page, output, result):
     ui = Operator(page, {'builds':[], 'connections':[], 'rerouted':[]})
     ui.pause(True)
     ui.click('#help')
-    assert '5 млн' in ui.text('#scenario-description'), ui.text('#scenario-description')
+    assert re.search(r'5\s*000 тыс\. т', ui.text('#scenario-description')), ui.text('#scenario-description')
     page.locator('#show-fps').check()
     ui.click('#help-dialog form button')
     result['overviewFrameReadout'] = rendered_map(ui)
@@ -295,9 +301,12 @@ def mobile_smoke(page, output, result):
     ui.pause(True)
     screens = {}
     for label,button in [('map','#scheme-tab'),('finance','#balance-tab'),('recommendations','#open-advisor')]:
+        if label == 'recommendations':
+            ui.click('#scheme-tab')
         ui.click(button)
         if label == 'finance':
-            page.locator('#period-ledger [data-ledger-kind]').select_option('year')
+            ui.click('[data-ledger-horizon="year"]')
+            page.locator('[data-ledger-check]').wait_for(timeout=120000)
         elif label == 'recommendations':
             page.locator('[data-advisor-results] .advisor-row').first.wait_for()
         dims = page.evaluate('''() => {
@@ -335,6 +344,8 @@ def main():
             page.route(URL,lambda route:route.fulfill(body=html,content_type='text/html; charset=utf-8'))
             launch = time.monotonic()
             page.goto(URL)
+            if page.locator('#login-user').count():
+                sign_in(page)
             report['navigationSeconds'] = round(time.monotonic()-launch,3)
             (mobile_smoke if args.mobile_width else replay)(page,output,report)
             assert not report['errors'], report['errors']

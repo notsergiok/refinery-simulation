@@ -14,8 +14,15 @@ test('Полная схема Urals. Независимые линии, каче
   assert.ok(plant.energy.coolingMW > 0 && plant.energy.fuelMW > 0 && plant.energy.electricityMW > 0);
   near(plant.energy.residualMW, 0);
   const state = planningState(scheme, plant);
-  near(state.surplus.finishedDiesel, plant.boundary.finishedDiesel.tph);
-  assert.deepEqual(state.quality.finishedDiesel, plant.boundary.finishedDiesel);
+  const delivered=plant.contracts.finishedDiesel.deliveredTph;
+  near(delivered,scheme.commitments.finishedDiesel);
+  near(plant.contracts.finishedDiesel.shortfallTph,0);
+  const low=solveFlowsheet(exampleSite({hdsMode:'low'}));
+  assert.ok(low.boundary.finishedDiesel.sulfurWtPct>.001);
+  near(low.contracts.finishedDiesel.deliveredTph,0);
+  near(low.contracts.finishedDiesel.shortfallTph,scheme.commitments.finishedDiesel);
+  near(state.surplus.finishedDiesel,plant.boundary.finishedDiesel.tph-delivered);
+  assert.deepEqual(state.quality.finishedDiesel,{...plant.boundary.finishedDiesel,tph:state.surplus.finishedDiesel});
 });
 test('Зависимость выходов ВТ и качества сырья ГО от assay и режима', () => {
   const a = solveFlowsheet(exampleSite({assay:'light'})), b = solveFlowsheet(exampleSite({assay:'heavy'}));

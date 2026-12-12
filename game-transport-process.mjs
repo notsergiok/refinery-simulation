@@ -80,7 +80,8 @@ function applyOperation(op,run,samples,ratio) {
     const dispatch=recipe.outputs.reduce((sum,[,v])=>sum+v,0);
     node.outputRateFactor=Math.max(part.designDispatch,dispatch);
     const owner=!base.coupled||base.primaryBasis>0;
-    working.set(node,{outputs:outputSamples,energy:owner?duties(run.energy):null});
+    working.set(node,{outputs:outputSamples,energy:owner?duties(run.energy):null,
+      maxLoadFraction:run.hydrotreating?.maxLoadFraction});
   }
   op.samples=samples;op.ratio=ratio;op.result=run;op.problem=null;
   op.nodes[0].calculationBasis={mode:run.mode,samples,ratio:ratio??null};

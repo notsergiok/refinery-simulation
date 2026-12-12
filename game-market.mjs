@@ -1,11 +1,13 @@
 // Scenario buyers at the plant gate. Sulfur is in mass percent, prices in RUB/t.
 // Road qualification below checks selected simulation properties, not certification.
 import {M,MATERIALS,PRICES} from './scenario-data.mjs';
+import {screeningLimits} from './model/product-standards.mjs';
 import {qualityChecks} from './model/specifications.mjs';
 
 const keys=Object.keys(M);
-export const DIESEL_SPEC=Object.freeze({sulfurWtPct:{max:.001},cetane:{min:51}});
-const GASOLINE_SPEC={sulfurWtPct:{max:.001},ron:{min:92}};
+export const DIESEL_SPEC=Object.freeze(screeningLimits('diesel-C'));
+const GASOLINE_SPEC=screeningLimits('ai-92');
+const GLOBAL_MARINE=screeningLimits('imo-global'),ECA_MARINE=screeningLimits('imo-eca');
 const dieselProducts=new Set(['diesel','finishedDiesel']);
 const jetComponents=new Set(['hefaJet','atjJet','ftKerosene']);
 const propertyRanges={sulfurWtPct:[0,100],cetane:[0,120],ron:[0,150],densityKgM3:[Number.MIN_VALUE,Infinity]};
@@ -25,7 +27,7 @@ export function quoteSale(material,stream) {
   }
   const base=PRICES[M[key]];
   const offer=(marketId,channel,eligible,pricePerTonne,reason)=>({marketId,channel,eligible,pricePerTonne,
-    basePricePerTonne:base,discountPercent:base?Math.round(100*(1-pricePerTonne/base)):0,reason,material:key,quality});
+    basePricePerTonne:base,...(key==='bunkerFuel'?{grade:eligible?'component':'off-spec'}:{}),discountPercent:base?Math.round(100*(1-pricePerTonne/base)):0,reason,material:key,quality});
   if(dieselProducts.has(key) || key==='gasoline'){
     const diesel=dieselProducts.has(key),spec=diesel?DIESEL_SPEC:GASOLINE_SPEC;
     const issues=qualityChecks({[key]:quality},{[key]:spec},'output');
@@ -33,7 +35,16 @@ export function quoteSale(material,stream) {
       diesel?'Промышленный дистиллят':'Промышленный бензиновый компонент',false,
       Math.round(base*(diesel?.72:.78)),issues.map(i=>i.reason).join(' · '));
     return offer(diesel?'roadDiesel':'roadGasoline',diesel?'Автомобильное ДТ':'Автомобильный бензин',true,
-      base,diesel?'Сера ≤ 10 ppm и цетановое число ≥ 51':'Сера ≤ 10 ppm и октановое число ≥ 92');
+      base,diesel?'ДТ летнее · S ≤ 10 мг/кг, ЦЧ ≥ 51, плотность 820–845 кг/м³ при 15 °C':'АИ-92 · S ≤ 10 мг/кг, ИОЧ ≥ 92, плотность 725–780 кг/м³ при 15 °C');
+  }
+  if(key==='bunkerFuel'){
+    const sulfur=quality.sulfurWtPct;
+    if(sulfur!=null&&sulfur<=ECA_MARINE.sulfurWtPct.max+1e-8)
+      return offer('marineECA','Судовое топливо · ECA',true,base,'Сера ≤ 0,10 % мас. по MARPOL VI');
+    if(sulfur!=null&&sulfur<=GLOBAL_MARINE.sulfurWtPct.max+1e-8)
+      return offer('marineGlobal','Судовое топливо · вне ECA',true,Math.round(base*.95),'Сера ≤ 0,50 % мас. по MARPOL VI');
+    return offer('marineFeed','Остаток на переработку',false,Math.round(base*.72),
+      sulfur==null?'Содержание серы неизвестно':'Сера выше 0,50 % мас. · требуется обработка или эквивалентная очистка выхлопа');
   }
   if(!base)return offer('offsite','Внешняя передача',true,0,'В сценарии передача без выручки');
   if(jetComponents.has(key))return offer('jetBlendComponent','Компонент авиационного топлива',true,base,

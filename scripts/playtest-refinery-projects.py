@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in, saved
 
 
 @contextmanager
@@ -38,6 +39,7 @@ def run(page, url):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(url)
+    sign_in(page)
     click = lambda selector: page.locator(selector).click()
     label = lambda selector: page.locator(selector).inner_text()
     page.wait_for_function("() => document.querySelector('#installation-select').options.length>2")
@@ -73,15 +75,27 @@ def run(page, url):
     click('#build-toggle')
     click('[data-build="avt"]')
     click('#place-config')
-    page.locator('#capacity-value').fill('1250')
-    page.locator('#capacity-value').dispatch_event('input')
+    day = page.locator('#capacity-value')
+    year = page.locator('#capacity-year')
+    assert day.input_value() == '7500' and year.input_value() == '2500'
+    page.locator('#capacity-preset').select_option(index=2)
+    assert day.input_value() == '15000' and year.input_value() == '5000'
+    day.fill('0')
+    assert page.locator('#capacity-confirm').is_disabled()
+    day.fill('12 001,5')
+    assert year.input_value().replace(',', '.') == '4000.5'
+    year.fill('10000')
+    assert day.input_value() == '30000'
+    assert 'т/сут' in label('#capacity-summary') and 'тыс. т/год' in label('#capacity-summary')
     assert page.locator('#capacity-equipment tbody tr').count()>4 and page.locator('#capacity-confirm').is_enabled()
     click('#capacity-confirm')
     click('#place-nearby')
     click('#finish-connections')
-    assert '1' in label('.size-passport summary')
+    passport = ''.join(label('.size-passport summary').split())
+    assert '30000т/сут' in passport and '10000тыс.т/год' in passport
     page.locator('.size-passport summary').click()
     assert page.locator('.size-passport tbody tr').count()>4
+    assert 'т/сут' in label('.size-passport tbody') and 'тыс. т/год' in label('.size-passport tbody')
     click('[data-period-report]')
     assert page.locator('[data-ledger-level]').input_value()=='installation'
     click('#scheme-tab')
@@ -105,6 +119,7 @@ def run(page, url):
     click('[data-remove-installation]')
     click('#remove-dialog button[value="remove"]')
     page.wait_for_function("n=>document.querySelector('#installation-select').options.length===n",arg=count-1)
+    saved(page)
     page.reload()
     page.wait_for_function("() => document.querySelector('#workspace-menu').textContent.includes('НПЗ на реке')")
     assert page.locator('#installation-select option').count()==count-1
@@ -116,12 +131,13 @@ def run(page, url):
     click('#site-delete-confirm')
     page.wait_for_function("() => document.querySelector('#open-demo').disabled && !document.querySelector('[aria-label=\"Удалить площадку «НПЗ на реке»\"]')")
     click('#workspace-dialog button[value="cancel"]')
+    saved(page)
     page.reload()
     page.wait_for_function("() => document.querySelector('#installation-select').options.length>3")
     click('#workspace-menu')
     assert page.locator('#site-list .site-choice').count()==2
     assert not errors, errors
-    print('Passed · day–year forecast and archive, 3 report levels, custom 1250 t/h, two header materials, create/delete and reload',flush=True)
+    print('Passed · day–year forecast and archive, 3 report levels, custom 30 000 t/d and 10 000 kt/y, two header materials, create/delete and reload',flush=True)
 
 
 if __name__=='__main__':

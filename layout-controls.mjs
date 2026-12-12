@@ -1,5 +1,7 @@
 import {optimizeScheme, applySchemeLayout, captureSchemeLayout, layoutSignature, canOptimizeScheme} from './scheme-optimizer.mjs';
 
+import {moveGroup} from './group-relocation.mjs';
+
 export function createLayoutControls(getWorld, refreshMap) {
   const arrange = document.getElementById('arrange-layout');
   const cancel = document.getElementById('cancel-layout');
@@ -24,6 +26,8 @@ export function createLayoutControls(getWorld, refreshMap) {
     arrange.title = canArrange ? 'Упорядочить установки, аппараты и линии' : 'Для компоновки нужны хотя бы два объекта';
     cancel.hidden = !job;
     undo.hidden = !previous || !!job;
+    undo.title = previous?.manual?'Вернуть установку на прежнее место':'Вернуть прежнюю компоновку';
+    undo.setAttribute('aria-label',previous?.manual?'Отменить перемещение установки':'Отменить компоновку');
   }
 
   function cancelJob(message = '') {
@@ -97,9 +101,10 @@ export function createLayoutControls(getWorld, refreshMap) {
     if (!previous || job) return;
     try {
       applySchemeLayout(getWorld(),previous.geometry);
+      const {manual}=previous;
       previous = null;
-      refreshMap();
-      showStatus('Прежняя компоновка восстановлена',true);
+      refreshMap(undefined,manual);
+      showStatus(manual?'Установка возвращена на прежнее место':'Прежняя компоновка восстановлена',true);
       updateButtons();
       arrange.focus();
     } catch (error) {
@@ -111,6 +116,17 @@ export function createLayoutControls(getWorld, refreshMap) {
   return {
     topologyChanged,
     cancel:cancelJob,
+    relocate(id,x,y) {
+      const world=getWorld();
+      const geometry=captureSchemeLayout(world);
+      if(!moveGroup(world,id,x,y))return false;
+      cancelJob();
+      previous={world,signature:layoutSignature(world),geometry,manual:true};
+      showStatus('');
+      updateButtons();
+      refreshMap(undefined,true);
+      return true;
+    },
     reset() {
       cancelJob();
       previous = null;

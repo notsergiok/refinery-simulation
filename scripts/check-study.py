@@ -4,6 +4,7 @@ import re
 import time
 
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in, saved
 
 
 def number(label):
@@ -15,6 +16,7 @@ def check(page, url, full_replay):
     page.on('pageerror', lambda exc: errors.append(str(exc)))
     started = time.monotonic()
     response = page.goto(url)
+    sign_in(page)
     assert response.ok, response.status
     read = lambda selector: page.locator(selector).text_content()
     click = lambda selector: page.locator(selector).click()
@@ -69,20 +71,23 @@ def check(page, url, full_replay):
     assert 'Urals' not in read('#inspector .identity')
     assert page.locator('#feed-assay').input_value() == 'urals'
     click('#inspector .apparatus-list button[data-object]:has-text("коммерческий учёт")')
-    assert page.locator('#intake-tph').input_value() == '625'
-    page.locator('#intake-tph').fill('375')
-    assert page.locator('#intake-mt').input_value() == '3'
-    page.locator('#intake-mt').fill('4')
-    assert page.locator('#intake-tph').input_value() == '500'
+    assert page.locator('#intake-day').input_value() == '15000'
+    assert page.locator('#intake-year').input_value() == '5000'
+    page.locator('#intake-day').fill('0')
+    assert page.locator('#intake-form button').is_disabled()
+    page.locator('#intake-day').fill('9000')
+    assert page.locator('#intake-year').input_value() == '3000'
+    page.locator('#intake-year').fill('4 000')
+    assert page.locator('#intake-day').input_value() == '12000'
     click('#intake-form button')
-    assert number(read('#intake-limit')) == 500
+    assert number(read('#intake-limit')) == 12000 and 'т/сут' in read('#intake-limit')
     ready()
     assert abs(number(read('#total-receipt'))-12000) < 1, read('#total-receipt')
     print('Resized', read('#intake-limit'), read('#total-receipt'), 'per day', read('#map-run-state'), flush=True)
     page.reload()
-    page.wait_for_function("document.querySelector('#intake-limit').textContent.includes('500')")
+    page.wait_for_function(r"document.querySelector('#intake-limit').textContent.replace(/\D/g,'') === '12000'")
     click('#open-intake')
-    assert page.locator('#intake-mt').input_value() == '4'
+    assert page.locator('#intake-year').input_value() == '4000'
     assert page.locator('#time-duration').input_value() == '60'
     ready()
     assert abs(number(read('#total-receipt'))-12000) < 1

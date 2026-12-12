@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Play the process-network release via its ordinary GUI in a new browser session.
 
+This historical scenario expects the previous downstream suggestions and
+running simulation. Its operating phase needs migration to the forecast model.
+Current construction and shipment checks are in playtest-from-scratch.py.
+
 Pass --previous V4.html to make two genuine old saves in the same browser origin
 before loading the new standalone. No world objects or saved states are injected.
 Evidence is written outside the repo to the directory passed to --output.
@@ -19,6 +23,7 @@ import runpy
 import time
 
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in, saved as wait_saved
 
 
 HELPERS = runpy.run_path(str(Path(__file__).with_name('playtest-from-scratch.py')))
@@ -33,6 +38,8 @@ from browser_saves import read_browser_save
 
 def record(page, site):
     """Read the game's normal save after a user action, solely for verification."""
+    if page.locator('#login-user').count():
+        wait_saved(page)
     return read_browser_save(page, KEY[site])
 
 
@@ -163,6 +170,8 @@ def game_page(browser, initial):
     content = [initial]
     page.route(URL, lambda route: route.fulfill(body=content[0], content_type='text/html; charset=utf-8'))
     page.goto(URL)
+    if page.locator('#login-user').count():
+        sign_in(page)
     ui = Operator(page, {'builds': [], 'connections': [], 'rerouted': []})
     return context, ui, content, errors
 
@@ -482,6 +491,8 @@ def main():
                 old, card, service, stopped = old_saves(ui)
                 content[0] = html
                 ui.page.reload()
+                if ui.page.locator('#login-user').count():
+                    sign_in(ui.page)
                 assert_no_old_library(ui.page)
                 report['migration'] = check_upgrade(ui, old, card, service, stopped, output)
                 assert not errors, errors

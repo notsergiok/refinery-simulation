@@ -723,8 +723,9 @@ function graph(world) {
 }
 
 function reactionLimit(node) {
-  if(processWork(node)?.blocked)return 0;
-  let extent=node.nominalRate*node.setting;
+  const active=processWork(node);
+  if(active?.blocked)return 0;
+  let extent=node.nominalRate*Math.min(node.setting,active?.maxLoadFraction??1);
   for (const [i,coefficient] of node.recipe.inputs) {
     if(coefficient<=0)continue;
     const raw=Math.max(0,node.stock[i]-(node.finished?.[i]??0));

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {M} from './scenario-data.mjs';
 import {processes} from './model/catalog.mjs';
-import {makeStream,transform} from './model/quality.mjs';
+import {makeStream,transform,processCharge} from './model/quality.mjs';
 import {SCENARIO_GROUPS} from './scenario-plant.mjs';
 import {gameProcessSpec,gameMaterialKey,calculateGameProcess} from './game-process.mjs';
 
@@ -20,7 +20,7 @@ function check(r,feeds={}){
 test('all 57 catalog groups use model-grade yields, stream quality and energy at all three operating modes',()=>{
   assert.equal(Object.keys(processes).length,57);
   for(const [type,p] of Object.entries(processes))for(const mode of ['low','normal','high']){
-    const expected=transform(p,Object.fromEntries(Object.entries(p.inputs).map(([m,q])=>[m,makeStream(m,q)])),p.modes[mode]);
+    const expected=transform(p,processCharge(p,{},p.modes[mode]),p.modes[mode]);
     const r=calculateGameProcess(type,'any-apparatus',{},mode); check(r);
     for(const [i,q] of r.outputs){near(expected.outputs[gameMaterialKey(i)].tph,q);near(expected.outputs[gameMaterialKey(i)].sulfurWtPct,r.outputQuality[i].sulfurWtPct);}
     near(r.energy.electricityMW,p.utilities.electricityKWhPerT/1000);
@@ -102,4 +102,36 @@ test('starter gasoline manifold doses available blend components and catalog ble
   assert.equal(new Map(catalog.inputs).get(M.isomerate),.5);
   assert.deepEqual(calculateGameProcess('blend','mixer',{},'normal',{inputRatios:{}}).inputs,
     calculateGameProcess('blend','mixer').inputs);
+});
+
+test('Product targets distinguish modeled yield changes from a change in conditions at fixed yield',async()=>{
+  const {operatingTarget}=await import('./game-operating-targets.mjs');
+  for(const spec of [...Object.values(processes),gameProcessSpec('diesel','dewax'),gameProcessSpec('utility','psa')]){
+    const cases=['low','normal','high'].map(mode=>operatingTarget(spec,mode));
+    assert.equal(new Set(cases.map(c=>c.label)).size,3,spec.id);
+    assert.ok(cases.every(c=>c.description.length>30),spec.id);
+  }
+  for(const mode of ['low','normal','high']){
+    const spec=gameProcessSpec('diesel','hds');
+    const h=calculateGameProcess('diesel','hds',{},mode);
+    assert.ok(operatingTarget(spec,mode).label.includes(String(h.hydrotreating.targetSulfurMgKg)));
+  }
+});
+
+test('Normal demo diesel reaches road sulfur, cetane and density thresholds after both reactors',async()=>{
+  const {createWorld,step,getOperatingCase,inventoryQuality,totals}=await import('./engine.mjs');
+  const w=createWorld();
+  step(w,1600);
+  const unit=key=>w.nodes.find(n=>n.type==='diesel'&&n.key===key);
+  const hds=getOperatingCase(w,unit('hds')).hydrotreating;
+  assert.ok(hds.targetAchieved);
+  const dewax=getOperatingCase(w,unit('dewax')).dewaxing;
+  assert.ok(dewax.hydrogenKgPerT>0&&dewax.dieselYieldPct<100);
+  const rack=w.nodes.find(n=>n.key==='dieselOut');
+  assert.ok(rack.rate>0);
+  const product=inventoryQuality(rack,M.diesel);
+  assert.ok(product.sulfurWtPct*10000<=10);
+  assert.ok(product.cetane>=51);
+  assert.ok(product.densityKgM3>=820&&product.densityKgM3<=845);
+  near(totals(w).error,0);
 });

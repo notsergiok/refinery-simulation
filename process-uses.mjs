@@ -1,6 +1,9 @@
 import {substituteFeeds} from './feed-services.mjs';
-import {GROUP_TYPES, portMaterials} from './engine.mjs';
-import {M, MATERIALS} from './scenario-data.mjs';
+import {GROUP_TYPES, effectiveGroupOnline} from './engine.mjs';
+import {planProcessRoutes} from './process-routing.mjs';
+import {constructionDuties,immediateRoute,newProcesses} from './game-advisor-design.mjs';
+import {formatDaily} from './capacity-units.mjs';
+import {MATERIALS} from './scenario-data.mjs';
 import {BUILTIN_BUILD_CLASSES, PROCESS_TYPES} from './process-catalog.mjs';
 import {escapeText} from './inspector-notes.mjs';
 
@@ -32,28 +35,47 @@ for(const [type,category] of Object.entries(BUILTIN_BUILD_CLASSES)){
   }
   for(const material of accepted)append(type,spec.label,material,service?'Заводская служба':'Вход установки');
 }
-const terminalByMaterial=new Map(Object.entries(M).map(([key,id])=>[id,'dispatch:'+key]));
 
 export function processUses(material,originType){
   const choices=new Map();
   for(const c of consumers.get(material)??[])if(c.type!==originType && (!choices.has(c.type)||!c.alternative))choices.set(c.type,c);
   return [...choices.values()];
 }
-function choiceButton(type,label,role){
-  return '<button data-build-process="'+escapeText(type)+'" title="Выбрать для строительства"><span>'+escapeText(label)+'</span><small>'+escapeText(role)+'</small></button>';
+
+function button(target,label,role){
+  return '<button '+target+'><span>'+escapeText(label)+'</span><small>'+escapeText(role)+'</small></button>';
 }
 
-export function renderProcessUses(group,nodes){
-  if(group.qualitative)return '';
-  const materials=new Set(nodes.flatMap(n=>portMaterials(n,'outputs')));
-  if(!materials.size)return '';
-  const rows=[];
-  for(const id of materials){
-    const choices=processUses(id,group.type);
-    const buttons=choices.map(c=>choiceButton(c.type,c.label,c.role));
-    const terminal=terminalByMaterial.get(id),spec=GROUP_TYPES[terminal];
-    if(spec)buttons.push(choiceButton(terminal,spec.reference,'Сдача за пределы НПЗ'));
-    if(buttons.length)rows.push('<details class="recipe"><summary>'+escapeText(MATERIALS[id])+'</summary><div class="apparatus-list">'+buttons.join('')+'</div></details>');
+export function renderProcessUses(group,nodes,world){
+  if(!world||group.qualitative||!effectiveGroupOnline(world,group))return '';
+  const outlets=new Set(nodes.filter(n=>n.outputs.length&&n.online!==false&&n.setting>0).map(n=>n.id));
+  if(!outlets.size)return '';
+  const owners=new Map(world.groups.map(g=>[g.id,g]));
+  const byNode=new Map(world.nodes.map(n=>[n.id,n]));
+  const byMaterial=new Map();
+  function append(m,key,content){
+    if(!byMaterial.has(m))byMaterial.set(m,new Map());
+    const choices=byMaterial.get(m);
+    if(!choices.has(key))choices.set(key,content);
   }
-  return rows.length?'<details class="recipe"><summary>Куда направить продукцию</summary><p class="quiet">Выберите получателя для строительства. Действующие установки можно связать автоподключением.</p>'+rows.join('')+'</details>':'';
+  function recipient(material,to,status){
+    const unit=owners.get(to?.groupId);
+    if(!unit||to.online===false||!to.setting||!effectiveGroupOnline(world,unit))return;
+    append(material,unit.id,button('data-object="'+escapeText(unit.id)+'"',unit.label,status+' · '+unit.id));
+  }
+  for(const edge of world.edges)if(!edge.groupId&&outlets.has(edge.from)){
+    for(const m of edge.materials??[])recipient(m,byNode.get(edge.to),'Подключено');
+  }
+  const plan=planProcessRoutes(world,group),duties=constructionDuties(world,plan);
+  for(const route of plan.routes)if(outlets.has(route.from.id)&&immediateRoute(duties,route))
+    recipient(route.material,route.to,'Можно подключить');
+  for(const proposal of newProcesses(world,group,duties)){
+    const {type,capacityTph}=proposal.action;
+    const target='data-build-process="'+escapeText(type)+'" data-capacity-tph="'+capacityTph+'" title="'+escapeText(proposal.reason)+'"';
+    const extra=proposal.missing?' · нужны дополнительные поставки':'';
+    append(proposal.sourceMaterial,type,button(target,proposal.title,'Построить · '+formatDaily(capacityTph)+extra));
+  }
+  const rows=[...byMaterial].map(([m,choices])=>'<details class="recipe"><summary>'+escapeText(MATERIALS[m])+
+    '</summary><div class="apparatus-list">'+[...choices.values()].join('')+'</div></details>');
+  return rows.length?'<details class="recipe"><summary>Куда направить продукцию</summary><p class="quiet">Откройте получателя на площадке или выберите новый процесс. Условия подачи приведены в рекомендациях.</p>'+rows.join('')+'</details>':'';
 }

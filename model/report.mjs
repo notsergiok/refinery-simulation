@@ -15,7 +15,7 @@ function cases() {
     ['Urals, жёсткий режим ГО',{hdsMode:'high'}],['Urals, поставка H₂ 0,1 т/ч',{hydrogenTph:.1}],
     ['Urals, отключение внешнего электричества',{utilities:{electricityMW:0}}],
   ];
-  return scenarios.map(([label,params])=>{const scheme=exampleSite(params);return {label,scheme,result:solveFlowsheet(scheme)};});
+  return scenarios.map(([label,params])=>{const scheme=exampleSite(params);return {label,scheme,params,result:solveFlowsheet(scheme)};});
 }
 export function renderResults(stats) {
   const runs=cases(), base=runs[0].result;
@@ -32,7 +32,18 @@ export function renderResults(stats) {
       fmt(r.energy.electricityMW),fmt(r.energy.fuelMW),fmt(r.energy.coolingMW)].join(' | ')+' |');
   }
   const contract=base.contracts.finishedDiesel;
-  lines.push('', 'В демонстрационном контракте заказано '+fmt(contract.targetTph,0)+' т/ч ДТ с серой до 10 мг/кг и цетановым числом от 51. При работе на Urals из '+fmt(base.boundary.finishedDiesel.tph)+' т/ч приготовленной смеси к поставке по этому контракту допускается '+fmt(contract.deliveredTph)+' т/ч. Изменение режима только одной гидроочистки даёт эффект, но для выполнения заказа нужно проверить также остальные компоненты смешения.');
+  const product=base.boundary.finishedDiesel;
+  lines.push('', 'По демонстрационному контракту заказано '+fmt(contract.targetTph,0)+' т/ч ДТ. Проверяются сера до 10 мг/кг, цетановое число от 51 и плотность 820–845 кг/м³. На Urals приготовлено '+fmt(product.tph)+' т/ч смеси, по контракту зарезервировано '+fmt(contract.deliveredTph)+' т/ч, остаётся '+fmt(product.tph-contract.deliveredTph)+' т/ч.', '',
+    '## Что меняет режим гидроочистки', '',
+    'Все три опыта выполнены на Urals при неизменной схеме смешения. Подпитка H₂ указана на тонну основного дистиллята. Последняя колонка учитывает качество и договорный объём.', '',
+    '| Опыт | H₂ на ГО, кг/т | Сера после ГО, мг/кг | Сера в смеси, мг/кг | ЦЧ смеси | Плотность, кг/м³ | По контракту, т/ч |',
+    '|---|---:|---:|---:|---:|---:|---:|');
+  for(const {label,result:r} of runs.filter(({params})=>!params.assay&&!params.utilities&&params.hydrogenTph==null)){
+    const unit=hds(r),q=r.boundary.finishedDiesel;
+    lines.push('| '+[label,fmt(unit.hydrotreating.hydrogenKgPerT),fmt(unit.hydrotreating.productSulfurMgKg),
+      fmt(q.sulfurWtPct*10000),fmt(q.cetane),fmt(q.densityKgM3),fmt(r.contracts.finishedDiesel.deliveredTph)].join(' | ')+' |');
+  }
+  lines.push('', '[Уравнения и ограничения расчёта ГО](../hydrotreating.md) · [Распределение серы в продуктах гидрокрекинга](../quality.md)');
   lines.push('','Лёгкая и тяжёлая нефть — сценарные пробы. Для Urals TBP и содержание серы взяты из двух отдельных опубликованных измерений. Для выпуска нормативного ДТ нужна проверка спецификации партии. Здесь «готовая смесь» обозначает выход блока смешения.', '',
     '## Балансы установок при работе на Urals', '',
     '| Установка | Номинал, т/ч | Подача основного сырья, т/ч | Полезный нагрев, МВт | Охлаждение, МВт | Внешнее топливо, МВт | Покупная электроэнергия, МВт |',

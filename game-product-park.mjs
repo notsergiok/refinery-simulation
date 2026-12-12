@@ -9,10 +9,12 @@ const meteringRoutes={selectA:['diesel','dieselA'],selectB:['diesel','dieselB'],
   aDispatch:['dieselA','dieselOut'],bDispatch:['dieselB','dieselIndustrialOut']};
 
 function qualityKnown(q){
-  return Number.isFinite(q?.sulfurWtPct)&&q.sulfurWtPct>=0&&Number.isFinite(q.cetane)&&q.cetane>=0&&q.densityKgM3>0;
+  return Number.isFinite(q?.sulfurWtPct)&&q.sulfurWtPct>=0&&Number.isFinite(q.cetane)&&q.cetane>=0&&Number.isFinite(q.densityKgM3)&&q.densityKgM3>0;
 }
 export function isRoadDiesel(q){
-  return Number.isFinite(q?.sulfurWtPct)&&Number.isFinite(q?.cetane)&&q.sulfurWtPct>=0&&q.sulfurWtPct<=DIESEL_SPEC.sulfurWtPct.max+1e-8&&q.cetane>=DIESEL_SPEC.cetane.min-1e-8;
+  const rho=DIESEL_SPEC.densityKgM3;
+  return qualityKnown(q)&&q.sulfurWtPct<=DIESEL_SPEC.sulfurWtPct.max+1e-8&&q.cetane>=DIESEL_SPEC.cetane.min-1e-8
+    &&q.densityKgM3>=rho.min-1e-8&&q.densityKgM3<=rho.max+1e-8;
 }
 function dose(clean,lower,capA,capB){
   if(!(capA>0&&capB>0&&qualityKnown(clean)&&isRoadDiesel(clean)&&qualityKnown(lower)))return {a:0,b:0};
@@ -21,6 +23,10 @@ function dose(clean,lower,capA,capB){
   // Sulfur mixes by mass. The cetane surrogate mixes by reference liquid volume.
   if(lower.sulfurWtPct>maxS)bounds.push((maxS-clean.sulfurWtPct)/(lower.sulfurWtPct-maxS));
   if(lower.cetane<minCn)bounds.push((clean.cetane-minCn)*lower.densityKgM3/((minCn-lower.cetane)*clean.densityKgM3));
+  // Specific volume is additive by mass. Bound mB/mA on each side of the density window.
+  const rho=DIESEL_SPEC.densityKgM3,vA=1/clean.densityKgM3,vB=1/lower.densityKgM3;
+  if(lower.densityKgM3<rho.min)bounds.push((1/rho.min-vA)/(vB-1/rho.min));
+  if(lower.densityKgM3>rho.max)bounds.push((vA-1/rho.max)/(1/rho.max-vB));
   if(!bounds.length)return {a:capA,b:capB};
   const ratio=Math.max(0,Math.min(...bounds))*.998; // small dispatch margin at the assay threshold
   if(!(ratio>0))return {a:0,b:0};

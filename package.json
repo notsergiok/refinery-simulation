@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "test": "node --test",
+    "serve": "node server/index.mjs",
     "build": "node scripts/standalone.mjs dist/index.html"
   },
   "devDependencies": {

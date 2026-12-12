@@ -1,6 +1,6 @@
 import {materials, processes, offsites} from './catalog.mjs';
 import {ALTERNATIVE_IMPORTS} from './boundaries.mjs';
-import {makeStream, mixStreams, transform} from './quality.mjs';
+import {makeStream, mixStreams, processCharge, transform} from './quality.mjs';
 import {energyBalance} from './energy.mjs';
 import {qualityChecks} from './specifications.mjs';
 
@@ -31,16 +31,16 @@ function add(pool,key,amount){pool[key]=Math.max(0,value(pool,key)+amount);}
 
 // Specific duties and yields must correspond to the same feed quality and mode.
 function processBasis(process,mode,qualities){
-  const inputs=Object.fromEntries(entries(process.inputs).map(([m,k])=>[m,makeStream(m,k,qualities[m] ?? {})]));
-  let outputs;
-  try{({outputs}=transform(process,inputs,mode));}
+  const inputs=processCharge(process,qualities,mode);
+  let outputs,hydrotreating;
+  try{({outputs,hydrotreating}=transform(process,inputs,mode));}
   catch(error){
     if(!(error instanceof RangeError) || !error.message.includes('баланс физически несовместим'))throw error;
     return {inputs,outputs:{},duty:{},issues:[{side:'input',material:process.primary,property:'sulfurWtPct',
       value:inputs[process.primary].sulfurWtPct,reason:error.message}]};
   }
   const duty=energyBalance(process,inputs,outputs,mode);
-  return {inputs,outputs,duty};
+  return {inputs,outputs,duty,maxLoadFraction:hydrotreating?.maxLoadFraction};
 }
 
 function shortage(key,required,available,unit){
@@ -55,7 +55,7 @@ function assess(unit,wanted,pool,utilities,already=0){
     if(requirement>available+EPS)missing.push(shortage(key,requirement,available,dimension));
     rate=Math.min(rate,available/coefficient);
   }
-  for(const [m,c] of entries(unit.process.inputs))limit(m,c,value(pool,m),'т/ч');
+  for(const [m,c] of entries(unit.charge))limit(m,c,value(pool,m),'т/ч');
   for(const [name,capacity] of entries(utilities))limit(name,unit.basis.duty[name] ?? 0,capacity,'МВт');
   const continuousPotential=rate;
   const belowMinimum=rate+already+EPS<unit.minimum;
@@ -88,7 +88,14 @@ function makeContext(state,options){
     const outputQuality=overrideQuality?basis.outputs:{...basis.outputs,...raw.outputQuality};
     const issues=[...(basis.issues ?? []),...qualityChecks(basis.inputs,rules.inputs,'input'),...qualityChecks(outputQuality,rules.outputs,'output')];
     for(const m of Object.keys(basis.outputs))if(state.productSpecs?.[m])issues.push(...qualityChecks(outputQuality,{[m]:state.productSpecs[m]},'output'));
-    return {id:raw.id ?? null,key,process,capacity,desired:capacity*load,modeName,minimum:capacity*mode.minLoad,
+    // Feed quality and operating severity affect both reagent requirements
+    // and the permissible charge at the required catalyst contact time.
+    const charge=Object.fromEntries(entries(basis.inputs).map(([key,stream])=>[key,stream.tph]));
+    // A past meter reading may precede a change of assay. Do not invalidate
+    // that observation or use it to justify additional throughput.
+    const measured=Math.min(raw.actualTph??0,capacity*load);
+    const desired=Math.max(measured,capacity*Math.min(load,basis.maxLoadFraction??load));
+    return {id:raw.id ?? null,key,process,capacity,desired,modeName,minimum:capacity*mode.minLoad,charge,
       online:raw.online!==false,basis,issues,rate:0,produced:{},raw};
   }
   const units=(state.units ?? []).map(raw=>makeUnit(raw));
@@ -129,7 +136,7 @@ function makeContext(state,options){
         const cap=u.raw.actualTph===undefined?u.desired:Math.min(u.desired,nonnegative(u.raw.actualTph,'actualTph'));
         const {rate}=assess(u,Math.max(0,cap-u.rate),pool,powers,u.rate);
         if(rate<=EPS)continue;
-        for(const [m,c] of entries(u.process.inputs))add(pool,m,-c*rate);
+        for(const [m,c] of entries(u.charge))add(pool,m,-c*rate);
         for(const [m,stream] of entries(u.basis.outputs)){
           if(stream.tph<=0)continue;
           const output=makeStream(m,stream.tph*rate,stream),prior=value(pool,m);
@@ -165,7 +172,7 @@ function processAction(unit,result,wanted,kind,fields={}){
   return action(kind,result.status,{targetUnitId:unit.id,processId:unit.key,mode:unit.modeName,material:unit.process.primary,
     required:wanted,available:result.rate,shortfall:Math.max(0,wanted-result.rate),rateTph:result.rate,
     missing:result.missing,qualityIssues:result.issues,outputs:streams,powerMW,
-    inputs:Object.fromEntries(entries(unit.process.inputs).map(([m,c])=>[m,c*result.rate])),
+    inputs:Object.fromEntries(entries(unit.charge).map(([m,c])=>[m,c*result.rate])),
     reason:`${verb} «${unit.process.label}». Достижимая дополнительная подача ${format(result.rate)} из ${format(wanted)}.${assessReason(result,unit)}`,
     ...fields});
 }
@@ -196,7 +203,7 @@ function deliveryIssues(ctx,target,m,source,tph){
 }
 function addSuppliers(ctx,rows,units,request,target){
   for(const supplier of units){
-    const yieldPerT=(supplier.basis.outputs[request.key]?.tph ?? 0)-value(supplier.process.inputs,request.key);
+    const yieldPerT=(supplier.basis.outputs[request.key]?.tph ?? 0)-value(supplier.charge,request.key);
     if(yieldPerT<=EPS || supplier.id===target && supplier.id!==null || !supplier.online)continue;
     const spare=supplier.desired-supplier.rate;
     if(spare<=EPS)continue;
@@ -266,7 +273,9 @@ function recommendations(state,options,added){
   if(focus && !focus.online)return [action('commission','conditional',{targetUnitId:focus.id,processId:focus.key,rateTph:0,
     reason:`«${focus.process.label}» выведена из работы. Ввести установку в эксплуатацию и пересчитать доступные потоки.`})].slice(0,limit);
   const installed=focus?[focus]:ctx.units;
-  const choices=sortedKeys(processes).map(key=>ctx.makeUnit({process:key,mode:options.modes?.[key] ?? 'normal'}));
+  const spare=new Set(ctx.units.filter(u=>!u.online||u.rate+EPS<u.desired).map(u=>u.key));
+  const choices=options.operatingOnly?[]:sortedKeys(processes).filter(key=>!spare.has(key))
+    .map(key=>ctx.makeUnit({process:key,mode:options.modes?.[key] ?? 'normal'}));
   const suppliers=[...ctx.units,...choices];
   if(focus)for(const flow of state.transfers ?? []){
     const accepted=flow.acceptedTph ?? flow.tph;
@@ -283,7 +292,7 @@ function recommendations(state,options,added){
     if(wanted<=EPS && !u.issues.length)continue;
     const r=assess(u,wanted,ctx.pool,ctx.powers,u.rate);
     if(wanted>EPS)rows.push(processAction(u,r,wanted,'connect'));
-    for(const shortage of r.missing){
+    if(!options.operatingOnly)for(const shortage of r.missing){
       procurement(ctx,rows,shortage,u.id);
       if(shortage.unit==='т/ч')addSuppliers(ctx,rows,suppliers,shortage,u.id);
     }
@@ -300,7 +309,7 @@ function recommendations(state,options,added){
         if(load+EPS<alternativeMode.minLoad)continue;
         const alternate=ctx.makeUnit({...u.raw,mode:name,load,outputQuality:undefined});
         const freed={...ctx.pool},power={...ctx.powers};
-        for(const [m,c] of entries(u.process.inputs))add(freed,m,u.rate*c);
+        for(const [m,c] of entries(u.charge))add(freed,m,u.rate*c);
         for(const k of Object.keys(power))add(power,k,u.rate*(u.basis.duty[k] ?? 0));
         const proposal=assess(alternate,alternate.desired,freed,power);
         const qualifiedNow=u.issues.length?0:u.rate+r.rate;
@@ -310,6 +319,9 @@ function recommendations(state,options,added){
       }
     }
   }
+  // In-game construction and connection decisions are solved separately
+  // against the physical site's ports, shared lines and available equipment.
+  if(options.operatingOnly)return rows.filter(r=>r.kind==='quality'||r.kind==='mode').slice(0,limit);
   if(!focus)for(const [m,shortfall] of entries(ctx.reserved))if(shortfall>EPS){
     const shortage={key:m,unit:'т/ч',shortfall};
     procurement(ctx,rows,shortage,null);addSuppliers(ctx,rows,suppliers,shortage,null);
@@ -330,22 +342,22 @@ function recommendations(state,options,added){
   const sourceQuality=focus?Object.fromEntries(Object.keys(flowing).map(m=>[m,focus.raw.outputQuality?.[m] ?? focus.basis.outputs[m] ?? ctx.quality[m]])):null;
   if(focus)for(const receiver of ctx.units){
     if(receiver===focus || !receiver.online || receiver.rate+EPS>=receiver.desired)continue;
-    const material=Object.keys(receiver.process.inputs).find(m=>flowing[m]>EPS);
+    const material=Object.keys(receiver.charge).find(m=>flowing[m]>EPS);
     if(!material)continue;
     const wanted=receiver.desired-receiver.rate;
     const coupled=ctx.makeUnit(receiver.raw,sourceQuality);
     const result=assess(coupled,wanted,downstreamPool,ctx.powers,receiver.rate);
     rows.push(processAction(coupled,result,wanted,'connect',{sourceUnitId:focus.id,material,
-      sourceContributionTph:Math.min(flowing[material],receiver.process.inputs[material]*result.rate)}));
+      sourceContributionTph:Math.min(flowing[material],coupled.charge[material]*result.rate)}));
   }
   for(const choice of choices){
     const u=focus?ctx.makeUnit(choice.raw,sourceQuality):choice;
-    const supplied=Object.keys(u.process.inputs).filter(m=>flowing[m]>EPS);
+    const supplied=Object.keys(u.charge).filter(m=>flowing[m]>EPS);
     if(!supplied.length || focus?.key===u.key)continue;
     const r=assess(u,u.desired,downstreamPool,ctx.powers);
     const chosen=supplied.includes(u.process.primary)?u.process.primary:supplied[0];
     const candidate=processAction(u,r,u.desired,'process',{material:chosen,sourceUnitId:focus?.id ?? null,
-      freeMaterialTph:flowing[chosen],sourceContributionTph:focus?Math.min(flowing[chosen],u.process.inputs[chosen]*r.rate):null});
+      freeMaterialTph:flowing[chosen],sourceContributionTph:focus?Math.min(flowing[chosen],u.charge[chosen]*r.rate):null});
     if(r.belowMinimum){
       const start=assess(u,u.minimum,downstreamPool,ctx.powers);
       candidate.startupMissing=start.missing;

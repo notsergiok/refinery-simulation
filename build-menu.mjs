@@ -7,7 +7,7 @@ import {escapeText} from './inspector-notes.mjs';
 
 import {sizingOptions,quoteProcessSize} from './game-sizing.mjs';
 import {headerOptions} from './plant-headers.mjs';
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+import {formatCapacity} from './capacity-units.mjs';
 const minimumCosts=new Map();
 function affordableFloor(type,standardCost){
   if(!minimumCosts.has(type)){
@@ -85,7 +85,7 @@ export function createBuildMenu(){
       '<p class="quiet">Каждая подводящая и отводящая ветвь подключается своей линией.</p></section>':'';
     const sizing=sizingOptions(tool),quote=sizing?quoteProcessSize(tool,buildCapacity):null;
     const design=quote?'<div class="build-design"><span>'+escapeText(GROUP_TYPES[tool].label)+'</span><button id="build-capacity">Мощность · '+
-      number.format(quote.capacityTph)+' т/ч</button><small>'+money.format(quote.cost)+' ₽</small></div>':'';
+      formatCapacity(quote.capacityTph)+'</button><small>'+money.format(quote.cost)+' ₽</small></div>':'';
     const lines='<div class="line-tools">'+Object.entries(pipeNames).map(([kind,label])=>'<button data-line="'+kind+'" class="'+(tool==='connect'&&pipeKind===kind?'active':'')+'">'+escapeText(label)+'</button>').join('')+'</div><p class="quiet">Выберите на карте аппарат-отправитель и аппарат-получатель.</p>';
     const searchable=category!=='lines' && !(category==='offsite' && service==='boundaries');
     panel.innerHTML=design+'<div class="build-global"><button id="connect-site">Соединить площадку</button></div><div class="build-categories">'+tabs+'</div>'+filters+

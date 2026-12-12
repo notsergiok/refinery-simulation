@@ -8,13 +8,15 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import re
-import time
 
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in, saved
 
+serve_standalone = runpy.run_path(str(Path(__file__).with_name("playtest-refinery-projects.py")))["serve_standalone"]
 
-OIL = 'Нефть Urals'
+OIL = 'Нефть сырая'
 WATER = 'Промывная вода'
 HYDROGEN = 'Водород'
 BRINE = 'Дренаж ЭЛОУ'
@@ -50,6 +52,7 @@ class Operator:
         self.page = page
         self.report = report
         self.groups = {}
+        self.horizon = 'day'
         self.dialogs = []
         page.on('dialog', self.confirm)
 
@@ -65,6 +68,11 @@ class Operator:
 
     def pause(self, paused):
         button = self.page.locator('#pause')
+        if self.page.locator('#year-day').count():
+            if button.get_attribute('aria-pressed') == str(paused).lower():
+                button.click()
+            assert button.get_attribute('aria-pressed') == str(not paused).lower()
+            return
         if ('Продолжить' in button.get_attribute('aria-label')) != paused:
             button.click()
         assert ('Продолжить' in button.get_attribute('aria-label')) == paused
@@ -164,33 +172,41 @@ class Operator:
         assert after == before + 1, f'{description}: {self.text("#toast")}'
         self.report['connections'].append([medium, description])
 
-    def ledger(self):
+    def ledger(self, horizon=None):
+        self.horizon = horizon or self.horizon
         self.click('#balance-tab')
-        rows = self.page.locator('#balance [id$="-ledger"]').evaluate_all('''panels => Object.fromEntries(panels.map(panel => [panel.id,
-            Object.fromEntries(Array.from(panel.querySelectorAll('.kv'), row => [row.querySelector('span').textContent, row.querySelector('strong').textContent]))]))''')
-        return {'clock': self.text('#clock'), **rows}
+        self.click(f'[data-ledger-horizon="{self.horizon}"]')
+        check = self.page.locator('[data-ledger-check]')
+        check.wait_for(timeout=120000)
+        assert check.get_attribute('data-state') == 'closed', self.text('.ledger-residual')
+        mass = dict(self.page.locator('.ledger-accounts [data-field]').evaluate_all(
+            "rows => rows.map(r => [r.querySelector('dt').textContent,r.querySelector('dd').textContent])"))
+        mass['Невязка баланса'] = self.text('.ledger-residual strong')
+        mass['Отгружено продукции'] = mass['Отгрузка']
+        cash = dict(self.page.locator('[data-ledger-cash] tbody tr').evaluate_all(
+            "rows => rows.map(r => [r.cells[0].textContent,r.cells[1].textContent])"))
+        # Sum over the full period, including separate terminals and grades.
+        rows = self.page.locator('[data-ledger-materials] tbody tr[data-material]').evaluate_all(
+            "rows => rows.map(r => [r.cells[0].textContent,r.cells[2].textContent,r.cells[7].textContent])")
+        products = {}
+        for material, received, sold in rows:
+            if number(received) > 0:
+                mass[material] = received
+            if number(sold) > 0:
+                products[material] = sold
+        return {'clock': self.text('[data-ledger-status]'), 'mass-ledger': mass,
+                'products-ledger': products, 'cash-ledger': cash}
 
     def elapsed_seconds(self):
+        if self.page.locator('#year-day').count():
+            return int(self.page.locator('#year-day').input_value()) * 86400
         days, hour, minute, second = map(int, re.findall(r'\d+', self.text('#clock')))
         return days * 86400 + hour * 3600 + minute * 60 + second
 
-    def run_until(self, products, hours=0):
-        self.click('#balance-tab')
-        target = self.elapsed_seconds() + hours * 3600
-        self.pause(False)
-        deadline = time.monotonic() + 40
-        try:
-            while time.monotonic() < deadline:
-                rows = self.ledger()['products-ledger']
-                if self.elapsed_seconds() >= target and all(number(rows.get(product, '0')) >= 0.1 for product in products):
-                    break
-                self.page.wait_for_timeout(300)
-            else:
-                raise AssertionError(f'Отгрузки за 40 с реального времени: {self.ledger()}')
-        finally:
-            self.pause(True)
-        snapshot = self.ledger()
-        assert number(snapshot['mass-ledger']['Невязка баланса']) <= .01
+    def inspect_shipments(self, products, horizon):
+        snapshot = self.ledger(horizon)
+        assert all(number(snapshot['products-ledger'].get(product, '0')) >= .1 for product in products), snapshot
+        assert abs(number(snapshot['mass-ledger']['Невязка баланса'])) <= .01
         assert number(snapshot['cash-ledger']['Выручка']) > 0
         self.click('#scheme-tab')
         return snapshot
@@ -245,11 +261,7 @@ class Operator:
         for medium in PRIMARY:
             self.connect('avt', medium, 'primaryStorage')
             self.connect('primaryStorage', medium, 'primaryRail')
-        self.click('#speed')
-        self.page.locator('#time-period').select_option('day')
-        self.page.locator('#time-duration').select_option('60')
-        self.click('#time-dialog button')
-        self.report['primary'] = self.run_until(PRIMARY, hours=1)
+        self.report['primary'] = self.inspect_shipments(PRIMARY, 'day')
         assert number(self.report['primary']['mass-ledger'][WATER]) > 0
         print('Первичные отгрузки:', self.report['primary']['products-ledger'], flush=True)
 
@@ -272,22 +284,23 @@ class Operator:
             self.connect(source, medium, dest, local=local)
         for medium in SECONDARY:
             self.connect('tank', medium, 'market')
-        warm = self.run_until(SECONDARY, hours=2)
-        self.report['secondary'] = self.run_until(SECONDARY, hours=1)
+        warm = self.inspect_shipments(SECONDARY, 'day')
+        self.report['secondary'] = self.inspect_shipments(SECONDARY, 'week')
         now = self.report['secondary']
         assert number(now['mass-ledger'][HYDROGEN]) > 0
         for product in SECONDARY:
             assert number(now['products-ledger'][product]) > number(warm['products-ledger'][product])
         for product in [DISTILLATE, RESIDUE]:
-            assert now['products-ledger'][product] == warm['products-ledger'][product]
+            assert product not in now['products-ledger'] and product not in warm['products-ledger']
         self.report['preComparison'] = warm
         print('После расширения:', self.report['secondary']['products-ledger'], flush=True)
 
     def persistence(self):
         before = self.ledger()
+        saved(self.page)
         self.page.reload()
-        self.page.locator('#clock').wait_for()
-        assert 'Продолжить' in self.page.locator('#pause').get_attribute('aria-label')
+        self.page.locator('#account').wait_for()
+        self.pause(True)
         assert self.ledger() == before, 'Баланс или время изменились после восстановления на паузе'
         self.page.wait_for_timeout(450)
         assert self.ledger() == before, 'Модель продвинулась на паузе'
@@ -312,15 +325,15 @@ def main():
     bundle = args.html.read_bytes()
     report = {'sha256': hashlib.sha256(bundle).hexdigest(), 'builds': [], 'connections': [], 'rerouted': [], 'errors': []}
     try:
-        with sync_playwright() as pw:
+        with serve_standalone(bundle) as url, sync_playwright() as pw:
             browser = getattr(pw, args.browser).launch(executable_path=args.executable)
             report['browser'] = f'{args.browser} {browser.version}'
             page = browser.new_page(viewport={'width': 1360, 'height': 920})
-            page.set_default_timeout(4500)
+            page.set_default_timeout(15000)
             page.on('pageerror', lambda error: report['errors'].append(str(error)))
-            url = 'https://refinery-playtest.invalid/'
-            page.route(url, lambda route: route.fulfill(body=bundle, content_type='text/html; charset=utf-8'))
             page.goto(url)
+            if page.locator('#login-user').count():
+                sign_in(page)
             operator = Operator(page, report)
             operator.primary()
             if not args.smoke:

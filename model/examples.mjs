@@ -1,3 +1,4 @@
+import { screeningLimits } from './product-standards.mjs';
 import { crudeAssays as qualities } from './assays.mjs';
 // Explicit hourly deliveries. Separate physical trains and pipes may be
 // inspected in the returned scheme before passing it to solveFlowsheet.
@@ -38,7 +39,7 @@ export function exampleSite({ assay = 'urals', hdsMode = 'normal', hydrogenTph =
     source:'Сценарная норма 0,03 т циркулирующего газа на тонну свежего дистиллята.',
     lineIds:['line:15','line:2','line:3','line:4','line:5','line:12','line:14'],
   }]};
-  const productSpecs = { finishedDiesel: { sulfurWtPct: {max:.001}, cetane: {min:51} } };
+  const productSpecs = { finishedDiesel: screeningLimits('diesel-C') };
   const externalServices = {fuel:'methane', excessAirRatio:1.15, coolingWaterFraction:.7,
     wetCooling:{concentrationCycles:4}};
   return { feeds, units, lines, utilities, externalServices, productSpecs, dispatch:{finishedDiesel:180}, commitments:{finishedDiesel:160} };

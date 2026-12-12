@@ -1,0 +1,22 @@
+{
+  "test1": {
+    "salt": "b5237d3b9322830e8b6bde23eefc219a",
+    "hash": "219b77bde332accbb8cc7ebdb6e9067997aea2a50d931d0cd53609bf0eab7c9e"
+  },
+  "tes2": {
+    "salt": "90498fb01a7a06877223ff8e580a415b",
+    "hash": "0aa59d8b788eaa739e6dbc69e2e25b7fb2b80052df1de2cb51bc11d427508f00"
+  },
+  "test3": {
+    "salt": "ab20d471420a8ee22fda30a1d6a8d011",
+    "hash": "2144a545b010b83b672a10a3bbe1fde6589203c5aae9aac81565b08c78c271aa"
+  },
+  "test4": {
+    "salt": "16343cb221724afcc3a16fb94da992f3",
+    "hash": "52f2f18d99bf8e470555be7ea23e5788a8f8bb5443885c72aaefd81517d97a31"
+  },
+  "test5": {
+    "salt": "667eb5cfaae8dc5f816ad09bd2c74639",
+    "hash": "21c3730ecefa251118f07cbc1fa4b6838ec43be23b6493a1ff0110afd67a8f05"
+  }
+}

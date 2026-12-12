@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Build a working dual-electrolyser refinery through real player controls.
 
+The wiring phase exercises the current UI. The operating phase still requires
+the legacy clock and mutable simulation rates. See playtest-refinery-projects.py
+for current header checks.
+
 python3 scripts/playtest-parallel-branches.py dist/index.html --browser chromium --output /tmp/refinery-branches
 
 Requires Python Playwright and its matching browser. The saved world is only
@@ -14,6 +18,7 @@ import runpy
 import time
 
 from playwright.sync_api import sync_playwright
+from profile_login import sign_in
 
 
 HERE = Path(__file__).parent
@@ -284,6 +289,8 @@ def main():
         report['browser'] = args.browser + ' ' + browser.version
         try:
             page.goto(URL)
+            if page.locator('#login-user').count():
+                sign_in(page)
             replay(page, out, report)
             assert not report['errors'], report['errors']
         except Exception as error:
