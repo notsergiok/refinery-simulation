@@ -33,7 +33,7 @@ def check(page, url, screenshots):
     page.click('[data-horizon=year]')
     page.click('#inspect-study')
     page.click('.spec-panel summary')
-    assert loc('[data-ledger-standard] option').count()>=33
+    loc('[data-ledger-standard] option').nth(32).wait_for(state='attached')
     loc('[data-ledger-standard]').select_option('diesel-C')
     expect(loc('.spec-panel')).to_contain_text('Цетановое')
     page.click('#scheme-tab')

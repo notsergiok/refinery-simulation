@@ -53,7 +53,8 @@ CAPTURE_PATHS = """
         points.push([x,y]);
         if (points.length===2) {
           captured.push(points);
-          if (captured.length > 16384) captured.splice(0,8192);
+          // Keep the first construction pass when animated strokes fill the buffer.
+          if (captured.length > 65536) captured.splice(4096,32768);
         }
       }
       super.lineTo(x,y);
@@ -126,11 +127,12 @@ def measure(world, page):
     return {key: round(value, 2) for key, value in result.items()}
 
 
-def saved_game(page, site):
+def saved_game(page, site, *, after_reload=False):
     scenario = 'empty-layout-v1' if site == 'built' else 'urals-dual-avt-5mt-v1'
     # Read the game's own autosave after the UI has saved; never seed a layout here.
     from browser_saves import read_browser_save
-    if page.locator('#login-user').count():
+    # A restored project is ready for reading without triggering a new write.
+    if not after_reload and page.locator('#login-user').count():
         wait_saved(page)
     return read_browser_save(page, 'fraktsiya.world.'+scenario)['world']
 
@@ -235,7 +237,7 @@ def playthrough(page, args, report):
     page.reload()
     page.locator('#account').wait_for(timeout=30000)
     assert page.locator('#pause').get_attribute('aria-pressed') == 'false', 'Показ года запустился после перезагрузки'
-    assert saved_game(page, args.site) == rebuilt, 'Перезагрузка изменила сохранённую схему'
+    assert saved_game(page, args.site, after_reload=True) == rebuilt, 'Перезагрузка изменила сохранённую схему'
     before_bal = ui.ledger('day')
     after_bal = ui.ledger('week')
     assert number(after_bal['mass-ledger']['Отгрузка']) > number(before_bal['mass-ledger']['Отгрузка']) > 0
