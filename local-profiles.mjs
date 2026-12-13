@@ -23,6 +23,6 @@ export const profiles={
   "test6": {
     "salt": "867262e68ddc736e6e06d85002b5d73c",
     "verifier": "b066f3bd1d29b74f2819450f89aa40fdccd376f530db3840425eddd7c4a475ed",
-    "collection": "b77bc36c73ac5e554f8685cf519398053f3bc346.bin"
+    "collection": "31ce09c0e8102f30c6607e81782b57767e6061ab.bin"
   }
 };
