@@ -137,7 +137,10 @@ export function repriceReport(world,report,draft={}){
   const nodes=new Map(world.nodes.map(n=>[n.id,n]));
   for(const r of report.streams??[]){
     if(r.direction!=='received')continue;
-    const contract=nodes.get(r.nodeId)?.price;
+    const meter=nodes.get(r.nodeId);
+    // A commissioning delivery is metered at the receiving reactor. Restore
+    // the delivered tariff on reset, just as for an import terminal.
+    const contract=meter?.recipe?definitions.get(buys[r.material])?.base:meter?.price;
     const delta=r.tonnes*(purchasePrice(prices,r.material,contract)-purchasePrice(prior,r.material,contract));
     add(buys[r.material],-delta);
     purchases+=delta;

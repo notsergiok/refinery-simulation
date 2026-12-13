@@ -50,7 +50,7 @@ function localModes(temperatures,pressures,limits,location){
   return Object.fromEntries(['low','normal','high'].map((m,i)=>[m,{temperatureC:temperatures[i],pressureBar:pressures[i],
     severity:[.94,1,1.06][i],minLoad:limits[0],maxLoad:limits[1],location,source:'Иллюстративные режимы стартовой схемы.'}]));
 }
-bind(['utility/psa'],R.psa,'2.09','Короткоцикловое выделение водорода',{
+bind(['utility/psa','psa/psa'],R.psa,'2.09','Короткоцикловое выделение водорода',{
   id:'game:psa',modes:localModes([30,35,40],[18,23,28],[.35,1.06],'Слой адсорбера при подаче'),
   utilities:{...processes['card:2.09'].utilities,electricityKWhPerT:17,netElectricityKWhPerT:17,reactionKJPerKg:0,
     explicitFuel:{},electricitySource:'Сценарные 17 кВт·ч/т газа для PSA и подготовки питания.'},

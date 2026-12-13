@@ -243,3 +243,27 @@
 @media(max-width:1050px){
   .working-ledger .boundary-columns {grid-template-columns:minmax(0,1fr);padding-inline:9px}
 }
+
+/* Fuel balances are scenario comparisons. Actual sales remain unchanged. */
+.working-ledger .fuel-cases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:5px 16px 10px}
+.working-ledger .fuel-cases section{background:var(--book-pane);padding:12px 15px;border:1px solid var(--book-line);border-radius:7px}
+.working-ledger .fuel-balance h4{font-size:12px;color:var(--book-body);font-weight:550}
+.working-ledger .fuel-balance details>h4{margin:14px 16px 8px}
+.working-ledger .fuel-cases strong{display:block;margin:3px 0;font:600 22px var(--mono,monospace);color:var(--book-mint)}
+.working-ledger .fuel-cases :is(p,b){font:12px/1.55 var(--sans,Arial);color:var(--book-muted)}
+.working-ledger .fuel-cases [data-deficit] :is(b,strong){color:#ffc089}
+.working-ledger .fuel-balance .period-note{font-size:12px;margin-block:8px}
+.working-ledger .fuel-balance details{border-top:1px solid var(--book-line);margin-top:9px}
+.working-ledger .fuel-balance details>summary{padding:10px 17px 3px;font-size:12px;color:var(--book-body)}
+.working-ledger .fuel-balance details[open]>summary{color:var(--book-cyan)}
+.working-ledger .fuel-balance th[scope=row],#period-ledger .fuel-balance th[scope=row]{white-space:normal;min-width:14ch}
+.working-ledger .fuel-balance thead th,#period-ledger .fuel-balance thead th{white-space:normal}
+.working-ledger .fuel-balance [data-fuel-total]>*,#period-ledger .fuel-balance [data-fuel-total]>*{color:var(--book-cyan);background:#123144}
+.working-ledger .fuel-balance [data-ledger-fuel-scenarios]{table-layout:fixed}
+.working-ledger .fuel-balance [data-ledger-fuel-scenarios] thead th:first-child{width:44%}
+@media(max-width:650px){
+  .working-ledger .fuel-cases{grid-template-columns:1fr;margin-inline:9px}
+  .working-ledger .fuel-balance details>summary{padding-inline:10px}
+  .working-ledger .fuel-balance [data-ledger-fuel-scenarios]{table-layout:auto}
+  .working-ledger .fuel-balance [data-ledger-fuel-scenarios] thead th:first-child{width:auto}
+}

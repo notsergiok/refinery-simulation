@@ -77,6 +77,7 @@ export function* calculateStudy(world) {
   world.forecastOnly=true;
   world.engineeringMode=true;
   world.initial=totals(world).stored;
+  if(world.time>0)delete world.startupPurchases;
   world.time=world.remainder=world.input=world.sold=world.offsite=world.recovered=world.distilledTonnes=0;
   for(const key of ['inputByMaterial','soldByMaterial','offsiteByMaterial'])world[key].fill(0);
   for(const n of world.nodes){
@@ -120,5 +121,5 @@ export function studyReport(world){
     keep(calendar.open[kind].start);
     if(rows.length){keep(rows[0].start);keep(rows[0].end);}
   }
-  return {time,forecastApproximation,periodLedger:{...periodLedger,calendar:{...calendar,snapshots,closed}}};
+  return {time,forecastApproximation,startupPurchases:world.startupPurchases,periodLedger:{...periodLedger,calendar:{...calendar,snapshots,closed}}};
 }

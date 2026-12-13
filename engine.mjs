@@ -1,3 +1,4 @@
+import {bindHydrogenReturns,chargeStartup} from './startup-feed.mjs';
 import {intakeMaterial,receivedMaterial} from './feed-services.mjs';
 import {makeSharedReceivers,allocateReceipts,updateHeaderPriority} from './plant-headers.mjs';
 import {dieselDispatchLanes,dieselService} from './diesel-routing.mjs';
@@ -665,6 +666,27 @@ export function removeGroup(world, id) {
   return world.groups.splice(index, 1)[0];
 }
 
+// The inlet quotas partition raw feed. In an integrated reactor products
+// occupy the same vessel for one residence time before they leave. When
+// hydrogen arrives later than liquid, a full liquid compartment can otherwise
+// leave no room to replenish hydrogen, even with surplus at its header.
+function reserveProductRoom(node){
+  if(!node.recipe||node.compartmentLimits||node.feedLimits?.length!==2)return;
+  const hydrogen=node.feedLimits.find(([m])=>m===M.hydrogen);
+  if(!hydrogen)return;
+  const liquid=node.feedLimits.find(([m])=>m!==M.hydrogen);
+  // Use the design factor on every rebuild. The working factor varies
+  // with sulfur and would slowly change the quota on every save / edit.
+  const stage=GROUP_TYPES[node.type]?.units?.find(n=>n.key===node.key);
+  if(!liquid||!stage?.recipe)return;
+  const factor=stage.outputRateFactor??stage.recipe.outputs.reduce((s,[,q])=>s+q,0);
+  const holdUp=node.nominalRate*node.residence*factor;
+  const room=node.capacity-hydrogen[1]-holdUp;
+  // Keep enough raw inventory to sustain nameplate flow. Respect tighter
+  // user limits and never remove stock from an already loaded vessel.
+  if(room>=holdUp)liquid[1]=Math.min(liquid[1],room);
+}
+
 // Cache endpoints and material-compatible outlets until the topology changes.
 // The cache is rebuilt automatically after restoring a JSON save.
 function graph(world) {
@@ -674,6 +696,7 @@ function graph(world) {
   const nodes = new Map();
   for (const node of world.nodes) {
     if (node.process === 'design' || node.online === false || groupState.get(node.groupId) === false) continue;
+    reserveProductRoom(node);
     const outlets=[];
     for(const i of node.outputs) outlets[i]=[];
     // Installed vessels handle only their own feed and product grades. Also
@@ -709,6 +732,7 @@ function graph(world) {
     for (const i of materials) source.outlets[i].push(edge);
     pipes.push({edge,dest,source:source.node,materials,inventoryGrades:destination.inventoryGrades});
   }
+  bindHydrogenReturns(nodes,pipes);
   const stations=[...nodes.values()],coupled=new Map();
   for(const node of world.nodes) if(node.recipe?.coupled) {
     if(!coupled.has(node.groupId))coupled.set(node.groupId,[]);
@@ -974,20 +998,26 @@ function dispatch(targets,material,available,quality) {
   }
   let sent=0;
   // A planning target is a metering request, never a change in pipe bore
-  // or storage capacity. During a shortage, allocate in the planned ratio.
+  // or storage capacity. During a shortage, satisfy hydrogen recovery
+  // first, within its nomination. Share the balance in the planned ratio.
   // If a receiver is blocked or the feed is in excess, normal priorities
   // still route the remaining material (including to an overflow branch).
-  let requested=0;
+  let requested=0,reserved=0;
   for(const edge of targets){
     const tph=edge.productionTargets?.[material];
-    if(Number.isFinite(tph)&&tph>0)requested+=tph;
+    if(!Number.isFinite(tph)||tph<=0)continue;
+    requested+=tph;
+    if(targets.essential?.has(edge))reserved+=tph;
   }
   if(requested>0){
-    const scale=Math.min(1/3600,available/requested);
+    const priorityScale=reserved>0?Math.min(1/3600,available/reserved):0;
+    const remaining=Math.max(0,available-priorityScale*reserved);
+    const scale=requested>reserved?Math.min(1/3600,remaining/(requested-reserved)):0;
     for(const edge of targets){
       const tph=edge.productionTargets?.[material];
       if(!Number.isFinite(tph)||tph<=0)continue;
-      const amount=Math.min(available-sent,tph*scale,inletRoom(edge,material));
+      const share=reserved>0&&targets.essential.has(edge)?priorityScale:scale;
+      const amount=Math.min(available-sent,tph*share,inletRoom(edge,material));
       if(amount>0){inject(edge,material,amount,quality);sent+=amount;}
       if(sent>=available*(1-1e-14))return sent;
     }
@@ -1043,6 +1073,12 @@ function send(node, outlets) {
   }
 }
 
+function startup(world,active){
+  if(world.time||!world.engineeringMode||active.startupChecked)return;
+  active.startupChecked=true;
+  chargeStartup(world);
+}
+
 function simulate(world,dtSeconds,recording) {
   if (!Number.isFinite(dtSeconds) || dtSeconds < 0) throw new Error('Некорректный шаг времени.');
   world.remainder += dtSeconds;
@@ -1050,6 +1086,7 @@ function simulate(world,dtSeconds,recording) {
   world.remainder = Math.max(0, world.remainder - ticks);
   if(recording)beginLedger(world);
   const active=graph(world);
+  if(recording&&ticks)startup(world,active);
   active.recording=recording;
   const {stations,ordinary,coupledGroups,pipes,cokerGroups,pendingControls} = active;
   for (let k = 0; k < ticks; k++) {
@@ -1098,7 +1135,11 @@ export function step(world,dtSeconds) {
 
 // Calendar-scale simulation retains the one-second solver for transients.
 export function advanceTime(world, seconds) {
-  return advanceLedgerTime(world,seconds,part=>advanceCampaign(world,part,graph(world),step,world.prices));
+  return advanceLedgerTime(world,seconds,part=>{
+    const active=graph(world);
+    if(world.remainder+part>=1-1e-10)startup(world,active);
+    return advanceCampaign(world,part,active,step,world.prices);
+  });
 }
 
 // Keep browser commands responsive during recalibration. The CLI can still

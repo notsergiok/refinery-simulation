@@ -19,7 +19,7 @@ const processes = {
   coker:{feed:310, heater:495, drumA:455, drumB:455,
     fractionator:{[M.cokerHeavy]:325,[M.distillate]:230,[M.naphtha]:105,[M.lpg]:90,[M.fuelGas]:90}, over:40, silo:45},
   diesel:{feed:325, hds:345, strip:210, dewax:335, finish:42},
-  utility:{water:20,h2in:35,psa:40},
+  utility:{water:20,h2in:35,psa:40},psa:{psa:40},
   column:{feed:210,heater:355,tower:atmosphericCuts,cond:40,cool:45,strip:240},
   cracker:{feed:300,heater:465,soaker:450,cond:45,cool:90},
 };

@@ -35,6 +35,10 @@ def optimize(c):
         result = linprog(c, *matrix(False), *matrix(True), bounds=bounds, method='highs-ds',
                          options={'presolve': False, 'primal_feasibility_tolerance': 1e-9,
                                   'dual_feasibility_tolerance': 1e-9})
+    if not result.success and result.status == 4:
+        result = linprog(c, *matrix(False), *matrix(True), bounds=bounds, method='highs-ipm',
+                         options={'presolve': False, 'primal_feasibility_tolerance': 1e-9,
+                                  'dual_feasibility_tolerance': 1e-9, 'ipm_optimality_tolerance': 1e-10})
     if not result.success:
         raise ArithmeticError(result.status, result.message)
     return result
@@ -55,14 +59,14 @@ def solve(slack):
 
 # Leave all physical equalities and limits untouched. If tightly spaced
 # successive objectives are numerically indistinguishable, allow up to
-# 0.864 kg/year on each earlier objective at 8640 operating hours.
+# 8.64 kg/year on each earlier objective at 8640 operating hours.
 original = len(constraints)
-for tolerance in (1e-8, 1e-7):
+for tolerance in (1e-8, 1e-7, 1e-6):
     del constraints[original:]
     try:
         answer = solve(tolerance)
     except ArithmeticError as error:
-        if tolerance == 1e-7:
+        if tolerance == 1e-6:
             print(json.dumps({'status': 'infeasible' if error.args[0] == 2 else 'numerical',
                               'message': error.args[1]}))
     else:

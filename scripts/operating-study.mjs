@@ -62,15 +62,16 @@ export function operatingStudy(world,simulation,baseline){
     const path=routes.get(material);
     path.set(group,(path.get(group)??0)+t);
   }
+  const additions=new Set(repair.newGroups??[]);
   const diagnostics=repair.after.map(g=>{
     const {id,type,label}=g;
-    if(!now.has(id)||!old.has(id)||!plan.has(id)||!prior.has(id))throw Error('Не сопоставлена установка '+id);
+    if(!now.has(id)||!plan.has(id)||old.has(id)===additions.has(id)||prior.has(id)===additions.has(id))throw Error('Не сопоставлена установка '+id);
     const {tonnes,capacityT}=now.get(id),expected=plan.get(id).throughputT;
     const load=tonnes/capacityT;
     const data=[...feeds.get(id)?.values()??[]];
     const dry=data.filter(x=>x.tonnes<1);
     const shortage=data.filter(x=>x.tonnes<1&&[...x.sources].every(k=>now.has(k)&&now.get(k).tonnes<1));
-    const was=old.get(id).tonnes;
+    const was=old.get(id)?.tonnes??null;
     const status=tonnes<1?'idle':load<.01?'trace':expected>0&&tonnes<expected*.9?'low':'running';
     const messages=[];
     if(g.reason)messages.push(g.reason);
@@ -97,13 +98,14 @@ export function operatingStudy(world,simulation,baseline){
       if(expected>=1&&!g.reason&&!dry.length)messages.push('Проверить пуск и соотношение расходов по входам');
     }else if(status==='low')messages.push('За год переработано меньше 90 % плана');
     if(sources.get(id)?.kt*1000>tonnes/.9)messages.push('Ниже задания исходной схемы');
-    if(was<1&&tonnes>=1)messages.push('После пересчёта началась переработка');
+    if(was===null)messages.push('Добавлена в этой версии');
+    else if(was<1&&tonnes>=1)messages.push('После пересчёта началась переработка');
     if(was>=1&&tonnes<1)messages.push('Ранее установка работала');
     return {id,type,label,tonnes,capacityT,load,was,expected,status,
-      reason:messages.join('. '),priorReason:prior.get(id).reason,source:sources.get(id),
+      reason:messages.join('. '),priorReason:prior.get(id)?.reason,source:sources.get(id),
       feeds:data.map(({material,tonnes,sources})=>({material,tonnes,sources:[...sources]}))};
   });
-  if([old,now,plan].some(map=>map.size!==diagnostics.length))
+  if(old.size+additions.size!==diagnostics.length||[now,plan].some(map=>map.size!==diagnostics.length))
     throw Error('Неполный обход установок');
   const changed=repair.expanded.map(r=>{
     const e=lines.get(r.id);
@@ -113,12 +115,12 @@ export function operatingStudy(world,simulation,baseline){
     .map(([id,tonnes])=>({id,label:units.get(id)?.label??id,tonnes}));
   const sold=run.outputs.map(x=>({...x,outlets:trace(arrivals.get(x.material)),
     downstream:trace(destinations.get(x.material))}));
-  const metrics={original,actual,units:diagnostics.length,
+  const metrics={original,actual,units:diagnostics.length,newUnits:additions.size,
     disconnectedBefore:count(repair.before,g=>g.missing.length||g.blocked.length),
     disconnected:count(repair.after,g=>g.missing.length||g.blocked.length),
-    stranded:count(repair.after,g=>g.stranded.length),priorIdle:count(diagnostics,g=>g.was<1),
+    stranded:count(repair.after,g=>g.stranded.length),priorIdle:count(diagnostics,g=>g.was!=null&&g.was<1),
     idle:count(diagnostics,g=>g.status==='idle'),trace:count(diagnostics,g=>g.status==='trace'),
-    started:count(diagnostics,g=>g.was<1&&g.tonnes>=1),stopped:count(diagnostics,g=>g.was>=1&&g.tonnes<1),
+    started:count(diagnostics,g=>g.was!=null&&g.was<1&&g.tonnes>=1),stopped:count(diagnostics,g=>g.was>=1&&g.tonnes<1),
     added:repair.added.length,expanded:changed.length};
   return {metrics,diagnostics,changed,sold};
 }

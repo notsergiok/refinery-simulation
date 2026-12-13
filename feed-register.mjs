@@ -119,7 +119,7 @@ function nominalReason(type,model,m,key){
     ?'Ввод высокооктанового эфира из собственного производства или внешней поставки. Дозировка задаётся в массовых процентах готовой смеси на выходе узла.'
     :'Базовый бензин смешивается с МТБЭ. До дозирования эта партия не проходит на выход узла.';
   if(type==='blend'||model?.section==='blending')return 'Компонент рецептуры. Доля и свойства партии влияют на качество смеси перед отгрузкой.';
-  if(type==='utility')return 'Из водородсодержащего газа выделяется водород. Остальной газ направляется в топливо.';
+  if(type==='utility'||type==='psa')return 'Из водородсодержащего газа выделяется водород. Остальной газ направляется в топливо.';
   if(type==='wastewater')return 'Солёный дренаж поступает в специализированный контур водоочистки.';
   if(type==='offsites')return 'Внутризаводское потребление или отвод в контур очистки соответствующей среды.';
   if(model?.primaryMaterial===m)return primaryReason[model.id];
@@ -134,7 +134,7 @@ function register(){
   }));
   const types=[...Object.keys(PROCESS_TYPES), ...Object.keys(BUILTIN_BUILD_CLASSES)
     .filter(type=>['primary','secondary','blending'].includes(BUILTIN_BUILD_CLASSES[type].section)),
-    'source','hydrogenSupply','waterSupply','wastewater','utility','offsites'];
+    'source','hydrogenSupply','waterSupply','wastewater','utility','psa','offsites'];
   for(const type of types){
     const {label,ports,units,externalMedia}=GROUP_TYPES[type],model=PROCESS_TYPES[type];
     for(const unit of units){

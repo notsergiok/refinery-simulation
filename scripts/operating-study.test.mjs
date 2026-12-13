@@ -39,6 +39,15 @@ test('the annual review distinguishes a zero assignment from no line and uses me
   assert.equal(metrics.idle,1);
   assert.match(diagnostics[1].reason,/План не назначил подачу/);
   assert.match(diagnostics[1].reason,/отгрузка/);
+  before.meters.groups.pop();
+  repair.before=after.slice(0,1);
+  assert.throws(()=>operatingStudy(world,{groups:plan,run,repair},before));
+  repair.newGroups=['b'];
+  const revised=operatingStudy(world,{groups:plan,run,repair},before);
+  assert.equal(revised.diagnostics[1].was,null);
+  assert.equal(revised.metrics.priorIdle,0);
+  assert.equal(revised.metrics.stopped,0);
+  assert.equal(revised.metrics.newUnits,1);
   run.meters.groups.pop();
   assert.throws(()=>operatingStudy(world,{groups:plan,run,repair},before),/Не сопоставлена/);
 });

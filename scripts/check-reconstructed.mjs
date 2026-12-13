@@ -1,3 +1,5 @@
+import {fuelBalance} from '../fuel-balance.mjs';
+import {dieselReview} from './diesel-review.mjs';
 import {operatingMeters} from './operation-meters.mjs';
 // Check one cold start against the stationary plan and the stock ledger.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
@@ -26,6 +28,9 @@ for(const {day,measured} of calculateStudy(w)){
  maxMaterialResidualT:Math.max(0,...(r?.materials??[]).map(x=>Math.abs(x.residual)))};
  const data={...summary,inputs:rows(w.inputByMaterial),outputs:rows(w.soldByMaterial),discharges:rows(w.offsiteByMaterial)};
  if(day===360){
+   data.fuel=fuelBalance(w,r);
+   data.diesel=dieselReview(w,r);
+   data.startupPurchases=w.startupPurchases??[];
    data.meters=operatingMeters(w,r);
    data.gasoline=gasolineMeters(w,r);
    data.classes=fuelClassBreakdown(r.sales);

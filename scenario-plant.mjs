@@ -114,6 +114,13 @@ const diesel=block('Гидроочистка и депарафинизация �
 ],[pipe('feed','hds'),pipe('hds','strip','all'),pipe('strip','dewax'),pipe('dewax','finish','all')],
 ['feed','hds','dewax'],['strip','finish']);
 
+// Standalone recovery without either of the utility block's external sources.
+// The rich-gas basis is the same as the PSA in the starter plant.
+const psa=block('Выделение водорода из ВСГ · КЦА','2.09 · R18 · сценарное разделение ВСГ',290000,8,570,290,[
+  conversion('psa','Адсорбция водорода PSA','psa',-125,0,R.psa),
+  tank('header','Буфер очищенного водорода','vessel',125,0,hydrogen,1),
+],[pipe('psa','header','gas',hydrogen)],['psa'],['header','psa']);
+
 const utilities=block('Водород и промывная вода','P03 · W02 · 2.09 · R18',540000,120,725,400,[
   apparatus('water','Узел внешней воды','meter',-240,-90,[],water,{process:'source',nominalRate:perSecond(35),setting:CRUDE_TPH*0.05/35}),
   apparatus('h2in','Подпитка H₂ из внешней сети','compressor',-240,60,[],hydrogen,{process:'source',nominalRate:perSecond(2),control:{target:'header',low:.15,high:.4}}),
@@ -240,7 +247,7 @@ const hydrogenSupply=block('Закупка водорода','P03 · внешн�
 
 export const SCENARIO_GROUPS = {source:receipt,at:atmosphericTrain(false),elouAt:atmosphericTrain(true),avt,
   primaryStorage,primaryRail,finishedDieselPark,waterSupply,wastewater,hydrogenSupply,
-  intermediate,gasoline,blend:blending,etherDosing,coker,diesel,utility:utilities,offsites,tank:products,market:rail};
+  intermediate,gasoline,psa,blend:blending,etherDosing,coker,diesel,utility:utilities,offsites,tank:products,market:rail};
 // A kerosene side stripper has first call on the 180–240 °C draw.
 // Only the unclaimed part can join the wider middle-distillate pool.
 // The return is a real, metered pipe, including its retained inventory.
@@ -321,6 +328,7 @@ const publicLimits = {
   gasoline: {inputs:{hds:hydrogen},outputs:{strip:['fuelGas','acidGas','loss']}},
   diesel: {inputs:{hds:hydrogen,dewax:hydrogen},outputs:{strip:['naphtha','fuelGas','acidGas','loss']}},
   utility: {outputs:{psa:['fuelGas']}},
+  psa: {outputs:{psa:['fuelGas']}},
 };
 for(const [type, directions] of Object.entries(publicLimits)) {
   SCENARIO_GROUPS[type].externalMedia = Object.fromEntries(Object.entries(directions).map(([direction,ports])=>

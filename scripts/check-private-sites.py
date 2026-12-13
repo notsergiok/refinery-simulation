@@ -95,6 +95,22 @@ def verify(browser, url, owner, password, expected, calibrated=False):
             assert not loc('.sr-panel').get_by_text('NaN', exact=False).count()
             units += loc('.sr-duties tbody tr').count()
         print('Boundary and routing diagnostics OK', expected, units, flush=True)
+        utility = loc('.sr-nav').get_by_role('button', name='ТЗП и выпуск', exact=True)
+        if utility.count():
+            utility.click()
+            expect(loc('.sr-utility-cards')).to_be_visible()
+            loc('.sr-gas-selector button').last.click()
+            expect(loc('.sr-utilities .sr-link')).to_have_count(expected)
+            loc('.sr-utilities .sr-link').first.click()
+            for key in ids:
+                picker.select_option(value=key)
+                expect(picker).to_have_value(key)
+                expect(loc('.sr-utility-cards')).to_be_visible(timeout=60000)
+                for label in ['Пуск и производство водорода','Печи, котлы и генерация',
+                              'Назначение полупродуктов','Сера в дизельном топливе']:
+                    expect(loc('.sr-panel')).to_contain_text(label)
+                assert not any(x in loc('.sr-panel').text_content() for x in ('NaN','undefined','Infinity'))
+            print('Utility, cold startup and product routing checks OK',expected,flush=True)
         print('Gasoline shipment, classes, component evidence and group reports OK', flush=True)
     click('.source-review .eng-head form button')
     click('#workspace-menu')

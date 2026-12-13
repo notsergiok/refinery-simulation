@@ -7,6 +7,8 @@ import {unlock} from '../project-vault.mjs';
 import {profiles} from '../local-profiles.mjs';
 import {sealCollection,unpackCollection} from '../protected-sites.mjs';
 import {readSavedWorld} from '../saved-world.mjs';
+import {productDestiny} from './product-destiny.mjs';
+import {M} from '../scenario-data.mjs';
 import {operatingStudy} from './operating-study.mjs';
 import {newSite} from '../site-directory.mjs';
 
@@ -15,6 +17,8 @@ const filename=profiles[user]?.collection;
 if(!filename||!study||!output||process.stdin.isTTY)throw Error('Укажите профиль, папку исследования и папку сборки. Передайте пароль через stdin.');
 const session=await unlock(user,readFileSync(0,'utf8').replace(/\r?\n$/,''));
 const json=(...path)=>JSON.parse(readFileSync(join(study,...path)));
+const utilities=existsSync(join(study,'evidence.json'))?json('evidence.json'):null;
+const observations=existsSync(join(study,'observations.json'))?json('observations.json'):{};
 const audit=json('audit','report.json'),figures=json('figures','index.json'),sets=[];
 for(const entry of json('index.json'))for(const {site:code,parameters} of entry.sites){
   if(!/^[A-Za-z0-9-]+$/.test(code))throw Error('Некорректный код проекта.');
@@ -54,6 +58,28 @@ for(const entry of json('index.json'))for(const {site:code,parameters} of entry.
         throw Error('Нельзя сопоставить версии проекта.');
       simulation.operation=operatingStudy(record.world,simulation,baseline);
       summary.operation=simulation.operation.metrics;
+      if(utilities){
+        const {run}=simulation,{fuel,diesel,startupPurchases}=run;
+        const ref=utilities[code];
+        if(!ref||ref.group!==group||ref.year!==c.year||!fuel||!diesel||!startupPurchases)
+          throw Error('Неполная сверка топливного баланса '+code);
+        const destiny=productDestiny(record.world,run,a,c.fuels?.grades);
+        if(Math.abs(destiny.total-summary.operation.actual.intermediate)>1e-5)
+          throw Error('Разбивка по назначению не совпадает с отгрузкой '+code);
+        const {rows,notes,...sales}=destiny;
+        const {imported,autonomous}=fuel.scenarios;
+        const startH2T=startupPurchases.reduce((s,p)=>s+(p.material===M.hydrogen?p.tonnes:0),0);
+        const continuousH2T=fuel.h2.purchasedT-startH2T;
+        if(continuousH2T<-.00001||[imported,autonomous].some(x=>!(Math.abs(x.residualMWh)<.001)))
+          throw Error('Не сходится расчёт энергоресурсов '+code);
+        const review=observations[code]??{};
+        Object.assign(simulation,{destiny,utilitySource:ref,review});
+        summary.utility={sales,startH2T,screenedT:diesel.sales.reduce((s,r)=>s+(r.screenedT??0),0),continuousH2T:Math.max(0,continuousH2T),
+          ownPct:autonomous.ownFuelLossPct,gasPct:imported.ownFuelLossPct,deficit:autonomous.uncoveredMWh,
+          pct:ref.pct,depth:ref.depth,group:ref.group,aggregate:ref.groupTotals??{crude:ref.crude,gas:ref.gas,fuel:ref.fuel,loss:ref.loss},
+          comparable:!ref.partial&&review.comparable!==false&&Number.isFinite(ref.pct),
+          highT:diesel.sales.filter(x=>[M.diesel,M.finishedDiesel].includes(x.material)).reduce((s,r)=>s+r.over10T,0)};
+      }
       delete simulation.run.meters;
     }
     const {year,target,scenario,grouped,before,after,groupBefore,groupAfter,roadBefore,road,groupRoadBefore,groupRoad}=c;

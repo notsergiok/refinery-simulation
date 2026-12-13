@@ -293,5 +293,5 @@ export const BUILTIN_BUILD_CLASSES = {
   gasoline:secondary('naphtha'),coker:secondary('residue'),diesel:secondary('distillate'),cracker:secondary('residue'),
   blend:{section:'blending'},etherDosing:{section:'blending'},source:storage,primaryStorage:storage,intermediate:storage,tank:storage,finishedDieselPark:storage,
   primaryRail:offsite,market:offsite,waterSupply:offsite,wastewater:offsite,hydrogenSupply:offsite,
-  utility:offsite,offsites:offsite,
+  utility:offsite,psa:offsite,offsites:offsite,
 };

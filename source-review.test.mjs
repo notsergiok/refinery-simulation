@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gasolineStudy} from './source-review.mjs';
+import {gasolineStudy,utilityGroups} from './source-review.mjs';
 
 const run=(site,target,before,after,options={},group=site)=>({
   id:site,label:'Площадка '+site,
@@ -43,4 +43,11 @@ test('distinct periods and scenarios never share a denominator and zero does not
   assert.equal(periods[1].wapeAfter,5);
   assert.equal(periods[2].count,0);
   assert.equal(periods[2].target,null);
+});
+
+test('fuel totals share a group boundary, keep absent gas distinct and exclude incomparable profiles',()=>{
+  const site=(group,crude,gas,comparable=true)=>({summary:{utility:{group,comparable,aggregate:{crude,gas,fuel:5,loss:1}}}});
+  const groups=utilityGroups([site('a',100,5),site('a',100,5),site('b',200,0),site('c',300,null),site('d',10000,0,false)]);
+  assert.deepEqual(groups,[[3,600,15,3,3],[1,100,5,1,6],[1,200,5,1,3],[1,300,5,1,2]]);
+  assert.equal(utilityGroups([])[0][4],null);
 });

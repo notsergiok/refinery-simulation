@@ -1,3 +1,4 @@
+import {attachFuelBalance} from './game-ledger-fuel-balance-view.mjs';
 import {attachBoundary,plantBoundary,boundaryLabels} from './game-boundary-view.mjs';
 import {attachEnergyPanel} from './game-ledger-energy-view.mjs';
 import {attachFuelClasses} from './game-ledger-fuel-view.mjs';
@@ -253,6 +254,8 @@ export function renderLedger(container,initialWorld){
   const breakdown=el('div');breakdown.className='ledger-breakdown';content.append(breakdown);
   const boundaryBox=details('Внешний приём, отгрузка и отвод по материалам');
   const updateBoundary=attachBoundary(boundaryBox,{el,unit});
+  const consumptionBox=details('Топливо и потери');
+  const updateConsumption=attachFuelBalance(consumptionBox,{el,unit,table,replaceRows});
   const flowBox=details('Движение по материалам');
   const materialNote=el('p');materialNote.className='period-note';flowBox.append(materialNote);
   let materials=table(flowBox,'materials','Материальный баланс в тоннах',['Среда, т','Начало','Внешний приём','Вход линий','Выпуск','В переработку','Выход линий','Продано','На ОЗХ','Демонтаж','Конец','Невязка']);
@@ -291,7 +294,7 @@ export function renderLedger(container,initialWorld){
     energyBox.scrollIntoView({block:'nearest'});
   }});
   const impactBox=details('Изменение выпуска после переключения оборудования'),impact=el('div');impactBox.append(impact);
-  breakdown.append(boundaryBox,flowBox,energyBox,lineBox,fractionationBox,qualityBox,tankBox,salesBox,fuelBox,standardsBox,cashBox,impactBox);
+  breakdown.append(boundaryBox,consumptionBox,flowBox,energyBox,lineBox,fractionationBox,qualityBox,tankBox,salesBox,fuelBox,standardsBox,cashBox,impactBox);
 
   function showScopeControls(){
     const groups=scopes.filter(s=>s.level==='installation'||s.kind==='group');
@@ -399,6 +402,7 @@ export function renderLedger(container,initialWorld){
     updateFuelClasses(visibleSales,local);
     updateFractionation(r,source.groups,scopes);
     updateStandards({...r,sales:visibleSales},lastKey);
+    updateConsumption(r,source,local);
     updateEnergy(r,hours);operatingAccounts(r);
     impactBox.hidden=mode!=='archive'||local||!world.productionComparison;
     if(!impactBox.hidden)renderProductionComparison(impact,world);
@@ -415,7 +419,9 @@ export function renderLedger(container,initialWorld){
     for(const [k,button] of horizonButtons)button.setAttribute('aria-pressed',String(k===kind));
     nav.hidden=intervalLabel.hidden=archiveHelp.hidden=isForecast;yearLabel.hidden=true;
     tabs.hidden=!isForecast;basisLabel.classList.toggle('ledger-native-period',isForecast);
-    let source=isForecast&&ready?forecast:world,chosen=0,exists=true;
+    // A compact study report contains the period ledger but omits plant layout.
+    const source=isForecast&&ready?(forecast.groups?forecast:{...world,...forecast}):world;
+    let chosen=0,exists=true;
     if(!isForecast){
       const known=ledgerPeriods(world,kind);if(follow||index==null)index=now;
       chosen=index;

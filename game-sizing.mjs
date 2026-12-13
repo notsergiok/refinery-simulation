@@ -25,6 +25,7 @@ const starter={
     section('reform refSep','3.01',naphthaYield*amount(RECIPES.split,'heavyNaphtha'))]},
   diesel:{primary:'distillate',sections:[section('feed hds strip','2.04'),section('dewax finish','dewax',amount(RECIPES.dieselHDS,'sweetDiesel'))]},
   blend:{primary:'reformate',model:'starterBlend'},
+  psa:{primary:'richGas',model:'psa'},
   etherDosing:{primary:'gasoline',model:'etherDosing'},
 };
 const techKeys=new Set([...Object.keys(processes),...Object.keys(starter)]);
@@ -50,6 +51,7 @@ function design(section,capacityTph){
     return {count,rating,installed:count*rating,method:'blendingSkids',
       source:'1.06 · модуль 200 м³/ч, расчётная плотность 0,75 т/м³. До 10 % массы выпуска приходится на ввод МТБЭ.'};
   }
+  if(card==='psa')return fixedSection(q,GROUP_TYPES.psa.nominalRate*3600);
   if(card==='receipt')return fixedSection(q,GROUP_TYPES.source.nominalRate*3600);
   if(card==='dewax')return fixedSection(q,GROUP_TYPES.diesel.nominalRate*3600*section.ratio);
   const passport=processes[card.startsWith('card:')?card:'card:'+card];

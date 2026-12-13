@@ -20,7 +20,7 @@ const zones={
 const groupKinds={
   source:'receipt',intermediate:'buffer',primaryStorage:'buffer',tank:'product',
   finishedDieselPark:'product',market:'shipment',primaryRail:'shipment',
-  utility:'supply',waterSupply:'water',wastewater:'effluent',hydrogenSupply:'gas',offsites:'recovery',
+  utility:'supply',psa:'gas',waterSupply:'water',wastewater:'effluent',hydrogenSupply:'gas',offsites:'recovery',
   'card:2.09':'gas','card:2.10':'recovery','card:2.11':'effluent','card:2.12':'recovery',
   'card:5.04':'gas','card:5.05':'energy','card:5.06':'energy','card:5.10':'gas',
   'card:6.07':'gas','card:6.08':'recovery'
