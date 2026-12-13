@@ -88,6 +88,7 @@ function overview(panel,items,show){
     toggle.setAttribute('aria-pressed',String(!status));
     choices.append(toggle);
   }
+  if(items.some(x=>x.summary.operation))panel.append(tag('p','Откройте «Диагностику» для сравнения отгрузки и простоев по всем площадкам.'));
   panel.append(choices,grid);
 }
 function compare(panel,s,{audit:a,simulation:sim={}}){
@@ -116,6 +117,7 @@ function compare(panel,s,{audit:a,simulation:sim={}}){
       tag('p',run.approx?'Оценка режима. После пуска сохранялись колебания, для продолжения года использован расчёт по средним расходам с ограничениями аппаратов.':
         'Модель учитывает заполнение трубопроводов и оборудования. Устойчивые циклы продолжаются по измеренным средним расходам.'));
     if(run.crude<sim.primary*.95)start.append(tag('p','Недобор при пуске превышает 5 % от стационарного плана. Проверьте обвязку и узкие места в балансе.','eng-warning'));
+    if(sim.operation)start.append(tag('p','Простои, фактическая подача по расчёту и пути отгрузки доступны на вкладке «Диагностика».'));
     panel.append(start);
   }
   const rows=[];
@@ -230,7 +232,11 @@ function units(panel,s,{mapping:m,simulation:sim,parameters}){
   panel.append(tag('p','Сопоставление при создании площадки. Номера строк соответствуют исходной таблице оборудования.'));
   if(parameters?.length)panel.append(block('Паспорт площадки',table(['Показатель','Значение'],
     parameters.map(p=>[p.label||'Примечание',String(p.value??p.note??'—')]))));
-  if(sim?.groups?.length)panel.append(block('Загрузка установок · стационарный план',
+  if(sim?.operation)panel.append(block('План и годовой пуск · '+flowUnit,
+    tag('p','Причины простоев и назначения потоков показаны на вкладке «Диагностика».'),
+    table(['Код','Установка','Задание схемы','План','За год','Загрузка за год'],sim.operation.diagnostics.map(g=>[
+      g.id,g.label,amount(g.source?.kt),ktValue(g.expected),ktValue(g.tonnes),loadFactor(g.load)]))));
+  else if(sim?.groups?.length)panel.append(block('Загрузка установок · стационарный план',
     table(['Код','Установка','Переработка, тыс. т/год','Загрузка'],sim.groups.map(g=>[
       g.id,g.label,amount(known(g.throughputT)?g.throughputT/1000:null),loadFactor(g.load)]))));
   if(m.notes?.length)panel.append(messages(m.notes));
@@ -529,6 +535,115 @@ function fuelReview(panel,s,{simulation:sim}){
   }
 }
 
+const flowUnit='тыс. т за 360 суток';
+const opName=g=>g.id+' · '+g.label;
+const ktValue=tonnes=>amount(tonnes/1000);
+function operatingOverview(panel,items,show){
+  panel.append(tag('p','Два пуска на пустой схеме, до и после пересчёта. Все массы в тыс. т за 360 суток. Звёздочкой отмечена оценка по средним расходам. Выберите код для разбора потоков и простоев.'));
+  for(const mode of [false,true]){
+    const rows=items.filter(x=>x.summary.operation&&!!x.summary.gasoline?.scenario===mode);
+    if(!rows.length)continue;
+    const data=rows.map(x=>x.summary.operation);
+    const total=key=>sumBy(data,r=>r[key]);
+    const cards=tag('div',null,'sr-summary');
+    for(const [label,metric,detail] of [
+      ['Простой',total('priorIdle')+' → '+total('idle'),'Порог 1 т за год · всего '+total('units')],
+      ['Без пути подачи',total('disconnectedBefore')+' → '+total('disconnected'),'Обязательные входы'],
+      ['Без пути отвода',total('stranded'),'После проверки обвязки']
+    ]){
+      const card=tag('div');
+      card.append(tag('span',label),tag('span',metric),tag('small',detail));cards.append(card);
+    }
+    const grid=table(['Площадка','Нефть','Весь вход','Продано до','Продано','В т. ч. компоненты','Отвод','Δ запаса','Простой','Без подачи¹'],rows.map(({summary:s,id})=>{
+      const {original:o,actual:r,priorIdle,idle,disconnected}=s.operation;
+      const link=button(s.site,()=>show(id),'sr-link');
+      const sold=amount(r.sold);
+      if(r.approx)sold.append(' *');
+      return [link,amount(r.crude),amount(r.input),amount(o.sold),sold,amount(r.intermediate),amount(r.offsite),amount(r.stocks),
+        tag('span',priorIdle+' → '+idle,idle?'sr-diff':'sr-match'),amount(disconnected)];
+    }));
+    grid.classList.add('sr-operations','sr-all');
+    panel.append(block(periodTitle(rows[0].summary.gasoline)+' · '+rows.length,cards,grid));
+  }
+  panel.append(tag('p','¹ Число установок без пути подачи хотя бы по одному обязательному входу. В общий вход входят нефть, другие закупки и вспомогательные среды. Отвод включает дренажи, технологические газы, отходы и учтённые потери.'));
+}
+
+function operatingReview(panel,s,{simulation:sim}){
+  const {operation:op,repair,run}=sim;
+  if(!op){panel.append(tag('p','Для этой версии нет пары годовых прогонов.'));return;}
+  const {original:o,actual:r,priorIdle,idle,trace,started,stopped,disconnected,stranded}=op.metrics;
+  panel.append(tag('p',periodTitle(s.gasoline)+' · '+s.site+' · '+flowUnit+'. Сверка двух версий исходного проекта с пустыми ёмкостями. Изменения вашей копии учитываются в разделе «Баланс».'));
+  const summary=tag('div',null,'sr-summary sr-operation-cards');
+  for(const [label,value,hint] of [
+    ['Нефтяное сырьё',r.crude,'Задание '+quantity(sim.targetCrude)],
+    ['Продано',r.sold,'Из них полупродуктов '+quantity(r.intermediate)],
+    ['Отвод без продажи',r.offsite,'Из него потерь '+quantity(r.loss)]
+  ]){
+    const card=tag('div');card.append(tag('span',label),amount(value),tag('small',hint));summary.append(card);
+  }
+  panel.append(summary);
+  const primary=op.diagnostics.filter(g=>g.feeds.some(f=>f.material===M.crude));
+  const ceiling=sumBy(primary,g=>g.capacityT)/1000;
+  if(primary.length&&ceiling<sim.targetCrude-.001)panel.append(tag('p',
+    'Задание выше мощности первичной переработки. За 8 640 ч '+primary.map(g=>g.id).join(' и ')+
+    ' вместе могут принять до '+quantity(ceiling)+' тыс. т. До задания не хватает '+quantity(sim.targetCrude-ceiling)+
+    ' тыс. т даже при полной загрузке.','eng-warning'));
+  if(!sim.converged)panel.append(tag('p','Свойства потоков в стационарном плане не сошлись за семь итераций. Для сравнения использован годовой пуск.','eng-warning'));
+  panel.append(block('Куда ушла масса',
+    table(['Пуск','Нефть','Другой вход','Весь вход','Продано','Отвод','Δ запаса','Невязка, т'],
+      [o,r].map((x,i)=>[(i?'После':'До')+(x.approx?' *':''),amount(x.crude),amount(x.input-x.crude),amount(x.input),
+        amount(x.sold),amount(x.offsite),amount(x.stocks),delta(x.residualT)])),
+    tag('p','Весь вход = продажи + отвод + изменение запасов. Перекачки внутри НПЗ исключены. Продажа компонента учитывается даже при отсутствии готового топлива.'+
+      (o.approx||r.approx?' * Для неустойчивого режима после пуска использована оценка по средним расходам.':'')),
+    table(['Другие поступления','Масса','Отвод без продажи','Масса'],(()=>{
+      const other=run.inputs.filter(x=>x.material!==M.crude);
+      return Array.from({length:Math.max(1,other.length,run.discharges.length)},(_,i)=>{
+        const a=other[i],b=run.discharges[i];return [a?.label,amount(a?.value),b?.label,amount(b?.value)];
+      });
+    })())));
+  const ranking=['idle','trace','low','running'];
+  const labels={idle:'Простой',trace:'Менее 1 %',low:'Ниже плана',running:'В работе'};
+  const units=op.diagnostics.slice().sort((a,b)=>ranking.indexOf(a.status)-ranking.indexOf(b.status));
+  const grid=table(['Установка','Было','План','За год','Загрузка','Режим и причины'],units.map(g=>{
+    const details=tag('details');
+    details.append(tag('summary','Входы и задание'));
+    if(g.source)details.append(tag('p','По схеме '+quantity(g.source.kt)+' · '+g.source.ref));
+    if(g.priorReason)details.append(tag('p','До проверки · '+g.priorReason));
+    if(g.feeds.length)details.append(messages(g.feeds.map(f=>MATERIALS[f.material]+' · '+quantity(f.tonnes/1000)+' от '+f.sources.join(', '))));
+    const name=tag('div',opName(g));
+    name.append(details);
+    const status=tag('div',null,'sr-cause');
+    status.append(tag('b',labels[g.status],g.status==='running'?'sr-match':'sr-diff'));
+    if(g.reason)status.append(tag('p',g.reason));
+    return [name,ktValue(g.was),ktValue(g.expected),ktValue(g.tonnes),loadFactor(g.load),status];
+  }));
+  grid.classList.add('sr-duties');
+  panel.append(block('Установки · простой '+priorIdle+' → '+idle+' из '+units.length,
+    tag('p','Приступили к переработке · '+started+'   /   Остановились · '+stopped+'   /   Загрузка ниже 1 % без простоев · '+trace+
+      '. Нет пути подачи · '+disconnected+'   /   Нет пути отвода · '+stranded+'.'),
+    tag('p','Простой означает менее 1 т за год. «Ниже плана» означает выполнение менее 90 % стационарного плана. Расход по первой стадии не суммируется с другими стадиями. Задания из исходных схем являются расчётными ориентирами.'),
+    grid));
+  const route=rows=>{
+    if(!rows.length)return '—';
+    const entry=x=>opName(x)+' · '+quantity(x.tonnes/1000);
+    if(rows.length===1)return entry(rows[0]);
+    const list=tag('details');
+    list.append(tag('summary',entry(rows[0])+' и ещё '+(rows.length-1)),messages(rows.slice(1).map(entry)));
+    return list;
+  };
+  panel.append(block('Отгрузка по потокам',
+    tag('p','Показаны измеренные передачи от отправителей на терминал и получателям на переработку. Объёмы передачи могут отличаться от продаж из-за запасов. Повторные переделы и рециклы не складываются с отгрузкой.'),
+    table(['Материал','Продано','На терминал от','На переработку в'],op.sold.map(x=>[
+      x.label,amount(x.value),route(x.outlets),route(x.downstream)]))));
+  const edits=block('Изменения обвязки · добавлено '+repair.added.length+' · расширено '+op.changed.length);
+  if(repair.notes.length)edits.append(messages(repair.notes));
+  if(repair.added.length)edits.append(table(['Линия','Откуда','Куда','Поток','Основание'],repair.added.map(e=>[
+    e.id,e.fromGroupId,e.toGroupId,MATERIALS[e.material]+(e.material===e.acceptedMaterial?'':' → '+MATERIALS[e.acceptedMaterial]),e.ref??'Совместимое питание на площадке'])));
+  if(op.changed.length)edits.append(table(['Линия','Откуда','Куда','Поток','Было, т/ч','Стало, т/ч'],op.changed.map(e=>[
+    e.id,e.from,e.to,MATERIALS[e.material],amount(e.previousTph),amount(e.capacityTph)])));
+  panel.append(edits);
+}
+
 export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.showModal()}){
   if(!items.length)return;
   const dialog=tag('dialog',null,'engineering-window source-review');
@@ -545,30 +660,32 @@ export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.sh
   const tabs=[[compare,'Сопоставление'],[streams,'Потоки'],[units,'Установки'],[drawings,'Схемы'],[overview,'Все площадки · '+items.length]];
   if(items.some(x=>x.summary.gasoline))tabs.push([gasoline,'Бензины']);
   if(items.some(x=>x.summary.fuels))tabs.push([fuelReview,'Классы и марки']);
+  if(items.some(x=>x.summary.operation))tabs.push([operatingReview,'Диагностика']);
   let tab=selected?compare:overview,current,request,revision=0;
   for(const [view,label] of tabs)nav.append(button(label,()=>render(picker.value,
-    tab===overview&&view===gasoline?gasolineOverview:tab===overview&&view===fuelReview?fuelOverview:view)));
+    tab===overview&&view===operatingReview?operatingOverview:tab===overview&&view===gasoline?gasolineOverview:tab===overview&&view===fuelReview?fuelOverview:view)));
   async function render(key,view){
     const token=++revision;
-    const all=view===overview||view===gasolineOverview||view===fuelOverview;
+    const all=view===overview||view===gasolineOverview||view===fuelOverview||view===operatingOverview;
     tab=view;
     picker.value=key;
     go.hidden=key===id||all;
     picker.hidden=all;
     panel.classList.toggle('sr-overview',view===overview);
-    const active=view===gasolineOverview?gasoline:view===fuelOverview?fuelReview:view;
+    const active=view===operatingOverview?operatingReview:view===gasolineOverview?gasoline:view===fuelOverview?fuelReview:view;
     for(const [i,control] of Array.from(nav.children).entries())control.setAttribute('aria-pressed',String(tabs[i][0]===active));
     panel.replaceChildren();
     panel.scrollTop=0;
     function selector(single,multiple){
       const choices=tag('div',null,'sr-filters sr-gas-selector');
-      for(const [page,label] of [[single,'Площадка · '+items.find(x=>x.id===key).summary.site],[multiple,'Сводка по группам']]){
+      for(const [page,label] of [[single,'Площадка · '+items.find(x=>x.id===key).summary.site],[multiple,multiple===operatingOverview?'Все площадки':'Сводка по группам']]){
         const toggle=button(label,()=>render(key,page));
         toggle.setAttribute('aria-pressed',String(page===view));
         choices.append(toggle);
       }
       panel.append(choices);
     }
+    if(view===operatingOverview){selector(operatingReview,operatingOverview);operatingOverview(panel,items,k=>render(k,operatingReview));return;}
     if(view===fuelOverview){selector(fuelReview,fuelOverview);fuelOverview(panel,items,k=>render(k,fuelReview));return;}
     if(view===overview){overview(panel,items,k=>render(k,compare));return;}
     if(view===gasolineOverview){selector(gasoline,gasolineOverview);gasolineOverview(panel,items,k=>render(k,gasoline));return;}
@@ -580,6 +697,7 @@ export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.sh
       if(revision!==token||!dialog.hasAttribute('open'))return;
       panel.replaceChildren();
       if(view===gasoline)selector(gasoline,gasolineOverview);
+      if(view===operatingReview)selector(operatingReview,operatingOverview);
       if(view===fuelReview)selector(fuelReview,fuelOverview);
       view(panel,item.summary,data);
     }catch{

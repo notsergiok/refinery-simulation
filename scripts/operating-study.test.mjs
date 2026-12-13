@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {yearBoundary,operatingStudy} from './operating-study.mjs';
+import {operatingTargets} from './calibrate-gasoline.mjs';
+import {M} from '../scenario-data.mjs';
+
+const row=(material,value)=>({material,value});
+const year=()=>({
+  day:360,meters:{mismatchT:0,groups:[{id:'a',tonnes:800,capacityT:1000},{id:'b',tonnes:0,capacityT:1000}],
+    transfers:[{id:'sale',m:M.distillate,t:800}]},
+  crude:1,input:1.1,sold:.8,offsite:.29,stocks:.01,residualT:0,residualLedgerT:0,maxMaterialResidualT:0,
+  inputs:[row(M.crude,1),row(M.water,.1)],outputs:[row(M.distillate,.8)],discharges:[row(M.brine,.29)]
+});
+
+test('sales include intermediate parcels, but not utility drains or internal receipts',()=>{
+  const run=year(),r=yearBoundary(run);
+  assert.equal(r.intermediate,.8);
+  assert.equal(r.motor,0);
+  assert.equal(r.loss,0);
+  for(const invalid of [{day:359},{input:1.12},{residualT:.1},{meters:{mismatchT:1}},{maxMaterialResidualT:.1}])
+    assert.throws(()=>yearBoundary({...run,...invalid}));
+});
+
+test('the annual review distinguishes a zero assignment from no line and uses measured transfers only',()=>{
+  const groups=[{id:'a',label:'AT'},{id:'b',label:'GO'}];
+  const nodes=groups.map(g=>({...g,groupId:g.id,type:'unit'})).concat({id:'exit',groupId:'o',type:'dispatch:distillate'});
+  const edge=(id,from,to)=>({id,from,to,materials:[M.distillate]});
+  const world={groups,nodes,edges:[edge('sale','a','exit'),edge('empty','b','exit'),edge('idle','a','b')]};
+  const after=groups.map(g=>({...g,missing:[],blocked:[],stranded:[]}));
+  const repair={before:after,after,expanded:[],added:[],loads:[]};
+  const before=year(),run=year();
+  before.meters.groups[1].tonnes=10;
+  const plan=groups.map((g,i)=>({...g,throughputT:i?0:800}));
+  const {diagnostics,metrics,sold}=operatingStudy(world,{groups:plan,run,repair},before);
+  assert.deepEqual(sold[0].outlets,[{id:'a',label:'AT',tonnes:800}]);
+  assert.equal(sold[0].downstream.length,0);
+  assert.equal(metrics.disconnected,0);
+  assert.equal(metrics.stopped,1);
+  assert.equal(metrics.idle,1);
+  assert.match(diagnostics[1].reason,/План не назначил подачу/);
+  assert.match(diagnostics[1].reason,/отгрузка/);
+  run.meters.groups.pop();
+  assert.throws(()=>operatingStudy(world,{groups:plan,run,repair},before),/Не сопоставлена/);
+});
+
+test('fitting a duty does not force a receipt or credit speculative hydrogen sales',()=>{
+  const model={upper:[20,25,3],constraints:[],objective:[1,2,-3]};
+  const problem={groups:new Map([['a',{terms:[[0,1]]}]]),meters:[
+    {n:{process:'sale'},entries:[{m:M.hydrogen,j:1}]},{n:{process:'source'},entries:[{m:M.hydrogen,j:2}]}
+  ],model};
+  const duty=operatingTargets(problem,[{id:'a',kt:8.64}]);
+  assert.deepEqual(duty,[[0,1],[3,-2]]);
+  assert.deepEqual(model.upper,[20,25,3,1]);
+  assert.deepEqual(model.objective,[1,0,-3,0]);
+  assert.deepEqual(model.constraints,[{terms:[[0,1],[3,-1]],op:'>=',rhs:0}]);
+  assert.throws(()=>operatingTargets(problem,[{id:'unknown',kt:2}]));
+});

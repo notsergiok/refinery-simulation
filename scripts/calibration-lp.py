@@ -1,4 +1,4 @@
-"""Solve the three successive objectives for one offline calibration pass."""
+"""Solve successive objectives for one offline calibration pass."""
 import json
 import sys
 import numpy as np
@@ -29,20 +29,42 @@ def matrix(equality):
 def optimize(c):
     result = linprog(c, *matrix(False), *matrix(True), bounds=bounds, method='highs-ds',
                      options={'primal_feasibility_tolerance': 1e-9, 'dual_feasibility_tolerance': 1e-9})
+    if not result.success and result.status == 4:
+        # A degenerate co-product loop can fail in postsolve. Retry the
+        # original equalities at the same tolerance, without presolve.
+        result = linprog(c, *matrix(False), *matrix(True), bounds=bounds, method='highs-ds',
+                         options={'presolve': False, 'primal_feasibility_tolerance': 1e-9,
+                                  'dual_feasibility_tolerance': 1e-9})
     if not result.success:
-        print(json.dumps({'status': 'infeasible' if result.status == 2 else 'numerical'}))
-        sys.exit()
+        raise ArithmeticError(result.status, result.message)
     return result
 
 
-for terms, sign in [(problem['volume'], -1), (problem['deviations'], 1)]:
-    if not terms:
-        continue
-    objective = np.zeros(len(prices))
-    for column, q in terms:
-        objective[column] += sign*q
-    optimum = optimize(objective)
-    constraints.append({'terms': terms, 'op': '<=' if sign == 1 else '>=',
-                        'rhs': sign*(optimum.fun + 1e-8)})
-answer = optimize(-prices)
-print(json.dumps({'solution': answer.x.tolist(), 'iterations': answer.nit, 'status': 'optimal'}))
+def solve(slack):
+    for terms, sign in [(problem['volume'], -1), (problem['deviations'], 1), (problem.get('duties'), 1)]:
+        if not terms:
+            continue
+        objective = np.zeros(len(prices))
+        for column, q in terms:
+            objective[column] += sign*q
+        optimum = optimize(objective)
+        constraints.append({'terms': terms, 'op': '<=' if sign == 1 else '>=',
+                            'rhs': sign*(optimum.fun + slack)})
+    return optimize(-prices)
+
+
+# Leave all physical equalities and limits untouched. If tightly spaced
+# successive objectives are numerically indistinguishable, allow up to
+# 0.864 kg/year on each earlier objective at 8640 operating hours.
+original = len(constraints)
+for tolerance in (1e-8, 1e-7):
+    del constraints[original:]
+    try:
+        answer = solve(tolerance)
+    except ArithmeticError as error:
+        if tolerance == 1e-7:
+            print(json.dumps({'status': 'infeasible' if error.args[0] == 2 else 'numerical',
+                              'message': error.args[1]}))
+    else:
+        print(json.dumps({'solution': answer.x.tolist(), 'iterations': answer.nit, 'status': 'optimal'}))
+        break

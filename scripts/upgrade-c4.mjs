@@ -7,6 +7,7 @@ import {sizedGroupSpec} from '../game-sizing.mjs';
 import {M,MATERIAL_PHASES} from '../scenario-data.mjs';
 
 const gfu='card:1.05',iso='card:3.04',direct='card:3.05',raffinate=direct+':raffinate';
+const fractionators=[gfu,gfu+':lpg'];
 const rate=g=>g.sizing?.capacityTph??GROUP_TYPES[g.type].nominalRate*3600;
 const recovery=GROUP_TYPES[iso].recipe.outputs.find(([id])=>id===M.iButane)[1];
 
@@ -21,7 +22,8 @@ export function upgradeC4(world,mapping,notes,review={}){
     notes.push('Нет подвода ББФ или рафината МТБЭ. СУГ с ГФУ не заменяют олефиновое сырьё. Перетоки между площадками требуют отдельной сверки.');
     return;
   }
-  const fresh=ports(gfu,M.nButane).filter(n=>fed(n.groupId,M.lpg)&&fed(n.groupId,M.unstableNaphtha));
+  const cuts=m=>fractionators.flatMap(type=>ports(type,m));
+  const fresh=cuts(M.nButane).filter(n=>fed(n.groupId,M.lpg)&&(n.type!==gfu||fed(n.groupId,M.unstableNaphtha)));
   const hydrogen=world.nodes.filter(n=>(n.type.startsWith('card:')||n.type==='import:hydrogen')&&
     portMaterials(n,'outputs').includes(M.hydrogen));
   if(!fresh.length||!hydrogen.length){
@@ -60,7 +62,7 @@ export function upgradeC4(world,mapping,notes,review={}){
   link(fresh,nFeed,M.nButane);
   link(alkylation(M.nButane),nFeed,M.nButane);
   link(hydrogen,ports(iso,M.hydrogen,'inputs'),M.hydrogen);
-  link(ports(gfu,M.iButane),iFeed,M.iButane);
+  link(cuts(M.iButane),iFeed,M.iButane);
   link(ports(iso,M.iButane),iFeed,M.iButane);
   for(const key of ['fuelGas','iButane']){
     const m=M[key],sources=ports(iso,m),type='dispatch:'+key;
@@ -80,7 +82,7 @@ export function freshC4Rates(world){
   const nodes=new Map(world.nodes.map(n=>[n.id,n])),rates=new Map();
   for(const e of world.edges){
     const rate=e.productionTargets?.[M.iButane],to=nodes.get(e.to);
-    if(rate>0&&!e.groupId&&nodes.get(e.from).type===gfu&&to.type===raffinate)
+    if(rate>0&&!e.groupId&&fractionators.includes(nodes.get(e.from).type)&&to.type===raffinate)
       rates.set(to.groupId,(rates.get(to.groupId)??0)+rate);
   }
   return rates;
@@ -107,7 +109,7 @@ export function constrainC4Startup({model,net:{lines,groups}},{previous,inferred
     // Scale the previous fresh duty to the new load. An absolute floor
     // would force production even after a feed change or a shutdown.
     const fraction=Math.min(1,Math.max(.02,(previous?.get(id)??0)/rate(groups.get(id))));
-    const terms=group.map(l=>[l.index,(l.from.type===gfu?1:0)-fraction]);
+    const terms=group.map(l=>[l.index,(fractionators.includes(l.from.type)?1:0)-fraction]);
     model.constraints.push({terms,op:'>=',rhs:0});
   }
 }

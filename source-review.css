@@ -97,3 +97,11 @@ dialog.source-review { width:1120px; max-width:96vw; font-size:13px }
 #review-site {padding:3px 7px;font-size:11px;min-height:27px;flex:none}
 #review-all {margin-bottom:8px;width:100%}
 @media(max-width:640px){.map-nav:has(#review-site:not([hidden])) #open-intake span{display:none}.map-nav:has(#review-site:not([hidden])) #open-intake i{display:inline-flex}}
+.sr-operations { max-height:51vh }
+.sr-operations th,.sr-operations td { padding-inline:8px }
+.sr-duties td:first-child { min-width:160px }
+.sr-duties td:last-child { min-width:210px }
+.sr-cause p { margin:4px 0 0 }
+.sr-duties summary { margin:4px 0; cursor:pointer; color:var(--accent) }
+.sr-duties li { overflow-wrap:anywhere }
+.sr-operation-cards > div:first-child .sr-amount { color:var(--accent) }

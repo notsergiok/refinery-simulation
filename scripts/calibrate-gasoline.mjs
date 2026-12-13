@@ -246,7 +246,29 @@ export function configurePool(w,mapping,rows,imports,notes,review={}){
   return goals;
 }
 
-function fitMeters(problem,goals,startup){
+// Measured tonnage is a soft operating target. No order or fictitious
+// receipt is introduced when an installation has no feasible feed.
+export function operatingTargets({groups,meters,model},loads){
+  const duty=[];
+  for(const {id,kt} of loads){
+    if(!Number.isFinite(kt)||kt<0||!groups.has(id))throw Error('Проверьте задание установки '+id);
+    const {terms}=groups.get(id);
+    const matched=model.upper.length;
+    model.objective.push(0);
+    model.upper.push(kt*1000/hours);
+    model.constraints.push({terms:[...terms,[matched,-1]],op:'>=',rhs:0});
+    duty.push(...terms,[matched,-2]);
+  }
+  // No evidence of a merchant hydrogen contract. Retain the physical
+  // outlet for excess reformer H2 but no incentive to run a steam reformer
+  // solely for export. Leave purchase costs, mass balances and limits intact.
+  for(const {n,entries} of meters)if(n.process==='sale'){
+    for(const {j,m} of entries)if(m===M.hydrogen)model.objective[j]=0;
+  }
+  return duty;
+}
+
+function fitMeters(problem,goals,startup,loads){
   if(startup)constrainC4Startup(problem,startup);
   const {model,net:{lines},volume}=problem;
   // Calibration meters belong to the *incoming* lines. A transfer across a
@@ -265,10 +287,13 @@ function fitMeters(problem,goals,startup){
     model.constraints.push({terms:[...terms,[matched,-1]],op:'>=',rhs:0});
     deviations.push(...terms,[matched,-2]);
   }
+  const duties=loads?operatingTargets(problem,loads):[];
   const task=spawnSync('python3',[fileURLToPath(new URL('./calibration-lp.py',import.meta.url))],{
-    input:JSON.stringify({model,volume,deviations}),encoding:'utf8',env:{...process.env,OPENBLAS_NUM_THREADS:'1',OMP_NUM_THREADS:'1'}});
+    input:JSON.stringify({model,volume,deviations,duties}),encoding:'utf8',env:{...process.env,OPENBLAS_NUM_THREADS:'1',OMP_NUM_THREADS:'1'}});
   if(task.status!==0)throw Error(task.stderr||task.error);
-  return JSON.parse(task.stdout);
+  const result=JSON.parse(task.stdout);
+  if(result.status==='numerical')throw Error(result.message);
+  return result;
 }
 
 export function calibrate(input,recipe,imports){
@@ -281,11 +306,11 @@ export function calibrate(input,recipe,imports){
   return refitPool(input,recipe,goals);
 }
 
-export function refitPool(input,recipe,goals,previous){
+export function refitPool(input,recipe,goals,previous,loads){
   const {record,mapping,simulation:s,summary}=input,w=record.world;
   const startup=w.calibrationVersion>=2?{previous,inferred:new Set(mapping.units
     .filter(u=>u.inferred&&u.type==='card:3.04').map(u=>u.groupId))}:null;
-  const lp=calibrateNetwork(w,{hours,maxCrudeT:s.targetCrude*1000,objective:'throughput'},p=>fitMeters(p,goals,startup));
+  const lp=calibrateNetwork(w,{hours,maxCrudeT:s.targetCrude*1000,objective:'throughput'},p=>fitMeters(p,goals,startup,loads));
   if(lp.status!=='optimal'||!sum(lp.purchases))throw Error(lp.reason??'Пустой план');
   applyProductionControls(w,lp.controls,{applyBlends:true});
   if(recipe.review?.reserveOfftake)mapping.reserveOfftake=true;

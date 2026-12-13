@@ -240,6 +240,21 @@ function localBalance(net,p,start,end,period,prices,cash) {
   return {...p,columns:jobs,transfers,changes:new Map(),reachable:true,cash:undefined};
 }
 
+// A mass-conserving fit can be far from the physical meters during startup.
+// In particular a refinery that has just filled its first delivery line can
+// project zero sales, or extrapolate an unrepresentative trickle to full load.
+// Compare individual transfers so opposing errors cannot cancel out.
+function changingBoundary(p){
+  let metered=0,fitted=0,error=0;
+  for(const c of p.columns){
+    if(c.recipe||c.store)continue;
+    metered+=c.amount;
+    fitted+=c.fitted;
+    error+=Math.abs(c.amount-c.fitted);
+  }
+  return error>.02*Math.max(1e-8,metered,fitted);
+}
+
 function cycleCash(profile,prices) {
   let purchases=0,operating=0,revenue=0;
   for(const c of profile.columns) {
@@ -354,21 +369,37 @@ export function advanceCampaign(w,seconds,graph,step,prices) {
     c.taken+=run;left-=run;exactSeconds+=run;
     if(c.taken<c.period) break;
     const end=sample(c.net);
-    let p=profile(c.net,c.start,end,c.previous,c.period,true,prices);
     c.observed+=c.period;
+    if(c.observed<c.recheck){
+      // The exact solver has already posted all receipts, stocks and sales.
+      // Preserve the previous window's stock trend for the next comparison.
+      c.previous=end.stocks.map((a,j)=>a.map((v,k)=>v-c.start.stocks[j][k]));
+      c.start=end;c.taken=0;c.attempts++;
+      continue;
+    }
+    let p=profile(c.net,c.start,end,c.previous,c.period,true,prices);
     // In a design study an unresolved loop can oscillate indefinitely. After
     // sampling at least 16 complete cycles and allowing time for line fill,
     // reconcile the last cycle to a stationary, capacity-limited flowsheet.
     const freeze=w.forecastOnly && c.observed>=Math.max(16*c.period,1800);
     const unsettled=!p.reachable || p.distortion>=0.015 || p.unsettled>=0.025;
-    if((freeze&&(unsettled||p.changingQuality||c.observed>=Math.max(24*c.period,3600))) || (c.attempts>=7&&unsettled)) {
+    if((freeze&&(unsettled||p.changingQuality||c.observed>=Math.max(24*c.period,3600))) || (!w.forecastOnly&&c.attempts>=7&&unsettled)) {
       p=localBalance(c.net,p,c.start,end,c.period,prices,availableFunds(w));
       // A conservative stationary lower-throughput regime for an unresolved
       // transient is intentionally short-lived; the exact solver rechecks it.
       p.fallback=true;
     }
     c.previous=p.drift; c.start=end; c.taken=0;c.attempts++;
-    if(freeze && p.fallback)w.forecastApproximation=true;
+    if(freeze && p.fallback){
+      // Allow up to a further half-hour only if the measured boundary still
+      // disagrees with the stationary fit. Check at eight-cycle intervals
+      // rather than solving a large constrained system every 32 seconds.
+      if(c.observed<3600 && changingBoundary(p)){
+        c.recheck=Math.min(3600,c.observed+8*c.period);
+        continue;
+      }
+      w.forecastApproximation=true;
+    }
     if(p.reachable && (freeze || !p.changingQuality || c.attempts>=8) && (p.distortion<0.015 && p.unsettled<0.025 || p.fallback)) {
       for(const flow of p.transfers){
         flow.inAssay=sampleAssay(flow.pipe.samples.in[flow.k]);

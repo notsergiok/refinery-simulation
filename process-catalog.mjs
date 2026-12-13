@@ -254,7 +254,21 @@ function amineRegenerator(){
       outputs:{leanAmine:['r','e','c'],acidGas:['r','k'],steamCondensate:['r']}}};
 }
 
+// R17 covers the fractionator alone. The separate upstream naphtha
+// stabilizer of the combined drawing stays idle on an LPG-only feed.
+function lpgFractionation(){
+  const row=process('gas','e',{lpg:[100,1]},
+    {propane:[42,2],naturalGasoline:[2,3],iButane:[18,4],nButane:[38,5]},
+    'R17. На 100 т насыщенных СУГ принято 42 т пропана, 18 т изобутана, 38 т н-бутана и 2 т фракции C₅+. Стабилизатор нафты на общей схеме отключён. Разгонка и энергозатраты требуют проверки по составу СУГ.',
+    {cost:500,nominalRate:40});
+  const label='ГФУ насыщенных СУГ без стабилизации нафты';
+  const {inputs:{lpg},outputs:{propane,naturalGasoline,iButane,nButane}}=CARD_LIGHT_PATHS['1.05'];
+  return {...makeModel(cards.find(c=>c.id==='1.05'),row),variantId:'lpg',variantLabel:label,label,
+    paths:{inputs:{lpg},outputs:{propane,naturalGasoline,iButane,nButane}}};
+}
+
 export const PROCESS_VARIANTS = {
+  'card:1.05:lpg':lpgFractionation(),
   'card:2.10:amine':amineRegenerator(),
   'card:3.05:raffinate':raffinateAlkylation(),
   'card:2.07:cokerGasOil':{

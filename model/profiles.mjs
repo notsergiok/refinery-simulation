@@ -147,6 +147,8 @@ for(const id of ['4.01','4.04','4.05']){
   profiles[id+':cokerGasOil']={...base,utilities};
 }
 
+profiles['1.05:lpg']={...profiles['1.05']};
+
 // At unchanged isobutane throughput the same mass of butenes reacts.
 profiles['3.05:raffinate']={...profiles['3.05'],location:'Сернокислотный контактор алкилирования рафината МТБЭ'};
 

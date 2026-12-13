@@ -1,8 +1,9 @@
 import {M,MATERIALS} from './scenario-data.mjs';
 
-const gfu='card:1.05',iso='card:3.04',ether='card:3.06';
+const isGfu=type=>type==='card:1.05'||type==='card:1.05:lpg';
+const iso='card:3.04',ether='card:3.06';
 const alkylation=new Set(['card:3.05','card:3.05:raffinate']);
-const relevant=g=>g.type===gfu||g.type===iso||alkylation.has(g.type);
+const relevant=g=>isGfu(g.type)||g.type===iso||alkylation.has(g.type);
 const cuts=[M.propane,M.iButane,M.nButane,M.naturalGasoline];
 const gasNames={
   [M.propane]:'Пропан C₃',[M.iButane]:'Изобутан C₄',[M.nButane]:'н-Бутан C₄',
@@ -11,7 +12,7 @@ const gasNames={
 };
 const name=m=>gasNames[m]??MATERIALS[m];
 const alkFeeds=new Set([M.iButane,M.c4OlefinCut,M.c4Raffinate]);
-const visible=(a,b,m)=>a===gfu&&cuts.includes(m)||b===gfu&&(m===M.lpg||m===M.unstableNaphtha)||
+const visible=(a,b,m)=>isGfu(a)&&cuts.includes(m)||isGfu(b)&&(m===M.lpg||m===M.unstableNaphtha)||
   b===iso&&(m===M.nButane||m===M.hydrogen)||a===iso&&m===M.iButane||
   alkylation.has(b)&&alkFeeds.has(m)||alkylation.has(a)&&(m===M.nButane||m===M.alkylate)||
   b===ether&&m===M.c4OlefinCut||a===ether&&m===M.c4Raffinate||a?.startsWith('card:4.0')&&(m===M.c3OlefinCut||m===M.c4OlefinCut);
@@ -30,7 +31,7 @@ export function fractionationReport(streams,groups){
     const type=types.get(groupId);
     if(direction==='produced'||direction==='consumed'){
       const made=direction==='produced';
-      if(type===gfu){
+      if(isGfu(type)){
         const terms=made?output:feed;
         terms[m]=(terms[m]??0)+t;
       }
@@ -87,10 +88,11 @@ export function attachFractionation(parent,{el,table,replaceRows,unit}){
     const data=fractionationReport(streams,groups);
     const terms=(amounts,ids)=>ids.map(m=>name(m)+' '+unit(amounts[m]??0,'т')).join(' · ');
     cards.replaceChildren();
-    if(groups.some(g=>g.type===gfu)){
-      card('Переработано на ГФУ',data.inputT,terms(data.feed,[M.lpg,M.unstableNaphtha]));
-      card('Выпуск ГФУ',data.outputT,terms(data.output,[M.naphtha,M.fuelGas]));
-      card('В том числе C₃–C₅+',data.cutsT,terms(data.output,cuts));
+    if(groups.some(g=>isGfu(g.type))){
+      const stabilizer=groups.some(g=>g.type==='card:1.05');
+      card('Переработано на ГФУ',data.inputT,terms(data.feed,stabilizer?[M.lpg,M.unstableNaphtha]:[M.lpg]));
+      card('Выпуск ГФУ',data.outputT,terms(data.output,stabilizer?[M.naphtha,M.fuelGas]:cuts));
+      if(stabilizer)card('В том числе C₃–C₅+',data.cutsT,terms(data.output,cuts));
     }
     if(groups.some(g=>g.type===iso))card('Изобутан с изомеризации',data.isoOutputT,'Переработано н-бутана '+unit(data.isoFeedT,'т'));
     if(groups.some(g=>alkylation.has(g.type)))card('Выпуск алкилата',data.alkylateT,'Собственное производство без внешних поставок');

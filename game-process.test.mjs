@@ -17,8 +17,8 @@ function check(r,feeds={}){
   for(const [i,q] of r.outputs){assert.equal(r.outputQuality[i].material,gameMaterialKey(i)); near(r.outputQuality[i].tph,q);}
 }
 
-test('all 62 catalog groups use model-grade yields, stream quality and energy at all three operating modes',()=>{
-  assert.equal(Object.keys(processes).length,62);
+test('all 63 catalog groups use model-grade yields, stream quality and energy at all three operating modes',()=>{
+  assert.equal(Object.keys(processes).length,63);
   for(const [type,p] of Object.entries(processes))for(const mode of ['low','normal','high']){
     const expected=transform(p,processCharge(p,{},p.modes[mode]),p.modes[mode]);
     const r=calculateGameProcess(type,'any-apparatus',{},mode); check(r);

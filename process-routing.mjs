@@ -464,7 +464,11 @@ export function planProcessRoutes(world,groupOrId=null,{includeInventory=true,di
     const keroseneGas=(r.from.type==='card:2.03'||r.from.type==='card:2.05')&&[M.acidGas,M.sourGas].includes(r.material);
     const designSupply=keroseneGas?r.from.nominalRate:supply;
     const sharedMakeup=r.priority==='branch'&&r.inputMaterial===M.hydrogen&&r.to.type==='card:2.05';
-    r.throughput=unshared||sharedMakeup||r.fromRole==='header'||r.toRole==='header'?
+    // Several trains can share an import meter. Their initial split is a
+    // forecast only: allow each branch to serve its full inlet when another
+    // train throttles back. The meter still limits their combined supply.
+    const feedBranch=r.fromRole==='import'&&r.toRole==='process';
+    r.throughput=unshared||sharedMakeup||feedBranch||r.fromRole==='header'||r.toRole==='header'?
       Math.max(r.rate,Math.min(designSupply,intake)):r.rate;
   }
   if(selected && net.role.get(selected.id)==='process'){

@@ -7,6 +7,7 @@ import {unlock} from '../project-vault.mjs';
 import {profiles} from '../local-profiles.mjs';
 import {sealCollection,unpackCollection} from '../protected-sites.mjs';
 import {readSavedWorld} from '../saved-world.mjs';
+import {operatingStudy} from './operating-study.mjs';
 import {newSite} from '../site-directory.mjs';
 
 const [user,study,output]=process.argv.slice(2);
@@ -47,6 +48,14 @@ for(const entry of json('index.json'))for(const {site:code,parameters} of entry.
     const c=json('calibration',code+'.json');
     if(c.hash!==simulation.run?.hash||!simulation.run||c.site!==code)throw Error('Сверка не соответствует годовому расчёту.');
     simulation.calibration=c;
+    if(simulation.repair){
+      const baseline=json('baseline',code+'.json');
+      if(baseline.hash!==c.baseline||baseline.id!==code||simulation.run.id!==code)
+        throw Error('Нельзя сопоставить версии проекта.');
+      simulation.operation=operatingStudy(record.world,simulation,baseline);
+      summary.operation=simulation.operation.metrics;
+      delete simulation.run.meters;
+    }
     const {year,target,scenario,grouped,before,after,groupBefore,groupAfter,roadBefore,road,groupRoadBefore,groupRoad}=c;
     if(c.fuels)summary.fuels={
       grades:c.fuels.grades.map(({product,ecoClass,kt})=>({product,ecoClass,kt})),
@@ -55,6 +64,7 @@ for(const entry of json('index.json'))for(const {site:code,parameters} of entry.
     };
     summary.gasoline={year,target,scenario,grouped,before,after,groupBefore,groupAfter,roadBefore,road,groupRoadBefore,groupRoad};
   }
+  if(simulation.repair&&!summary.operation)throw Error('Отсутствует годовая диагностика.');
   sets.push({site,summary,record,detail:{mapping,simulation,images,audit:a,parameters}});
 }
 const sealed=await sealCollection(session,sets);

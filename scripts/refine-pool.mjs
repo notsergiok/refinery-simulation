@@ -19,6 +19,13 @@ export function refinePool(data,recipe,imports){
   upgradeC4(w,mapping,notes,review);
   if(edges!==w.edges.length)applySchemeLayout(w,layoutCandidates(w)[1]);
   if(edges===w.edges.length&&!w.groups.some(g=>['card:2.02','card:4.01','card:4.02','card:4.03'].includes(g.type)))return data;
+  const startupRates=freshC4Rates(w);
+  const goals=poolGoals(data,components,imports,review);
+  return refitPool(data,recipe,goals,startupRates);
+}
+
+// Keep the same blend meter targets in successive studies.
+export function poolGoals({record:{world:w},simulation:s,mapping},components,imports,review){
   const {local,external}=componentMasses(components,imports);
   if(Number.isFinite(review.etherLimitKt)&&local.has(M.mtbe))
     local.set(M.mtbe,Math.min(local.get(M.mtbe),review.etherLimitKt));
@@ -28,7 +35,6 @@ export function refinePool(data,recipe,imports){
     const design=mapping.units.filter(g=>g.type==='blend').reduce((t,g)=>t+g.capacityKty,0);
     for(const key of ['isomerate','reformate','sweetFccNaphtha','fccNaphtha','alkylate','mtbe','oligomerGasoline'])local.set(M[key],design);
   }
-  const startup=freshC4Rates(w);
   clearProductionTargets(w);
   for(const n of w.nodes){
     if(n.type==='blend'&&n.key==='mixer'&&!w.nodes.some(b=>b.groupId===n.groupId&&b.key==='ref'&&b.poolFeeds?.includes(M.sweetFccNaphtha)&&!b.poolFeeds.includes(M.reformate)))delete n.blendRatio;
@@ -37,7 +43,7 @@ export function refinePool(data,recipe,imports){
     n.setting=limit==null?1:Math.min(1,limit/(8.64*n.nominalRate*3600));
   }
   const goals=[local,external].flatMap((list,i)=>[...list].map(([material,kt])=>({material,external:i===1,tonnes:kt*1000})));
-  return refitPool(data,recipe,goals,startup);
+  return goals;
 }
 if(import.meta.main){
   const [source,study,...ids]=process.argv.slice(2);

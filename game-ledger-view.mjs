@@ -1,3 +1,4 @@
+import {attachBoundary,plantBoundary,boundaryLabels} from './game-boundary-view.mjs';
 import {attachEnergyPanel} from './game-ledger-energy-view.mjs';
 import {attachFuelClasses} from './game-ledger-fuel-view.mjs';
 import {attachFractionation} from './game-ledger-fractionation-view.mjs';
@@ -118,7 +119,19 @@ function makeStatement(parent){
     total.append(el('dt','Итого, т'),el('dd',unit(entries.reduce((sum,r)=>sum+r[2],0))));list.append(total);
     return column;
   }
-  return (r,local)=>{
+  function grouped(entries,field,totals){
+    const rows=Object.entries(totals).filter(([,q])=>q>0).sort((a,b)=>b[1]-a[1]);
+    // Keep the most important measured flows visible even on a narrow
+    // screen. The expandable boundary statement lists every constituent.
+    const small=[];
+    let count=0;
+    for(const [key,q] of rows){
+      if(key==='loss'||key==='crude'||count++<3)entries.push([field,boundaryLabels[key],q]);
+      else small.push(q);
+    }
+    if(small.length)entries.push([field,field==='offsite'?'Прочий отвод':'Прочий приём',small.reduce((a,b)=>a+b,0)]);
+  }
+  return (r,local,breakdown)=>{
     const b=r.balance,q=k=>b[k]??0;
     const incoming=[['opening','Начальный запас',q('opening')]];
     // At the plant boundary, listing the same tonne after every reaction
@@ -126,10 +139,12 @@ function makeStatement(parent){
     const purchases=r.materials.filter(m=>m.received>0);
     if(!local && purchases.length && purchases.length<=4){
       for(const m of purchases)incoming.push(['received',MATERIALS[m.material],m.received]);
-    }else if(q('received'))incoming.push(['received','Внешний приём',q('received')]);
+    }else if(breakdown)grouped(incoming,'received',breakdown.received);
+    else if(q('received'))incoming.push(['received','Внешний приём',q('received')]);
     const outgoing=[['closing','Конечный запас',q('closing')],['sold','Отгрузка',q('sold')]];
     if(q('incoming')||q('outgoing')){incoming.push(['incoming','Из трубопроводов',q('incoming')]);outgoing.push(['outgoing','В трубопроводы',q('outgoing')]);}
-    if(q('offsite'))outgoing.push(['offsite','На ОЗХ / отвод',q('offsite')]);
+    if(breakdown)grouped(outgoing,'offsite',breakdown.offsite);
+    else if(q('offsite'))outgoing.push(['offsite','На ОЗХ / отвод',q('offsite')]);
     if(q('removed'))outgoing.push(['removed','Демонтаж',q('removed')]);
     accounts.replaceChildren(account('Ресурсы, т',incoming),account('Распределение, т',outgoing));
     const audit=massAccount(r,roundMass);
@@ -138,6 +153,13 @@ function makeStatement(parent){
     badge.title='Сравниваются физическая граница, итог журнала и каждый материал с допуском 0,001 т.';
     const fact=el('strong',assay.format(Math.abs(audit.boundaryResidualT)<.0005?0:audit.boundaryResidualT)+' т');
     foot.replaceChildren(el('span','Невязка по границе'),fact);
+    if(breakdown){
+      const loss=breakdown.offsite.loss,stock=q('closing')-q('opening');
+      const terms=[['отвод без потерь',q('offsite')-loss],['потери',loss],['демонтаж',q('removed')],['изменение запасов',stock]];
+      if(audit.state!=='closed')terms.push(['невязка',audit.boundaryResidualT]);
+      const explanation=terms.filter(([,v])=>Math.abs(v)>.0005).map(([key,v])=>key+' '+unit(v,'т'));
+      if(explanation.length)foot.append(el('small','Весь приём за вычетом отгрузки — '+unit(q('received')-q('sold'),'т')+'. В том числе '+explanation.join(', ')+'.'));
+    }
     if(audit.state!=='closed'){
       const message=audit.state==='shared'?
         'Выпуск минус расход по общей рецептуре составляет '+unit(audit.conversionNetT,'т')+'. Замыкайте баланс по всей установке.':
@@ -229,6 +251,8 @@ export function renderLedger(container,initialWorld){
   const statement=makeStatement(overview),composition=makeComposition(overview);
   const detailTitle=el('h3','Расшифровка показателей');detailTitle.className='ledger-detail-title';content.append(detailTitle);
   const breakdown=el('div');breakdown.className='ledger-breakdown';content.append(breakdown);
+  const boundaryBox=details('Внешний приём, отгрузка и отвод по материалам');
+  const updateBoundary=attachBoundary(boundaryBox,{el,unit});
   const flowBox=details('Движение по материалам');
   const materialNote=el('p');materialNote.className='period-note';flowBox.append(materialNote);
   let materials=table(flowBox,'materials','Материальный баланс в тоннах',['Среда, т','Начало','Внешний приём','Вход линий','Выпуск','В переработку','Выход линий','Продано','На ОЗХ','Демонтаж','Конец','Невязка']);
@@ -267,7 +291,7 @@ export function renderLedger(container,initialWorld){
     energyBox.scrollIntoView({block:'nearest'});
   }});
   const impactBox=details('Изменение выпуска после переключения оборудования'),impact=el('div');impactBox.append(impact);
-  breakdown.append(flowBox,energyBox,lineBox,fractionationBox,qualityBox,tankBox,salesBox,fuelBox,standardsBox,cashBox,impactBox);
+  breakdown.append(boundaryBox,flowBox,energyBox,lineBox,fractionationBox,qualityBox,tankBox,salesBox,fuelBox,standardsBox,cashBox,impactBox);
 
   function showScopeControls(){
     const groups=scopes.filter(s=>s.level==='installation'||s.kind==='group');
@@ -332,14 +356,18 @@ export function renderLedger(container,initialWorld){
     const hours=(end-start)/3600,entrance=(b.received??0)+(b.incoming??0),exit=local?(b.outgoing??0)+(b.sold??0)+(b.offsite??0)+(b.removed??0):b.sold;
     const average=x=>hours>0?unit(x/hours,'т/ч в среднем'):'За выбранный период';
     const delta=b.closing-b.opening;
+    const boundary=local?null:plantBoundary(r);
+    const oil=boundary?.received.crude;
+    const compact=v=>compactQuantity(v,'т').join(' ');
     updateMetrics([
-      ['Поступление',entrance,'т',average(entrance)],
-      [local?'Вывод из объекта':'Товарная отгрузка',exit,'т',average(exit)],
+      oil>0?['Приём нефти',oil,'т','Все среды вместе '+compact(entrance)]:
+        [local?'Поступление':'Весь внешний приём',entrance,'т',average(entrance)],
+      local?['Вывод из объекта',exit,'т',average(exit)]:['Вся отгрузка',exit,'т','В т. ч. полупродукты '+compact(boundary.sold.intermediate)],
       ['Конечный запас',b.closing,'т',(delta>0?'+':'')+unit(delta,'т за период')],
       local?['Расход в процессах',b.consumed,'т',average(b.consumed)]:
         ['Операционный результат',c?.operatingResult,'₽','Выручка '+compactQuantity(c?.revenue,'₽').join(' ')]
     ]);
-    statement(r,local);composition(r,local);
+    statement(r,local,boundary);composition(r,local);updateBoundary(r,boundary);
     materialNote.textContent=local?(level.value==='installation'?'Запас включает аппараты и внутренние линии установки. ':'Запас включает только содержимое выбранного аппарата. ')+'Вход и выход линий учитывают пересечение этой границы.':
       'Запас включает аппараты и трубопроводы. Внутренние перемещения между установками не меняют общий запас НПЗ.';
     const regraded=r.materials.some(m=>m.reclassifiedIn||m.reclassifiedOut);

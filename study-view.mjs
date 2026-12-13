@@ -1,3 +1,4 @@
+import {plantBoundary} from './game-boundary-view.mjs';
 import {advanceReplay,horizons,makeDisplay,replayDuration} from './annual-study.mjs';
 import {periodReport} from './game-ledger.mjs';
 import {runStudy} from './study-runner.mjs';
@@ -23,6 +24,10 @@ export function createStudyView({changed,report,save,icon,paintIcons}){
     const values=data?[tonnes(crude?.received??0),tonnes(data.balance.sold),tonnes(data.balance.offsite),
       tonnes(data.balance.closing-data.balance.opening),amount(data.money.operatingResult)]:[];
     labels.forEach((id,i)=>{$(id).textContent=values[i]??'…';});
+    const boundary=data&&plantBoundary(data);
+    $('total-receipt').title=data?'С учётом всех внешних поставок, в том числе воздуха, воды и пара, принято '+tonnes(data.balance.received):'';
+    $('total-sales').title=data?'Отгрузка всех сред, включая полупродукты и компоненты '+tonnes(boundary.sold.intermediate):'';
+    $('total-offsite').title=data?'Отвод без продажи. Из него учтённые потери '+tonnes(boundary.offsite.loss):'';
     $('total-net').classList.toggle('negative',data?.money.operatingResult<0);
     for(const button of document.querySelectorAll('[data-horizon]')){
       button.setAttribute('aria-pressed',String(button.dataset.horizon===horizon));
