@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {validID} from '../site-directory.mjs';
 import {authentication,readAccounts} from './accounts.mjs';
 import {openProjects} from './projects.mjs';
+import {cbrCache} from './cbr.mjs';
 
 // Sent instead of the application bundle until the server validates a login.
 function signIn(){
@@ -51,7 +52,8 @@ function pages(html){
 const messages={
   400:'Некорректные данные.',401:'Необходимо войти.',403:'Недопустимый источник запроса.',
   404:'Адрес не найден.',409:'Список площадок изменился.',413:'Слишком большой запрос.',
-  415:'Требуется JSON.',429:'Слишком много попыток.',500:'Внутренняя ошибка сервера.'
+  415:'Требуется JSON.',429:'Слишком много попыток.',500:'Внутренняя ошибка сервера.',
+  503:'Курс ЦБ временно недоступен.'
 };
 function reply(res,status,data){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});
@@ -76,10 +78,11 @@ function object(body){
   return value;
 }
 
-export function createRefineryServer({html,filename,accounts,origin,now=Date.now}){
+export function createRefineryServer({html,filename,accounts,origin,now=Date.now,downloadRate}){
   const view=pages(html);
   const auth=authentication(accounts,!!origin,now);
   const store=openProjects(filename);
+  const getRate=cbrCache(now,downloadRate);
   async function handle(req,res){
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','private, no-store');
@@ -110,6 +113,11 @@ export function createRefineryServer({html,filename,accounts,origin,now=Date.now
     if(!path.startsWith('/api/'))throw 404;
     if(!user)throw 401;
     if(path==='/api/session'&&method==='GET')return reply(res,200,JSON.stringify({user}));
+    if(path==='/api/cbr-usd'&&method==='GET'){
+      const snapshot=await getRate();
+      if(!snapshot)throw 503;
+      return reply(res,200,JSON.stringify(snapshot));
+    }
     if(headers['x-refinery-user']!==user)throw 401;
     if(path==='/api/logout'&&method==='POST'){
       auth.logout(req,res);req.resume();return reply(res,200);

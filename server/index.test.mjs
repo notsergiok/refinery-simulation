@@ -15,7 +15,7 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8')
   .replace('<script type="module" src="app.mjs"></script>','')
   .replace('</body>','<script>window.loadedApplication=true</script></body>');
 
-async function fixture(t){
+async function fixture(t,downloadRate){
   const dir=mkdtempSync(join(tmpdir(),'refinery-auth-'));
   const filename=join(dir,'projects.sqlite'),credentials=join(dir,'users.json');
   const secrets={north:randomBytes(18).toString('hex'),south:randomBytes(18).toString('hex')};
@@ -30,7 +30,7 @@ async function fixture(t){
   }
   async function restart(){
     await close();
-    server=createRefineryServer({html,accounts,filename,now:()=>clock});
+    server=createRefineryServer({html,accounts,filename,now:()=>clock,downloadRate});
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
     origin='http://127.0.0.1:'+server.address().port;
@@ -144,4 +144,24 @@ test('all signed-in users receive the same application and a project directory o
     assert.equal((await request('/api/reviews/demo',session)).status,404);
   }
   assert.equal(pages[0],pages[1]);
+});
+
+test('CBR timeseries are read-only, authenticated and cached across sessions on a private server',async t=>{
+  let calls=0;
+  const sample={currency:'R01235',asOf:'2026-01-04',observations:[['2025-12-31',78.2267]]};
+  const {request,login,advance}=await fixture(t,async()=>{
+    if(++calls===1)return sample;
+    throw Error('outage');
+  });
+  const path='/api/cbr-usd';
+  assert.equal((await request(path)).status,401);
+  const a=await login('north'),b=await login('south');
+  assert.deepEqual(await (await request(path,{Cookie:a.Cookie})).json(),sample);
+  assert.deepEqual(await (await request(path,b)).json(),sample);
+  assert.equal(calls,1);
+  advance(86400000);
+  const session=await login('north');
+  assert.equal((await request(path,session)).status,503);
+  assert.equal((await request(path,session)).status,503);
+  assert.equal(calls,2);
 });
