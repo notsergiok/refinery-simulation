@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {M,OPERATING_HOURS} from './scenario-data.mjs';
 import {siteSummary} from './game-ledger-site-view.mjs';
-import {referenceGradeIds} from './reference-products.mjs';
+import {referenceGradeIds,aviationAssay} from './reference-products.mjs';
 
 const source=(id,assayName)=>({id,process:'source',outputs:[M.crude],nominalRate:15e6/3600/OPERATING_HOURS,assayName});
 const plant={
@@ -84,4 +84,22 @@ test('shipments are grouped by grade and market, weighted by mass or volume and 
   assert.equal(diesel.cfppC,-45);
   assert.equal(diesel.sulfurMgKg,7);
   assert.deepEqual(a.missing,referenceGradeIds.filter(id=>!['ai92','ai95','arctic'].includes(id)));
+});
+
+test('Авиакеросин показан по двум маркам с разными методами холодных испытаний и учётом запасов',()=>{
+  const ts=aviationAssay('ts1',{densityKgM3:793,sulfurWtPct:.0016,tbpFractions:[0,.3,.7,0,0,0]});
+  const jet=aviationAssay('jetA1',{densityKgM3:805,sulfurWtPct:.0027,tbpFractions:[0,0,.81,.19,0,0]});
+  const lots=[
+    {material:M.ts1,tonnes:750,quality:ts},
+    {material:M.ts1,tonnes:750,quality:{...ts,sulfurWtPct:.0018,sulfurMgKg:18}},
+    {material:M.jetA1,tonnes:500,quality:jet}
+  ];
+  const a=siteSummary({...plant,reference:{mode:'island'}},{
+    materials:[{material:M.jetA1,opening:1,closing:3}],sales:lots.map(l=>({...l,marketId:'aviation'}))});
+  assert.deepEqual(a.growth,[{material:M.jetA1,delta:2}]);
+  assert.deepEqual(a.missing,referenceGradeIds.filter(id=>!['ts1','jetA1'].includes(id)));
+  assert.deepEqual(a.products.map(p=>[p.id,p.tonnes,p.channel,p.unchecked,p.sulfurMgKg,p.crystallizationC,p.freezingPointC]),[
+    ['ts1',1500,'Авиатопливо',false,17,-63,null],
+    ['jetA1',500,'Авиатопливо',false,27,null,-52]
+  ]);
 });

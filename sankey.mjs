@@ -12,6 +12,7 @@ export const families={
   crude:{label:'Сырьё',color:'#f6ad58',keys:'crude desalted syncrude pyroOil treatedPyroOil polyolefinWaste'},
   light:{label:'Бензин и нафта',color:'#b2e970',keys:'naphtha sweetNaphtha lightNaphtha heavyNaphtha isomerate reformate gasoline fccNaphtha sweetFccNaphtha alkylate unstableNaphtha naturalGasoline oligomerGasoline heavyOligomers benzene toluene xylenes aromaticRaffinate heavyAromatics'},
   middle:{label:'ДТ и керосин',color:'#51dbfb',keys:'distillate sweetDiesel diesel kerosene sweetKerosene hydroDiesel lightGasOil sweetGasOil finishedDiesel paraffinicDiesel hefaJet atjJet ftKerosene syntheticGasOil'},
+  aviation:{label:'Авиакеросин',color:'#6bcaff',keys:'ts1 jetA1'},
   oil:{label:'Газойли и масла',color:'#b298ff',keys:'vgo cokerHeavy fccFeed fccHeavyOil deasphaltedOil oilDistillate baseOil lubeOil oilAdditive aromaticExtract slackWax heavyWax'},
   residue:{label:'Остатки',color:'#ff7fae',keys:'atmosphericResidue visResidue vacuumResidue deSulfurResidue bunkerFuel fccSlurry sdaPitch bitumen polymerPitch electrodePitch'},
   gas:{label:'Газы и СУГ',color:'#40e3bd',keys:'fuelGas lpg richGas c3OlefinCut c4OlefinCut sourGas methane nButane iButane propane c4Raffinate'},
@@ -23,6 +24,7 @@ const familyMap=new Map();
 for(const [name,f] of Object.entries(families))for(const key of f.keys.split(' ').filter(Boolean))familyMap.set(M[key],name);
 export const materialFamily=m=>familyMap.get(m)??'other';
 export const gradeNames={
+  ts1:'ТС-1',jetA1:'Jet A-1',
   lubeOil:'Масло',calcinedCoke:'Прокал. кокс',electrode:'Электроды',oilAdditive:'Присадки к маслам',
   crude:'Нефть',desalted:'Обессол. нефть',distillate:'Дистилляты',naphtha:'Нафта',vgo:'ВГО',
   gasoline:'Бензин',coke:'Кокс',diesel:'Дизельное топливо',cokerHeavy:'Газойль УЗК',finishedDiesel:'Смесевое ДТ',
@@ -48,8 +50,9 @@ const isGate=id=>typeof id==='string'&&id.startsWith('site-gate-');
 function stage(g,n){
   if(inTypes.has(g.type)||g.type?.startsWith('import:')||n.process==='source')return 0;
   // Keep the dedicated tank of a commercial grade separate from the
-  // custody meter. Otherwise all five gasoline grades appear as "Бензин".
-  if(g.productLabel&&g.type?.startsWith('dispatch:')&&n.key==='buffer')return 5;
+  // custody meter. Otherwise different grades would share one label.
+  if(n.key==='buffer'&&g.type?.startsWith('dispatch:')&&
+      (g.productLabel||materialFamily(n.inputs?.[0])==='aviation'))return 5;
   if(endTypes.has(g.type)||g.type?.startsWith('dispatch:')||['sale','sink'].includes(n.process))return 6;
   if(/^train:(wash|atm|vac)[0-9]+$/.test(g.type))return 1;
   if(g.type?.startsWith('train:blend-')||g.type==='train:lubricants')return 4;
@@ -61,7 +64,7 @@ function stage(g,n){
 }
 function shortUnit(g){
   if(units[g.type])return units[g.type];
-  if(g.type?.startsWith('train:blend-'))return g.label.replace(/^Смешение · /,'');
+  if(g.type?.startsWith('train:blend-'))return g.label.replace(/^(?:Смешение|Подготовка) · /,'');
   if(g.type?.startsWith('card:'))return g.type.split(':')[1]+' · '+g.label;
   return g.label;
 }
@@ -153,7 +156,7 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
     const g=unitsById.get(n.groupId)??n;
     const level=stage(g,n),split=[0,2,5,6].includes(level)||g.type?.startsWith('header:');
     const terminal=level===6?channels.get(id+'|'+m):null;
-    const park=level===5&&g.productLabel&&g.type?.startsWith('dispatch:');
+    const park=level===5&&g.type?.startsWith('dispatch:');
     const key=split?g.id+'|'+m+(park?'|buffer':terminal?'|'+terminal:''):g.id;
     if(!byId.has(key)&&create){
       const crude=level===0&&m===M.crude&&crudeLines.size>1?crudeLines.get(g.id):null;

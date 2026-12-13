@@ -20,14 +20,19 @@ def check(page,url):
     click('#open-blends')
     expect(dialog).to_be_visible()
     expect(page.locator('#blend-grade')).to_have_value('diesel-C')
+    assert page.locator('#blend-grade option').evaluate_all(
+        '(rows)=>rows.map(r=>r.value)') == ['diesel-C','ai-92','ai-95','ai-100']
     click('#bp-many')
     expect(page.locator('#mg-source')).to_have_value('feed')
     expect(page.locator('#mg-result')).to_contain_text('Распределение компонентов')
-    expect(page.locator('#mg-result tbody').first.locator('tr')).to_have_count(4)
+    expect(page.locator('#mg-result tbody').first.locator('tr')).to_have_count(3)
+    assert page.locator('#mg-grades [data-ron]').evaluate_all(
+        '(rows)=>rows.map(r=>[r.dataset.ron,r.querySelector("[data-prop=price]").value])') == [
+        ['92','100'],['95','104'],['100','110']]
     click('#mg-grades [data-duplicate="92"]')
     expect(page.locator('#mg-grades select').nth(1)).to_have_value('K4')
     click('#mg-solve')
-    expect(page.locator('#mg-result tbody').first.locator('tr')).to_have_count(5)
+    expect(page.locator('#mg-result tbody').first.locator('tr')).to_have_count(4)
     click('#mg-grades button[aria-label^="Удалить"]')
     page.locator('#mg-grades select').first.select_option('K4')
     page.locator('#mg-grades [data-prop=min]').first.fill('999999999')
@@ -59,6 +64,8 @@ def check(page,url):
     click('#open-blends')
     expect(page.locator('#blend-strategy')).to_contain_text('Разделить')
     assert not dialog.locator('[data-remove-trial]').count()
+    page.select_option('#blend-grade','ai-100')
+    expect(page.locator('[data-quality=ron] small')).to_contain_text('100')
     page.select_option('#blend-grade','ai-95')
     expect(dialog.locator('[data-state=fail]')).to_be_visible()
     click('#blend-solve')
@@ -91,6 +98,6 @@ if __name__=='__main__':
         browser=getattr(pw,args.browser).launch(executable_path=args.executable)
         try:
             check(browser.new_page(viewport={'width':1366,'height':880}),url)
-            print(args.browser,'· ДТ и АИ-95, оптимизация, смена режима, восстановление, 320–1400 px')
+            print(args.browser,'· ДТ, АИ-92, 95 и 100, оптимизация, смена режима, восстановление, 320–1400 px')
         finally:
             browser.close()

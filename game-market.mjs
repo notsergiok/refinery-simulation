@@ -2,14 +2,12 @@
 // Road qualification below checks selected simulation properties, not certification.
 import {salePrice,marketDiscount} from './project-prices.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
-import {screeningLimits} from './model/product-standards.mjs';
+import {screeningLimits,specificationLabels} from './model/product-standards.mjs';
 import {qualityChecks} from './model/specifications.mjs';
 import {referenceGrade,gradeDeviations} from './reference-products.mjs';
 import {fuelLabels} from './model/fuel-classes.mjs';
 
-const gradeLabels={...fuelLabels,densityKgM3:'Плотность при 15 °C, кг/м³',cetaneIndex:'Цетановый индекс',
-  cloudC:'Температура помутнения, °C',waterMgKg:'Вода, мг/кг',
-  viscosity40:'Вязкость при 40 °C, мм²/с',viscosity50:'Вязкость при 50 °C, мм²/с'};
+const gradeLabels={...specificationLabels,...fuelLabels,viscosity50:'Вязкость при 50 °C, мм²/с'};
 const keys=Object.keys(M);
 export const DIESEL_SPEC=Object.freeze(screeningLimits('diesel-C'));
 const GASOLINE_SPEC=screeningLimits('ai-92');
@@ -38,6 +36,7 @@ export function quoteSale(material,stream,prices) {
     const pricePerTonne=salePrice(prices,key,marketId);
     return {marketId,channel,eligible,pricePerTonne,
       basePricePerTonne:base,...(key==='bunkerFuel'?{grade:eligible?'component':'off-spec'}:{}),
+      ...(marketId==='aviation'?{grade:'aviation'}:marketId==='industrialKerosene'?{grade:'off-spec'}:{}),
       discountPercent:marketDiscount(prices,marketId),reason,material:key,quality};
   };
   // Named deliveries use the applicable seasonal/grade contract. A failed
@@ -49,14 +48,17 @@ export function quoteSale(material,stream,prices) {
     const failed=gradeDeviations(grade,stream);
     if(!failed.length){
       const marketId=grade.product==='gasoline'?'roadGasoline':grade.product==='diesel'?'roadDiesel':
-        grade.id==='ulsfo'?'marineECA':'marineGlobal';
+        grade.product==='aviation'?'aviation':grade.id==='ulsfo'?'marineECA':'marineGlobal';
       return offer(marketId,grade.label,true,'Проверены расчётные показатели партии '+grade.label);
     }
     const reason=grade.label+' · отклонение или нет данных · '+failed.map(k=>gradeLabels[k]??k).join(' · ');
     if(grade.product==='gasoline')return offer('industrialGasoline','Промышленный бензиновый компонент',false,reason);
     if(grade.product==='diesel')return offer('industrialDistillate','Промышленный дистиллят',false,reason);
+    if(grade.product==='aviation')return offer('industrialKerosene','Керосин для промышленного применения',false,reason);
     return offer('marineFeed','Остаток на переработку',false,reason);
   }
+  if(referenceGrade(key)?.product==='aviation')return offer('industrialKerosene','Керосин для промышленного применения',
+    false,'Нет анализа соответствующей марки авиакеросина');
   if(dieselProducts.has(key) || key==='gasoline'){
     const diesel=dieselProducts.has(key),spec=diesel?DIESEL_SPEC:GASOLINE_SPEC;
     const issues=qualityChecks({[key]:quality},{[key]:spec},'output');

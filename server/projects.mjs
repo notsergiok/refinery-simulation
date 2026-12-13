@@ -45,7 +45,9 @@ export function openProjects(filename){
       !directory.every(r=>validSite(r)&&r.label.length<=80&&r.id.length<=128))return 400;
     const ids=new Set(directory.map(r=>r.id));
     if(ids.size!==directory.length)return 400;
-    const rows=directory.map(({id,label,scenario,template})=>({id,label,scenario,template}));
+    const rows=directory.map(({id,label,scenario,template,referenceVersion})=>({
+      id,label,scenario,template,...(referenceVersion!=null?{referenceVersion}:{})
+    }));
     transaction(()=>{
       const {active,directory:before}=list(owner);
       // Opening a template in a stale tab must not erase newer projects.

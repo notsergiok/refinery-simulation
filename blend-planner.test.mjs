@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {M} from './scenario-data.mjs';
 import {createEmptyWorld,buildGroup,connect,getOperatingCase,advanceTime} from './engine.mjs';
 import {periodReport,resetLedger} from './game-ledger.mjs';
-import {blendPlan,blendTanks,blendRatio,setBlendRatio,optimizeBlend} from './blend-planner.mjs';
+import {blendGrades,blendPlan,blendTanks,blendRatio,setBlendRatio,optimizeBlend} from './blend-planner.mjs';
 
 const diesel=(available,s,cetane,densityKgM3)=>({material:'diesel',available,quality:{densityKgM3,cetane,sulfurWtPct:s*1e-4}});
 const petrol=(material,available,ron,densityKgM3)=>({material,available,quality:{densityKgM3,ron,sulfurWtPct:.0005}});
@@ -61,7 +61,12 @@ test('Gasoline grades, booster ceiling and correct assignment to the physical tw
   near(result.sample.ron,95);
   near(blendRatio(result,'B'),5/9*686/798);
   assert.equal(blendRatio(result,'other'),null);
-  assert.equal(optimizeBlend('ai-98',lots).total,0);
+  assert.equal(optimizeBlend('ai-100',lots).total,0);
+  assert.deepEqual(blendGrades.filter(g=>g.family==='gasoline').map(g=>g.id),['ai-92','ai-95','ai-100']);
+  for(const off of ['ai-80','ai-98'])assert.throws(()=>optimizeBlend(off,lots),/Неизвестный/);
+  near(optimizeBlend('ai-100',[petrol('gasoline',30,100,745)]).total,30);
+  near(optimizeBlend('ai-100',[petrol('gasoline',30,99.99,745)]).total,0);
+  near(optimizeBlend('ai-92',[petrol('gasoline',30,91.99,745)]).total,0);
   assert.ok(optimizeBlend('ai-92',lots).total>result.total);
   const boosted=optimizeBlend('ai-92',[petrol('gasoline',90,94,730),{...petrol('mtbe',20,116,745),trial:true}]);
   near(boosted.total,100);

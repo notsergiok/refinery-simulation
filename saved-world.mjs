@@ -6,9 +6,9 @@ import {checkProductionTargets} from './production-controls.mjs';
 import {upgradeProductParks} from './park-upgrade.mjs';
 import {upgradeKeroseneDraws} from './kerosene-upgrade.mjs';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 const originalMaterialCount = 26;
-const v7MaterialCount = 118;
+const v7MaterialCount = 118, v8MaterialCount = 128;
 const nonnegative = value => Number.isFinite(value) && value >= 0;
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9._:-]+$/.test(id);
 const validSitePoint = n => (n.siteX === undefined && n.siteY === undefined)
@@ -18,12 +18,14 @@ const counters = ['time','remainder','distilledTonnes','cash','nextId','input','
 // Decode only a newly parsed record. The original browser storage is kept until
 // the game saves a complete upgraded world through its normal save path.
 export function readSavedWorld(record, scenario){
-  if(!record || record.scenario !== scenario || ![4,5,6,7,SAVE_VERSION].includes(record.version))return null;
+  if(!record || record.scenario !== scenario || ![4,5,6,7,8,SAVE_VERSION].includes(record.version))return null;
   const legacy = record.version === 4;
   // Historic fixtures may have been re-exported with current-size vectors.
   // Accept a single known width across the complete save before widening it.
-  const v7=record.version<8 && record.world?.inputByMaterial?.length===v7MaterialCount;
-  const count=legacy?originalMaterialCount:v7?v7MaterialCount:MATERIALS.length;
+  const width=record.world?.inputByMaterial?.length;
+  const count=legacy?originalMaterialCount:
+    record.version<8 && width===v7MaterialCount?v7MaterialCount:
+    record.version<9 && width===v8MaterialCount?v8MaterialCount:MATERIALS.length;
   const stock = a => Array.isArray(a) && a.length === count && a.every(nonnegative);
   const w = record.world;
   if(!w || !Array.isArray(w.nodes) || !Array.isArray(w.groups) || !Array.isArray(w.edges))return null;

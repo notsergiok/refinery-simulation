@@ -87,3 +87,53 @@ test('industrial products have separate priced receipts, quality records, safe h
     for(const direction of ['buy','sell'])assert.ok(rows.find(r=>r.id===direction+':'+key).active);
   }
 });
+
+test('aviation grades use separate liquid tanks, rail meters, assays and sale lines',async()=>{
+  const {materialFamily,gradeName}=await import('./sankey.mjs');
+  const {boundaryCategory,plantBoundary}=await import('./game-boundary-view.mjs');
+  const {makeStream}=await import('./model/quality.mjs');
+  const {periodReport,massAccount}=await import('./game-ledger.mjs');
+  const w=Object.assign(createEmptyWorld(),{cash:1e9});
+  const grades=[
+    {key:'ts1',label:'ТС-1',density:793,tbp:[0,.30,.70,0,0,0]},
+    {key:'jetA1',label:'Jet A-1',density:805,tbp:[0,0,.81,.19,0,0]}
+  ];
+  for(const [i,{key,label,density,tbp}] of grades.entries()){
+    const m=M[key];
+    assert.equal(m,128+i);
+    assert.equal(materialFamily(m),'aviation');
+    assert.equal(boundaryCategory(m),'aviation');
+    assert.equal(gradeName(m),label);
+    const {densityKgM3,sulfurWtPct,tbpFractions}=makeStream(key,1);
+    assert.equal(densityKgM3,density);
+    assert.equal(sulfurWtPct,.005);
+    assert.deepEqual(tbpFractions,tbp);
+    const buffer=mode=>{
+      const g=buildGroup(w,mode+':'+key,mode==='import'?0:680,i*270);
+      return w.nodes.find(n=>n.groupId===g.id&&n.key==='buffer');
+    };
+    const from=buffer('import'),to=buffer('dispatch');
+    const meter=w.nodes.find(n=>n.groupId===to.groupId&&n.key==='account');
+    assert.equal(to.equipmentType,'productTank');
+    assert.ok(to.label.includes(label));
+    assert.equal(meter.equipmentType,'rackLight');
+    assert.deepEqual(meter.inputs,[m]);
+    for(const other of w.nodes.filter(n=>n.key==='buffer'&&n.inputs[0]!==m))
+      assert.deepEqual(connectionOptions(w,from.id,other.id,'all'),[]);
+    connect(w,from.id,to.id,'liquid',[m]);
+  }
+  step(w,180);
+  const report=periodReport(w,'day',0);
+  assert.equal(massAccount(report).state,'closed');
+  assert.equal(boundaryCategory(M.sweetKerosene),'intermediate');
+  const {sold}=plantBoundary(report);
+  assert.ok(Math.abs(sold.aviation-w.sold)<1e-7);
+  for(const {key,density} of grades){
+    const lot=report.sales.find(l=>l.material===M[key]);
+    assert.ok(lot.tonnes>0);
+    assert.ok(Math.abs(lot.quality.densityKgM3-density)<1e-6);
+    // A generic import has no complete aviation assay.
+    assert.equal(lot.marketId,'industrialKerosene');
+    assert.ok(Math.abs(lot.unitPrice-PRICES[M[key]]*.8)<1e-6);
+  }
+});

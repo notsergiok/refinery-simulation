@@ -21,11 +21,45 @@ import {operatingReadout,qualityReadout} from './game-inspection.mjs';
 const near=(a,b,eps=.001)=>assert.ok(Math.abs(a-b)<eps,a+' ≠ '+b);
 const sum=(rows,f)=>rows.reduce((s,r)=>s+f(r),0);
 
+const aviation={ts1:1500000,jetA1:500000};
+
+function checkAviation(w,r,days){
+  const groupById=new Map(w.groups.map(g=>[g.id,g]));
+  const groupAt=new Map(w.nodes.map(n=>[n.id,groupById.get(n.groupId)]));
+  const pipes=w.edges.filter(e=>!e.groupId);
+  for(const [grade,annualT] of Object.entries(aviation)){
+    const expected=annualT*days/360;
+    const lots=r.sales.filter(s=>s.material===M[grade]);
+    near(sum(lots,s=>s.tonnes),expected);
+    assert.ok(lots.every(s=>s.quality.productGrade===grade));
+    for(const line of [0,1]){
+      const hds=w.groups.find(g=>g.type==='train:jet'+line+'-'+grade);
+      const feeds=pipes.filter(e=>groupAt.get(e.to)===hds&&!e.materials.includes(M.hydrogen));
+      assert.equal(feeds.length,2);
+      assert.ok(feeds.every(e=>groupAt.get(e.from).type==='train:atm'+line));
+      const out=pipes.filter(e=>groupAt.get(e.from)===hds&&e.materials.includes(M.sweetKerosene));
+      assert.equal(out.length,1);
+      assert.equal(groupAt.get(out[0].to).type,'train:blend-'+grade);
+      const flows=r.streams.filter(s=>s.groupId===hds.id);
+      near(sum(flows.filter(s=>s.material===M.sweetKerosene&&s.direction==='produced'),s=>s.tonnes),expected/2);
+      assert.ok(flows.some(s=>s.material===M.hydrogen&&s.direction==='consumed'&&s.tonnes>0));
+    }
+  }
+  assert.ok(!r.sales.some(s=>[M.kerosene,M.sweetKerosene].includes(s.material)));
+  const gasoline=r.sales.filter(s=>s.material===M.gasoline);
+  assert.deepEqual(new Set(gasoline.map(s=>s.quality.productGrade)),new Set(['ai92','ai95','ai100']));
+  assert.ok(gasoline.every(s=>s.quality.ron>=92));
+}
+
 for(const mode of ['island','grid'])test(mode+' · saved plant, physical lines, campaigns, grades and utility meters',()=>{
   const scenario='reference-'+mode,design=createReferenceWorld(mode);
   const saved=JSON.parse(JSON.stringify({version:SAVE_VERSION,scenario,world:design}));
   const w=readSavedWorld(saved,scenario).world;
   assert.equal(planHookup(w).status,'complete');
+  const sales=Object.fromEntries(Object.entries(aviation).map(([grade,t])=>[M[grade],{minT:t,maxT:t}]));
+  const plan=optimizeNetwork(w,{objective:'profit',sales});
+  assert.equal(plan.status,'optimal');
+  for(const [m,limit] of Object.entries(sales))near(sum(plan.sales.filter(s=>s.material===+m),s=>s.tonnes),limit.minT);
   const frames=[];
   for(const data of calculateStudy(w))frames.push(...data.frames);
   assert.equal(frames.length,361);
@@ -53,6 +87,7 @@ for(const mode of ['island','grid'])test(mode+' · saved plant, physical lines, 
     assert.equal(massAccount(r).state,'closed');
     assert.ok(r.energy.account.closed);
     near(r.money.residual,0,.01);
+    checkAviation(w,r,days);
     const a=siteSummary(w,r);
     assert.equal(a.inlets.length,2);
     for(const inlet of a.inlets)near(inlet.received,15e6*days/360);
@@ -127,6 +162,7 @@ test('load, unit outage and restoration change the solved campaign without alter
   near(throughput(),27e6);
   calculateStudy(w).next();
   near(w.inputByMaterial[M.crude],27e6/360);
+  for(const [grade,t] of Object.entries(aviation))near(w.soldByMaterial[M[grade]],.9*t/360);
   assert.ok(original.groups.every(g=>g.online));
   assert.equal(original.input,0);
 });

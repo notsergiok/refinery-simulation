@@ -80,3 +80,15 @@ test('Котировки хранят исходные единицы, пери�
   const contract=gasoilFuture;
   assert.ok(Math.abs(contract.tonneLot-contract.deliveryVolumeM3*contract.density15KgM3/1000)<.01);
 });
+
+test('Керосин Jet A-1 проверяется по отдельным пределам и методу холодного испытания',()=>{
+  assert.deepEqual(standardsFor('ts1').map(p=>p.id),['ts-1']);
+  assert.deepEqual(standardsFor('jetA1').map(p=>p.id),['jet-a-1']);
+  const q={densityKgM3:775,sulfurWtPct:.3,mercaptanSulfurMgKg:30,aromaticsVolPct:25,
+    t10VolC:205,finalBoilingC:300,flashClosedC:38,crystallizationC:-60,viscosityMinus20:8,netHeatMjKg:42.8};
+  assert.equal(assessSpecification('ts-1',q).status,'outside');
+  assert.equal(assessSpecification('jet-a-1',q).status,'partial');
+  assert.equal(assessSpecification('jet-a-1',q,{freezingPointC:-47}).status,'screened');
+  assert.equal(assessSpecification('jet-a-1',q,{freezingPointC:-46}).status,'outside');
+  assert.equal(assessSpecification('jet-a-1',{...q,flashClosedC:37}).status,'outside');
+});

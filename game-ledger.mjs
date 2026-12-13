@@ -20,7 +20,7 @@ const materialCount=MATERIALS.length;
 const fields=['received','produced','consumed','sold','offsite','removed'];
 const cashFields=['cash','revenue','purchases','operating','construction'];
 const tankShapes=new Set(['tank','productTank','heatedTank','crudeTank','sphere','cokeSilo','vessel']);
-const productIndices=new Set(['gasoline','finishedDiesel','diesel','bunkerFuel','hefaJet','atjJet','ftKerosene','lpg','coke','vgo']
+const productIndices=new Set(['gasoline','finishedDiesel','diesel','bunkerFuel','ts1','jetA1','hefaJet','atjJet','ftKerosene','lpg','coke','vgo']
   .map(k=>M[k]).filter(Number.isInteger));
 
 function quantities(){return Array(materialCount).fill(0);}

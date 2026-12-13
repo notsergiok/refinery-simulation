@@ -135,7 +135,7 @@ test('annual quality comparison combines monthly lots by terminal and grade with
   const sales=[
     {...common,tonnes:10,revenue:300,quality:{productGrade:'ai95',sulfurMgKg:5}},
     {...common,tonnes:30,revenue:1200,quality:{productGrade:'ai95',sulfurWtPct:.0009}},
-    {...common,tonnes:1,revenue:55,quality:{productGrade:'ai98',sulfurMgKg:2}},
+    {...common,tonnes:1,revenue:55,quality:{productGrade:'ai100',sulfurMgKg:2}},
     {...common,terminalId:'B',terminal:'Парк Б',tonnes:1,revenue:55,quality:{productGrade:'ai95',sulfurWtPct:null}}
   ];
   const html=comparison({sales},null,null,'quality',[]);
@@ -143,6 +143,18 @@ test('annual quality comparison combines monthly lots by terminal and grade with
   assert.ok(html.includes('<td>40</td><td>8</td><td>38</td>'));
   assert.ok(html.includes('<td>1</td><td>—</td><td>55</td>'));
   assert.ok(html.includes('Парк Б'));
+});
+
+test('industrial kerosene cannot fill an aviation contract even if its grade was the target',()=>{
+  const sales=[{material:M.ts1,tonnes:75,marketId:'aviation'},
+    {material:M.ts1,tonnes:25,marketId:'industrialKerosene'}];
+  const actual={mass:{state:'closed'},heat:true,money:{operatingResult:1},sales};
+  const options={sales:{[M.ts1]:{minT:100,maxT:100}},purchases:{},loads:{}};
+  assert.match(checkProgram(actual,options)[0],/по спецификации.*75.*100/);
+  options.sales[M.ts1]={minT:75,maxT:100};
+  assert.deepEqual(checkProgram(actual,options),[]);
+  options.sales[M.ts1].maxT=80;
+  assert.match(checkProgram(actual,options)[0],/выше максимума/);
 });
 
 test('grid refinery verifies, applies and releases a binding crude purchase limit with parallel feeds',()=>{

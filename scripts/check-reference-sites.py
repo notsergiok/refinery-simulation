@@ -16,7 +16,11 @@ def verify_year_panel(page, mode):
         panel.locator('summary').click()
     expect(panel).to_contain_text('без холодного пуска')
     expect(panel.locator('.site-issues')).to_be_hidden()
-    expect(panel.locator('[data-ledger-site-sales] tbody [data-product-grade]:not([data-product-grade=""])')).to_have_count(10)
+    graded = panel.locator('[data-ledger-site-sales] tbody [data-product-grade]:not([data-product-grade=""])')
+    expect(graded).to_have_count(10)
+    marks = graded.evaluate_all('rows=>Object.fromEntries(rows.map(r=>[r.dataset.productGrade,r.cells[2].textContent]))')
+    assert set(marks) == {'ai92', 'ai95', 'ai100', 'summer', 'winter', 'arctic', 'vlsfo', 'ulsfo', 'ts1', 'jetA1'}, marks
+    assert ''.join(marks['ts1'].split()) == '1500000' and ''.join(marks['jetA1'].split()) == '500000', marks
     lines = panel.locator('[data-ledger-site-feed] tbody tr')
     expect(lines).to_have_count(2)
     for index, name in enumerate(('Линия I · Urals', 'Линия II · Eagle Ford')):
@@ -67,7 +71,7 @@ def verify(page, url):
             assert plants.count() == counts.setdefault(mode, plants.count())
             # Each newly opened full design has its own encrypted IndexedDB
             # payload. The remaining localStorage quota is shared by users.
-            key = f'fraktsiya.user.{user}.fraktsiya.world.site-reference-{mode}'
+            key = f'fraktsiya.user.{user}.fraktsiya.world.site-reference-{mode}-v2'
             page.wait_for_function("k=>localStorage.getItem(k)==='@fraktsiya.site.v1'", arg=key)
             if user == 'test1':
                 expect(loc('#map-run-state')).to_have_attribute('data-state', 'ready', timeout=180000)
@@ -97,7 +101,7 @@ def verify(page, url):
             assert plants.count() == counts['island']
             saved(page)
             click('#workspace-menu')
-            click('#reference-list button[value="delete:site-reference-island"]')
+            click('#reference-list button[value="delete:site-reference-island-v2"]')
             click('#site-delete-confirm')
             expect(loc('#reference-list .site-remove')).to_have_count(1)
             expect(loc('#site-list')).to_contain_text('Старый проект')

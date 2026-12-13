@@ -17,7 +17,10 @@ const classTable={
   K2:{gasS:500,dieselS:500,benzene:5,mma:1.3,flash:40}
 };
 const classesByPriority=Object.keys(classTable);
-const gradesByPriority=[100,98,95,92];
+// Commercial slate. The regulatory class screen below remains independent
+// of the minimum octane accepted by the refinery's product programme.
+export const gasolineRons=Object.freeze([92,95,100]);
+const gradesByPriority=[...gasolineRons].reverse();
 const cfpp={transition:-15,winter:-20,arctic:-38};
 const seasons=['summer','winter','arctic','transition'];
 const min=value=>({min:value}),max=value=>({max:value});
@@ -45,8 +48,7 @@ export function classLimits(product,ecoClass,season='summer'){
   };
 }
 
-// GOST 32513–2013, table 1. The separate 100 RON scenario assumes the
-// same MON floor as 98 RON.
+// GOST 32513–2013, table 1 for 92 and 95. The 100/88 pair is contractual.
 export function gradeLimits(grade){
   if(!gradesByPriority.includes(grade))throw new RangeError('Неизвестная марка бензина');
   return {ron:min(grade),mon:min(grade===92?83:grade===95?85:88)};

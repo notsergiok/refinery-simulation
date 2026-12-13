@@ -11,21 +11,32 @@ const lot=(available,quality={},material='gasoline')=>({
 });
 const single=(lots,options={})=>optimizeGasolinePool(lots,{grades:[{ron:92}],...options});
 
-test('Four contracts share one inventory and the most valuable grades saturate first',()=>{
-  const grades=[92,95,98,100].map(ron=>({ron,price:ron,min:5,max:25}));
-  const input=[lot(60),lot(30)],before=structuredClone(input);
+test('Three contracts share one inventory and the most valuable grades saturate first',()=>{
+  const grades=[92,95,100].map(ron=>({ron,price:ron,min:5,max:25}));
+  const input=[lot(35),lot(30)],before=structuredClone(input);
   const r=optimizeGasolinePool(input,{grades});
   assert.equal(r.status,'optimal');
-  near(r.total,90);near(r.left,0);
+  near(r.total,65);near(r.left,0);
   r.grades.forEach((g,i)=>near(g.tonnes,i===0?15:25));
-  near(r.value,15*92+25*(95+98+100));
+  near(r.value,15*92+25*(95+100));
   for(const [i,l] of r.lots.entries()){
     near(l.taken+l.left,l.available);
     near(r.grades.reduce((s,g)=>s+g.portions[i].taken,0),l.taken);
   }
   assert.deepEqual(input,before);
-  assert.equal(optimizeGasolinePool([lot(19)],{grades}).status,'infeasible');
+  assert.equal(optimizeGasolinePool([lot(14)],{grades}).status,'infeasible');
   assert.equal(single([]).total,0);
+});
+
+test('Only the active octane slate can be ordered regardless of class or objective',()=>{
+  const supply=[lot(100,{ron:98,mon:88})];
+  const result=optimizeGasolinePool(supply);
+  assert.deepEqual(result.grades.map(g=>[g.ron,g.price]),[[92,1],[95,1.04],[100,1.10]]);
+  near(result.grades[1].tonnes,100);
+  near(result.grades[2].tonnes,0);
+  near(optimizeGasolinePool([lot(100,{ron:91.99})]).total,0);
+  for(const ron of [80,98])for(const objective of ['value','volume'])
+    assert.throws(()=>optimizeGasolinePool(supply,{grades:[{ron,ecoClass:'K4',price:10}],objective}),/марку/);
 });
 
 test('Volume-first and revenue-first programs give different feasible allocations',()=>{
@@ -40,7 +51,7 @@ test('Volume-first and revenue-first programs give different feasible allocation
 
 test('Ecological class is independent of octane grade and can split a single grade',()=>{
   const input=[lot(90,{sulfurWtPct:.008}),lot(10,{sulfurWtPct:.001})];
-  const grades=['K5','K3'].map((ecoClass,i)=>({ecoClass,ron:98,price:10-i}));
+  const grades=['K5','K3'].map((ecoClass,i)=>({ecoClass,ron:95,price:10-i}));
   const r=optimizeGasolinePool(input,{grades});
   near(r.grades[0].tonnes,10);near(r.grades[1].tonnes,90);
   near(r.grades[0].quality.sulfurPpm,10);near(r.grades[1].quality.sulfurMgKg,80);
@@ -95,7 +106,7 @@ test('Annual net receipts preserve stock, quality and tonnes on a large, degener
     const lots=materials.map(material=>({material,available:random()*1e6,quality:materialQuality(material)}));
     const r=optimizeGasolinePool(lots,{ecoClass:['K2','K3','K4','K5'][k%4],objective:k%3?'volume':'value'});
     if(k===0){
-      const grades=[92,95,98,100].flatMap(ron=>['K5','K4','K3','K2'].map((ecoClass,i)=>({
+      const grades=[92,95,100].flatMap(ron=>['K5','K4','K3','K2'].map((ecoClass,i)=>({
         ron,ecoClass,price:(ron-i)*700
       })));
       const all=optimizeGasolinePool(lots,{grades,objective:'value'});

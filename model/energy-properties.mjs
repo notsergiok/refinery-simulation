@@ -61,6 +61,8 @@ export function thermalProperties(stream,phase){
     const cp=solids[stream.material]??1.05;
     return {cp,slope:.0005,cap:Math.max(1.8,cp*1.35)};
   }
+  // Distillates including TS-1 and Jet A-1 use their respective blend
+  // densities in the petroleum-fraction correlation.
   const cp=pureLiquids[stream.material]??bounded(1.95+(850-stream.densityKgM3)*.0008,1.66,2.38);
   return {cp,slope:.0026,cap:3.55};
 }

@@ -1,3 +1,4 @@
+import {gasolineRons} from '../model/fuel-classes.mjs';
 import {M} from '../scenario-data.mjs';
 import {optimizeGasolinePool} from '../multigrade.mjs';
 
@@ -18,7 +19,10 @@ export function contractGrades(rows,onlyK5){
   for(const {product,grade,ecoClass:label,kt} of rows){
     if(product!=='gasoline'||!(kt>0)||!/^К[2345]$/.test(label))continue;
     const ron=Number(grade.match(/\d+/)?.[0]);
-    if(![92,95,98,100].includes(ron))throw Error('Неизвестная марка');
+    // Historical records retain their full volumes. Discontinued grades
+    // do not become new contracts or inflate another grade's ceiling.
+    if(ron===80||ron===98)continue;
+    if(!gasolineRons.includes(ron))throw Error('Неизвестная марка');
     const ecoClass=onlyK5?'K5':label.replace('К','K'),key=ron+ecoClass;
     if(!caps.has(key))caps.set(key,{ron,ecoClass,max:0});
     caps.get(key).max+=kt*1000;

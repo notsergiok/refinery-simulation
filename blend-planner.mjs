@@ -4,6 +4,7 @@ import {validBlendRatio} from './game-transport-process.mjs';
 export {setBlendRatio} from './engine.mjs';
 import {M, MATERIALS} from './scenario-data.mjs';
 import {inventoryQuality,isNodeOnline} from './engine.mjs';
+import {gasolineRons} from './model/fuel-classes.mjs';
 import {assessSpecification,screeningLimits} from './model/product-standards.mjs';
 import {mixStreams,makeStream} from './model/quality.mjs';
 
@@ -17,9 +18,7 @@ const boosters=new Set(['mtbe','toluene','xylenes']);
 const boosterShare=.10;
 const grades=[
   ['diesel-C','ДТ летнее К5 · сорт C','diesel'],
-  ['ai-92','Бензин АИ-92-К5','gasoline'],
-  ['ai-95','Бензин АИ-95-К5','gasoline'],
-  ['ai-98','Бензин АИ-98-К5','gasoline']
+  ...gasolineRons.map(ron=>['ai-'+ron,'Бензин АИ-'+ron+'-К5','gasoline'])
 ];
 export const blendGrades=grades.map(([id,label,family])=>({
   id,label,family,components:pools[family],limits:screeningLimits(id),

@@ -12,6 +12,8 @@ const labels={
   fameVolPct:'Метиловые эфиры жирных кислот, % об.', benzeneVolPct:'Бензол, % об.', olefinsVolPct:'Олефины, % об.',
   aromaticsVolPct:'Ароматика, % об.', oxygenWtPct:'Кислород, % мас.', ethanolVolPct:'Этанол, % об.',
   summerKPa:'Давление паров летом, кПа', crystallizationC:'Начало кристаллизации, °C',
+  freezingPointC:'Температура замерзания, °C',finalBoilingC:'Конец кипения, °C',
+  viscosityMinus20:'Кинематическая вязкость при −20 °C, мм²/с',netHeatMjKg:'Низшая теплота сгорания, МДж/кг',
   mercaptanSulfurMgKg:'Меркаптановая сера, мг/кг', pourC:'Температура застывания, °C',
   h2sMercaptanWtPct:'Сероводород и меркаптановая сера, % мас.', h2sWtPct:'Сероводород, % мас.',
   vapor45MPa:'Избыточное давление паров при 45 °C, МПа', propanePropyleneWtPct:'Пропан и пропилен, % мас.',
@@ -22,6 +24,7 @@ const labels={
   softeningChangeC:'Изменение температуры размягчения при старении, °C',
   retainedPenetrationPct:'Остаточная пенетрация, %', solubilityWtPct:'Растворимость, % мас.'
 };
+export {labels as specificationLabels};
 const min=value=>({min:value}),max=value=>({max:value}),range=(min,max)=>({min,max});
 const gost=(n,id)=>['ГОСТ '+n,'https://files.stroyinf.ru/Data/'+id+'.pdf'];
 const dieselGost=gost('32511-2013','570/57041'),gasolineGost=gost('32513-2013','563/56325');
@@ -52,12 +55,19 @@ export const productStandards=[
     t95VolC:max(360),polyaromaticsWtPct:max(8),fameVolPct:max(7)}),
   spec('ulsd','ДТ США · ULSD',roadDiesel,['EPA · сера в ДТ','https://www.epa.gov/diesel-fuel-standards/diesel-fuel-standards-and-rulemakings'],
     {sulfurMgKg:max(15)}),
-  ...[[92,83],[95,85],[98,88]].map(([ron,mon])=>spec('ai-'+ron,'Бензин АИ-'+ron+'-К5',gasoline,gasolineGost,{
+  ...[[92,83],[95,85],[98,88],[100,88]].map(([ron,mon])=>spec('ai-'+ron,
+    'Бензин АИ-'+ron+'-К5'+(ron===98?' · справочно':''),gasoline,
+    ron===100?['Договорные ИОЧ 100 и МОЧ 88 · остальные показатели по '+gasolineGost[0],gasolineGost[1]]:gasolineGost,{
     ron:min(ron),mon:min(mon),densityKgM3:range(725,780),...petrolCriteria,oxygenWtPct:max(2.7),ethanolVolPct:max(5)})),
   spec('eu-gasoline','Бензин ЕС · приложение I',gasoline,eu,{ron:min(95),mon:min(85),...petrolCriteria,oxygenWtPct:max(3.7),summerKPa:max(60)}),
-  spec('ts-1','Керосин ТС-1',['kerosene','sweetKerosene'],gost('10227-2013','562/56251'),{
+  spec('ts-1','Керосин ТС-1',['ts1','kerosene','sweetKerosene'],gost('10227-2013','562/56251'),{
     sulfurMgKg:max(2000),density20KgM3:min(775),t10VolC:max(165),t50VolC:max(195),t90VolC:max(230),
     flashClosedC:min(28),crystallizationC:max(-60),mercaptanSulfurMgKg:max(30),viscosity20:min(1.25)}),
+  spec('jet-a-1','Керосин Jet A-1',['jetA1','kerosene','sweetKerosene'],['ASTM D1655 и DEF STAN 91-091 · ExxonMobil',
+    'https://www.exxonmobil.com/en/aviation/products-and-services/products/exxonmobil-jet-a-1'],{
+    sulfurMgKg:max(3000),mercaptanSulfurMgKg:max(30),densityKgM3:range(775,840),aromaticsVolPct:max(25),
+    t10VolC:max(205),finalBoilingC:max(300),flashClosedC:min(38),freezingPointC:max(-47),
+    viscosityMinus20:{gt:0,max:8},netHeatMjKg:min(42.8)}),
   spec('pt','Пропан технический',['propane','lpg'],gost('20448-2018','698/69878'),{propanePropyleneWtPct:min(75),...gasCriteria}),
   spec('pbt','Смесь пропан-бутан техническая',['lpg','propane'],gost('20448-2018','698/69878'),{butanesButenesWtPct:max(60),...gasCriteria}),
   spec('imo-global','Судовое топливо · вне зон ECA',['bunkerFuel'],imo,{sulfurMgKg:max(5000)}),

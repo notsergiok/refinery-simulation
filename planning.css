@@ -94,6 +94,12 @@
 .pg-proposal button { min-height:35px }
 .pg-proposal details { margin-top:9px; font-size:12px }
 .pg-tag { margin:18px 0 8px }
+.pg-jet { display:flex; flex-wrap:wrap; gap:13px 20px; align-items:center; padding:14px 16px; margin-bottom:18px; background:linear-gradient(110deg,#0e2534,#0c1829 70%); border:1px solid #214154; border-radius:12px }
+.pg-jet>div { flex:1 1 120px; display:grid; gap:4px; font-size:12px; color:var(--body); font-variant-numeric:tabular-nums }
+.pg-jet strong { font-size:17px; color:var(--ink) }
+.pg-jet>div:first-child strong { color:var(--accent) }
+.pg-jet small { font-size:11px; color:var(--muted) }
+.pg-jet button { font-size:12px; color:var(--accent); border-color:#245066; min-height:34px }
 .pg-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:linear-gradient(120deg,#101f32,#0d1727); margin-bottom:18px }
 .pg-metrics>div { padding:clamp(11px,1vw,20px); min-width:0 }
 .pg-metrics>div+div { border-left:1px solid var(--line) }

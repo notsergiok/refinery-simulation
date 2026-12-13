@@ -30,13 +30,16 @@ for(const q of Object.values(componentAssays))Object.freeze(q);
 Object.freeze(componentAssays);
 
 const specs=new Map(productStandards.map(p=>[p.id,p.criteria]));
+const aviation=[
+  {id:'ts1',label:'ТС-1',standard:'ts-1'},
+  {id:'jetA1',label:'Jet A-1',standard:'jet-a-1'}
+].map(g=>({...g,product:'aviation',material:g.id,rules:specs.get(g.standard)}));
 const grades=[
-  // The 80/76 cutoff follows the basic motor fuel screen. 100/88 is
-  // contractual. The other RON/MON pairs come from the project's GOST table.
-  ...[[80,.025,.1],[92,.22,.60],[95,.18,.58],[98,.04,.17],[100,.015,.07]]
+  // The 100/88 contract complements the two GOST grades.
+  ...[[92,.22,.60],[95,.18,.58],[100,.015,.07]]
     .map(([ron,minShare,maxShare])=>({
       id:'ai'+ron,label:'АИ-'+ron+'-К5',material:'gasoline',product:'gasoline',ron,minShare,maxShare,
-      rules:{...classLimits('gasoline','K5'),...(ron===80?{}:gradeLimits(ron)),densityKgM3:{min:725,max:780}}
+      rules:{...classLimits('gasoline','K5'),...gradeLimits(ron),densityKgM3:{min:725,max:780}}
     })),
   ...[['summer','ДТ-Л-К5 · сорт C','diesel-C',.45,.75],
     ['winter','ДТ-З-К5 · класс 2','diesel-class-2',.18,.37],
@@ -51,7 +54,7 @@ const grades=[
       rules:{...specs.get(standard),densityKgM3:{max:991},viscosity50:{min:3,max:380},flashClosedC:{min:60}}
     }))
 ];
-const byId=new Map(grades.map(g=>[g.id,g]));
+const byId=new Map([...grades,...aviation].map(g=>[g.id,g]));
 export const referenceGradeIds=Object.freeze([...byId.keys()]);
 export const referenceGrade=id=>byId.get(id);
 const families={
@@ -89,7 +92,7 @@ function assay(name,assays){
 
 export function mixReferenceGrade(id,inputs,assays=componentAssays){
   const grade=referenceGrade(id);
-  if(!grade)throw new RangeError('Неизвестная марка '+id);
+  if(!grade||!families[grade.material])throw new RangeError('Неизвестная марка смешения '+id);
   const parts=[];
   for(const [name,mass] of Object.entries(inputs)){
     if(!Number.isFinite(mass)||mass<0||!families[grade.material].includes(name))
@@ -115,9 +118,50 @@ export function mixReferenceGrade(id,inputs,assays=componentAssays){
   return quality;
 }
 
+// A narrow kerosene draw has a defined cut window. Approximate volume
+// recovery by linear interpolation in each populated TBP interval. There
+// is no laboratory D86 measurement implied by this estimate.
+function keroseneCurve(id,incoming){
+  const ts=id==='ts1',f=incoming.tbpFractions;
+  if(f?.length!==6||!f.every(v=>Number.isFinite(v)&&v>=0)||Math.abs(f.reduce((a,b)=>a+b)-1)>1e-6)return {};
+  // Outside the designed pair of cuts, require a separate distillation
+  // analysis. A light TS-1 feed cannot inherit the Jet A-1 finishing assay.
+  const first=ts?1:2;
+  if(f[first]+f[first+1]<1-1e-6)return {};
+  const [lo,split,hi]=ts?[150,180,230]:[180,240,290];
+  const volume=i=>f[i]/(incoming.tbpDensityKgM3?.[i]||incoming.densityKgM3);
+  const light=volume(first),heavy=volume(first+1);
+  if(!(light>=0&&heavy>=0&&light+heavy>0&&Number.isFinite(light+heavy)))return {};
+  function recovery(share){
+    const target=share*(light+heavy);
+    return target<=light?lo+(split-lo)*target/light:split+(hi-split)*(target-light)/heavy;
+  }
+  return ts?{t10VolC:recovery(.1),t50VolC:recovery(.5),t90VolC:recovery(.9)}:
+    {t10VolC:recovery(.1),finalBoilingC:heavy>0?hi:split};
+}
+
+// Each grade has its own kerosene draw and treatment train. Retain measured
+// density, sulfur and any supplied lab results. The remaining targets are
+// design assumptions for the dedicated finishing step.
+export function aviationAssay(id,incoming={}){
+  const grade=referenceGrade(id);
+  if(grade?.product!=='aviation')throw new RangeError('Неизвестная марка авиакеросина '+id);
+  const {densityKgM3}=incoming;
+  const sulfurWtPct=incoming.sulfurWtPct??(Number.isFinite(incoming.sulfurMgKg)?incoming.sulfurMgKg/1e4:null);
+  const sulfurMgKg=Number.isFinite(sulfurWtPct)?sulfurWtPct*1e4:null;
+  const defaults=id==='ts1'?
+    {density20KgM3:Number.isFinite(densityKgM3)?densityKgM3/(1+.00095*5):null,flashClosedC:34,crystallizationC:-63,viscosity20:1.45}:
+    {flashClosedC:46,freezingPointC:-52,viscosityMinus20:4.4,aromaticsVolPct:16,netHeatMjKg:43.1};
+  const quality={productGrade:id,densityKgM3,sulfurWtPct,sulfurMgKg,mercaptanSulfurMgKg:sulfurMgKg==null?null:sulfurMgKg*.05,
+    ...defaults,...keroseneCurve(id,incoming)};
+  for(const k in grade.rules)if(Object.hasOwn(incoming,k))quality[k]=incoming[k];
+  return quality;
+}
+
 // A grade name is a target, not evidence that the lab constraints passed.
 export function gradeDeviations(grade,q){
   const failed=[];
+  if(grade.product==='aviation'&&!(Number.isFinite(q.densityKgM3)&&q.densityKgM3>0))failed.push('densityKgM3');
   for(const [key,r] of Object.entries(grade.rules)){
     const v=key==='sulfurMgKg'&&q.sulfurWtPct!=null?q.sulfurWtPct*1e4:q[key];
     if(!Number.isFinite(v)||v<r.min-1e-8||v>r.max+1e-8||v<=r.gt||
@@ -125,7 +169,12 @@ export function gradeDeviations(grade,q){
       v<0&&!key.endsWith('C')||key.endsWith('Pct')&&v>100||
       key==='sulfurMgKg'&&q.sulfurMgKg!=null&&!(Math.abs(v-q.sulfurMgKg)<1e-6))failed.push(key);
   }
-  return failed;
+  if(grade.product==='aviation'){
+    if(q.mercaptanSulfurMgKg>(q.sulfurMgKg??q.sulfurWtPct*1e4)+1e-8)failed.push('mercaptanSulfurMgKg');
+    const curve=grade.id==='ts1'?['t10VolC','t50VolC','t90VolC']:['t10VolC','finalBoilingC'];
+    for(let i=1;i<curve.length;i++)if(q[curve[i-1]]>q[curve[i]])failed.push(curve[i]);
+  }
+  return [...new Set(failed)];
 }
 
 // One variable per component and grade. A single resource row limits all
@@ -165,7 +214,7 @@ function allocate(material,available,withShares=true){
     const rules={...target.rules};
     // Small design margins, including a cap to keep each octane tier distinct.
     if(target.ron){
-      rules.ron={min:target.ron+.25,max:({80:90,92:94.75,95:97.75,98:99.75})[target.ron]};
+      rules.ron={min:target.ron+.25,max:({92:94.75,95:99.75})[target.ron]};
       rules.densityKgM3={min:726,max:779};
       rules.aromaticsVolPct={max:34.75};
     }

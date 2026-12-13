@@ -1,7 +1,7 @@
 // Single-period planning model. Pass either tank inventories or net component
 // receipts for one period, never both or a preblend and its own ingredients.
 import {solveLP} from './lp-solver.mjs';
-import {classLimits,gradeLimits} from './model/fuel-classes.mjs';
+import {classLimits,gradeLimits,gasolineRons} from './model/fuel-classes.mjs';
 
 // Scenario priors, NOT laboratory data. Columns: RON−MON sensitivity,
 // benzene / aromatics / olefins (% vol), RVP (kPa), oxygen (% mass).
@@ -25,7 +25,7 @@ const priors={
   ethanol:           [18,  0,  0,  0, 16,34.73]
 };
 const boosters=new Set(['mtbe','toluene','xylenes','ethanol']);
-const indices={92:1,95:1.04,98:1.08,100:1.10};
+export const gasolinePriceIndices=Object.freeze({92:1,95:1.04,100:1.10});
 const sum=xs=>xs.reduce((a,b)=>a+b,0);
 const valid=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
 const massProps=new Set(['sulfurMgKg','oxygenWtPct','boosterWtPct']);
@@ -67,8 +67,8 @@ function prepareLots(lots){
 
 function targets(grades,ecoClass,season,maxBoosterWtPct){
   const seen=new Set();
-  return grades.map(({ron,ecoClass:target=ecoClass,min=0,max=Infinity,price=indices[ron]})=>{
-    if(!Number.isInteger(ron)||!Object.hasOwn(indices,ron)||!['K2','K3','K4','K5'].includes(target)
+  return grades.map(({ron,ecoClass:target=ecoClass,min=0,max=Infinity,price=gasolinePriceIndices[ron]})=>{
+    if(!gasolineRons.includes(ron)||!['K2','K3','K4','K5'].includes(target)
       ||!valid(min,0,Infinity)||!(max===Infinity||valid(max,min,Infinity))||!valid(price,0,Infinity))
       throw new RangeError('Проверьте марку, класс, объём и цену бензина');
     const key=ron+'-'+target;
@@ -150,7 +150,7 @@ function run(lots,grades,objective){
 }
 
 export function optimizeGasolinePool(input,{
-  ecoClass='K5',grades=[92,95,98,100].map(ron=>({ron})),season='summer',
+  ecoClass='K5',grades=gasolineRons.map(ron=>({ron})),season='summer',
   objective='volume',maxBoosterWtPct=10
 }={}){
   if(!['summer','winter'].includes(season)||!['volume','value'].includes(objective)

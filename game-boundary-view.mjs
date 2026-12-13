@@ -6,6 +6,7 @@ import {M,MATERIALS} from './scenario-data.mjs';
 const groups={
   crude:['Сырая нефть','crude'],
   motor:['Бензиновая смесь и ДТ','gasoline diesel finishedDiesel'],
+  aviation:['Авиационный керосин','ts1 jetA1'],
   intermediate:['Полупродукты и компоненты',
     'desalted naphtha distillate atmosphericResidue visResidue vgo vacuumResidue sweetNaphtha lightNaphtha heavyNaphtha '+
     'isomerate reformate sweetDiesel cokerHeavy kerosene sweetKerosene hydroDiesel lightGasOil sweetGasOil fccFeed '+
@@ -59,7 +60,7 @@ const shown=tonnes=>Math.abs(tonnes)>=1e-8;
 export function attachBoundary(parent,{el,unit}){
   const title={received:'Весь внешний приём',sold:'Все отгрузки',offsite:'Отвод без продажи'};
   const grid=el('div');grid.className='boundary-columns';
-  const note=el('p','Отгрузка включает отдельно проданные компоненты. Гидроочищенное ДТ до депарафинизации и керосин после очистки учтены как полупродукты. Название потока не подтверждает соответствие стандарту. Внутренние перекачки исключены.');
+  const note=el('p','Отгрузка включает отдельно проданные компоненты. Гидроочищенное ДТ до депарафинизации и керосин после очистки учтены как полупродукты. ТС-1 и Jet A-1 учтены в авиационном керосине. Название потока не подтверждает соответствие стандарту. Внутренние перекачки исключены.');
   note.className='period-note';
   parent.append(grid,note);
   const expanded=new Set();

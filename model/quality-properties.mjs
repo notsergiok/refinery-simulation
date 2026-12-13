@@ -8,6 +8,7 @@ const normalise=values=>values.map(v=>v/values.reduce((sum,n)=>sum+n,0));
 const bins={
   crude:URALS_TBP, naphtha:normalise([8.2,11,0,0,0,0]), light:[1,0,0,0,0,0],
   heavyNaphtha:[0,1,0,0,0,0], kerosene:[0,0,1,0,0,0], diesel:[0,0,0,1,0,0],
+  ts1:[0,.30,.70,0,0,0], jetA1:[0,0,.81,.19,0,0],
   vgo:[0,0,0,0,1,0], residue:[0,0,0,0,0,1], bottom:normalise([0,0,0,0,28.3,22.4])
 };
 const properties=new Map();
@@ -27,6 +28,10 @@ group('sweetFccNaphtha',751,.003,'naphtha',91);
 group('gasoline oligomerGasoline',738,.001,'naphtha',95);
 group('kerosene',800,.20,'kerosene',null,42);
 group('sweetKerosene',796,.005,'kerosene',null,45);
+// Finished aviation grades have their own estimated TBP and density.
+// The process assays carry the actual measured sulfur to the sales meter.
+group('ts1',793,.005,'ts1');
+group('jetA1',805,.005,'jetA1');
 group('hefaJet atjJet ftKerosene',764,.0001,'kerosene',null,60);
 group('distillate',840,.86,'diesel',null,47);
 group('sweetDiesel diesel finishedDiesel',833,.001,'diesel',null,51);

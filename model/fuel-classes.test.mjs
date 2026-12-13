@@ -23,17 +23,19 @@ test('Порог серы включителен и зависит от вида
 });
 
 test('Экологический класс смеси и марка бензина независимы',()=>{
-  for(const [ron,mon,grade] of [[100,88,100],[99,88,98],[98,87,95],[95,84,92],[92,82,null],[80,76,null]]){
+  for(const [ron,mon,grade] of [[100,88,100],[99,88,95],[98,87,95],[95,84,92],[92,82,null],[80,76,null]]){
     const q=screenFuel('gasoline',{...gasoline,ron,mon});
     assert.equal(q.grade,grade);
     assert.equal(q.classes.K5.status,'pass');
     assert.equal(q.ecoClass,'K5');
   }
   const q=screenFuel('gasoline',{...gasoline,ron:98,mon:88,sulfurMgKg:500});
-  assert.equal(q.grade,98);
-  assert.equal(q.grades[98].status,'pass');
+  assert.equal(q.grade,95);
+  assert.equal(q.grades[95].status,'pass');
+  assert.equal(q.grades[100].status,'fail');
+  assert.deepEqual(Object.keys(q.grades),['92','95','100']);
   assert.equal(q.ecoClass,'K2');
-  assert.equal(screenFuel('gasoline',{ron:98}).grades[98].status,'partial');
+  assert.equal(screenFuel('gasoline',{ron:98}).grades[95].status,'partial');
   assert.equal(screenFuel('gasoline',{mon:88}).grade,null);
 });
 
@@ -109,7 +111,7 @@ test('Метки соответствуют доступным критерия�
   assert.throws(()=>classLimits('oil','K5'),RangeError);
   assert.throws(()=>classLimits('diesel','K1'),RangeError);
   assert.throws(()=>classLimits('diesel','K5','cool'),RangeError);
-  assert.throws(()=>gradeLimits(99),RangeError);
+  for(const ron of [80,98,99])assert.throws(()=>gradeLimits(ron),RangeError);
 });
 
 test('Локальная правка условий и результатов не затрагивает следующие пробы',()=>{

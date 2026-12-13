@@ -7,6 +7,13 @@ import {M} from './scenario-data.mjs';
 const sum=map=>Object.values(map).reduce((s,v)=>s+v,0);
 const scale=(rates,mass)=>Object.fromEntries(Object.entries(rates).map(([m,q])=>[m,q*mass]));
 const CLEAN=1e-7;
+// Each crude train supplies half of the site's 2 Mt/y aviation campaign.
+// Component fractions refer to the adjacent TBP cuts at the atmospheric unit.
+// Kerosene left after these draws is co-treated with diesel, never sold twice.
+export const aviationProgram=[
+  {id:'ts1',label:'ТС-1',annualKt:1500,light:.30,heavy:0},
+  {id:'jetA1',label:'Jet A-1',annualKt:500,light:0,heavy:.19}
+];
 const thermalValue={fuelGas:47,lpg:46,propane:46.35,methane:50,richGas:16};
 export function refineryPlan(mode){
   if(!['grid','island'].includes(mode))throw Error('Неизвестная схема энергоснабжения');
@@ -44,13 +51,35 @@ export function refineryPlan(mode){
     f.forEach((v,i)=>{sulfur[i]+=charge*v*profile[i]/mean*sulfurWtPct/100;});
     const k=charge*f[2],d=charge*f[3],v=charge*f[4],vr=charge*f[5];
     const fuel=charge*(n?.008:.002),gas=charge*(n?.035:.01);
-    const nap=charge*(f[0]+f[1])-fuel-gas;
+    // Back-calculate the necessary untreated cuts from the required sale
+    // tonnes. Hydrogen uptake, stabilizer gas and removed H₂S are explicit.
+    const aviation=aviationProgram.map(({id,label,annualKt,light,heavy})=>{
+      const mid=1-light-heavy;
+      const fractions=[0,light,mid,heavy,0,0];
+      const feedS=fractions.reduce((s,v,i)=>s+v*profile[i],0)/mean*sulfurWtPct/100;
+      const removal=.99,h2=.006,gas=.014,acid=h2s(removal*feedS);
+      const product=annualKt/2,feed=product/(1+h2-gas-acid);
+      const inputs={kerosene:feed*mid,...(light?{heavyNaphtha:feed*light}:{distillate:feed*heavy}),hydrogen:feed*h2};
+      const outputs={sweetKerosene:product,fuelGas:feed*gas,acidGas:feed*acid};
+      fractions.forEach((v,i)=>{sulfur[i]-=feed*v*profile[i]/mean*sulfurWtPct/100;});
+      return {id,label,inputs,outputs,removal};
+    });
+    const lightJet=aviation[0].inputs.heavyNaphtha;
+    if(lightJet>charge*f[1]||aviation[1].inputs.distillate>d||sum(aviation.map(x=>x.inputs.kerosene))>k)
+      throw Error('Недостаточно погонов АТ для авиакеросина · '+label);
+    const nap=charge*(f[0]+f[1])-fuel-gas-lightJet;
     const y=n?4:1;
     unit('wash'+n,'ЭЛОУ · '+label,1,y,{crude:raw,water},{desalted:clean,brine:water,loss:raw-clean},16,3,'desalter',{assay:key});
-    unit('atm'+n,'АТ · '+label,2,y,{desalted:clean},{naphtha:nap,kerosene:k,distillate:d,
-      atmosphericResidue:v+vr,lpg:gas,fuelGas:fuel,loss:clean-charge},205,7,'column',{assay:key});
+    unit('atm'+n,'АТ · '+label,2,y,{desalted:clean},{naphtha:nap,heavyNaphtha:lightJet,kerosene:k,distillate:d,
+      atmosphericResidue:v+vr,lpg:gas,fuelGas:fuel,loss:clean-charge},205,7,'column',{assay:key,lightJetShare:lightJet/(charge*f[1])});
     unit('vac'+n,'ВТ · '+label,3,y,{atmosphericResidue:v+vr},{vgo:v,vacuumResidue:vr},118,5,'column',{assay:key});
-    cuts[key]={light:charge*f[0]-fuel-gas,heavy:charge*f[1]};
+    for(const [j,stream] of aviation.entries()){
+      const {id,inputs,outputs,removal}=stream;
+      unit('jet'+n+'-'+id,'ГО керосина · '+label+' · '+stream.label,2+j,y+1,inputs,outputs,
+        143*outputs.sweetKerosene/inputs.kerosene,18*outputs.sweetKerosene/inputs.kerosene,'reactor',
+        {aviationCut:id,crudeLine:n,removal});
+    }
+    cuts[key]={light:charge*f[0]-fuel-gas,heavy:charge*f[1]-lightJet};
   }
   // Vacuum bottoms to paving, low-sulfur marine feed and deep conversion.
   const vr=available('vacuumResidue');
@@ -127,12 +156,13 @@ export function refineryPlan(mode){
     {reformate:.863,hydrogen:.024,fuelGas:.046,lpg:.067},325,29);
   convert('btx','Экстракция БТК и ректификация',8,5,{reformate:available('reformate')*.28},
     {benzene:.115,toluene:.186,xylenes:.245,aromaticRaffinate:.42,heavyAromatics:.034},185,25,'column');
-  const kerosene=available('kerosene');
-  convert('jet','Гидроочистка керосина',4,6,{kerosene,hydrogen:kerosene*.006},
-    {sweetKerosene:.988,fuelGas:.014,acidGas:h2s(.98*sulfur[2])/kerosene},143,18);
-  const dist=available('distillate'),lgo=available('lightGasOil');
-  convert('dhds','Глубокая гидроочистка ДТ',6,10,{distillate:dist,lightGasOil:lgo,hydrogen:(dist+lgo)*.011},
-    {sweetDiesel:1,sweetGasOil:103/dist,fuelGas:.015,acidGas:h2s(.998*(sulfur[3]+cokeS*.12+sulfur[4]*(.22*.11+.78*.44*.05)))/dist},156,28);
+  const kerosene=available('kerosene'),dist=available('distillate'),lgo=available('lightGasOil');
+  const dhdsFactor=(dist+lgo+kerosene)/dist;
+  convert('dhds','Глубокая гидроочистка ДТ и остатка керосина',6,10,
+    {distillate:dist,lightGasOil:lgo,kerosene,hydrogen:(dist+lgo)*.011+kerosene*.006},
+    {sweetDiesel:1,sweetGasOil:103/dist,fuelGas:.015*dhdsFactor,
+      acidGas:h2s(.998*(sulfur[2]+sulfur[3]+cokeS*.12+sulfur[4]*(.22*.11+.78*.44*.05)))/dist},
+    156*dhdsFactor,28*dhdsFactor);
   const dewax=available('sweetDiesel')*.29;
   convert('winter','Гидродепарафинизация ДТ',7,10,{sweetDiesel:dewax,hydrogen:dewax*.007},
     {diesel:.937,lpg:.035,fuelGas:.035},198,35);
@@ -146,6 +176,11 @@ export function refineryPlan(mode){
     const inputs=Object.fromEntries(Object.entries(p.inputs).filter(([,q])=>q>CLEAN));
     unit('blend-'+p.id,'Смешение · '+p.label,10,i,inputs,{[p.material]:sum(inputs)},0,2.1,'mixer',{grade:p.id,product:p.label});
   }
+  for(const [j,{id,label,annualKt}] of aviationProgram.entries()){
+    unit('blend-'+id,'Подготовка · '+label,10,grades.length+j,{sweetKerosene:annualKt},
+      {[id]:annualKt},3.5,3,'filter',{grade:id,product:label,aviation:true});
+  }
+  if(Math.abs(balance.sweetKerosene)>CLEAN)throw Error('Невязка очищенного керосина');
   const deficit=-balance.hydrogen;
   if(!(deficit>0))throw Error('Избыточный водород · '+(-deficit));
   const feed=island?{fuelGas:deficit*1.4,lpg:deficit*1.02}:{methane:deficit*2.5};

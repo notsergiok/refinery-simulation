@@ -343,7 +343,11 @@ select,#installation-select {
 .workspace-lists{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-height:53vh;overflow:auto}
 .workspace-lists h3{color:var(--accent);font-size:12px;font-weight:600}
 #site-list-title{margin-top:7px}
-#site-list,#reference-list{display:grid;gap:6px}
+#site-list,#reference-list,#archive-list{display:grid;gap:6px}
+#site-archive summary{cursor:pointer;font-size:12px;color:var(--muted);padding:6px 0}
+#archive-list .site-choice{grid-column:1/-1}
+#archive-list .site-row{border-top:1px solid var(--line);padding-top:7px}
+#archive-list .site-remove{justify-self:end}
 #reference-list .site-choice:only-child{grid-column:1/-1}
 #reference-list .site-choice{background:#102439;border-color:#285874}
 #reference-list .site-choice:hover{border-color:var(--accent)}

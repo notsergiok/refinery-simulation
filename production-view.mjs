@@ -2,9 +2,11 @@ import {escapeText as esc} from './inspector-notes.mjs';
 import {productionUnits,programOptions,modeNames} from './production-options.mjs';
 import {programForm,readProgramForm} from './production-form.mjs';
 import {kpis,comparison,rubles} from './production-tables.mjs';
-import {annualProgram,acceptProgram,undoProgram} from './production-job.mjs';
+import {annualProgram,acceptProgram,undoProgram,contractedTonnes} from './production-job.mjs';
 import {clearProductionTargets} from './production-controls.mjs';
 import {runProduction} from './production-runner.mjs';
+import {aviationProgram} from './reference-design.mjs';
+import {M} from './scenario-data.mjs';
 import {crudeCatalog} from './model/assays.mjs';
 
 const sections={sales:'Продукция',groups:'Установки',purchases:'Закупки',quality:'Качество и сбыт',money:'Финансы'};
@@ -12,6 +14,24 @@ const count=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const notes=(items,style='')=>items.map(s=>'<p class="pg-hint '+style+'">'+esc(s)+'</p>').join('');
 const caption=choice=>choice.recipe.share?crudeCatalog[choice.recipe.alt.id].label+' · '+count.format(choice.recipe.share*100)+' %':'Текущее сырьё';
 const action=(id,text,style='')=>'<button type="button" id="pg-'+id+'" class="'+style+'">'+text+'</button>';
+// Display the selected annual solution, including reduced throughput and outages.
+// A fixed delivery contract is optional, so alternative loads remain testable.
+function aviationReport(data){
+  if(!data)return '';
+  const lots=aviationProgram.map(row=>({...row,kt:contractedTonnes(data.sales,M[row.id])/1000}));
+  const total=lots.reduce((t,s)=>t+s.kt,0),target=lots.reduce((t,s)=>t+s.annualKt,0);
+  const format=t=>count.format(t)+' тыс. т';
+  const markers=lots.map(({label,annualKt,kt})=>{
+    const share=total>0?pct(kt/total):'—';
+    return '<div><span>'+label+' · '+share+'</span><strong>'+format(kt)+'</strong>'+
+      '<small>Задание · '+format(annualKt)+'</small></div>';
+  }).join('');
+  function pct(f){return count.format(100*f)+' %';}
+  return '<section class="pg-jet" aria-label="Годовая отгрузка авиакеросина">'+
+    '<div><span>Авиакеросин за год</span><strong>'+format(total)+'</strong>'+
+    '<small>Задание · '+format(target)+'</small></div>'+markers+
+    '<button type="button" id="pg-jet-contract" title="Установить точные объёмы в условиях отгрузки"></button></section>';
+}
 function changes(choice,units){
   const picks=Object.entries(choice.recipe.modes);
   return picks.flatMap(([id,m])=>{
@@ -45,10 +65,40 @@ export function createProductionPage(host,world,{navigate,save,changed}){
     '<form id="pg-form"><fieldset></fieldset><footer><button class="action" id="pg-run" type="submit" disabled>Оптимизировать</button>'+
     action('stop','Остановить')+'</footer></form>'+
     '<article class="pg-report"><div class="pg-message" role="status"></div><div class="pg-result"></div>'+
-    '<div class="pg-tag"></div><div class="pg-metrics"></div><div class="pg-matrix"></div></article></div></div>';
+    '<div class="pg-tag"></div><div class="pg-metrics"></div><div class="pg-delivery"></div><div class="pg-matrix"></div></article></div></div>';
   const form=find('#pg-form'),fields=form.querySelector('fieldset'),submit=find('#pg-run'),stop=find('#pg-stop');
   const message=find('.pg-message'),result=find('.pg-result'),matrix=find('.pg-matrix');
   fields.innerHTML=programForm(world,units,fallbackSettings(world));
+  const delivery=find('.pg-delivery');
+  const jetLimits=()=>aviationProgram.flatMap(({id,annualKt})=>['min','max'].map(key=>({
+    input:find('#pg-sales-'+M[id]+'-'+key),annualKt
+  })));
+  function syncContract(){
+    const button=find('#pg-jet-contract');
+    if(!button)return;
+    const limits=jetLimits(),available=limits.every(r=>r.input);
+    const fixed=available&&limits.every(r=>r.input.valueAsNumber===r.annualKt);
+    button.disabled=!!task||!available;
+    button.textContent=fixed?'Снять задание':'Закрепить задание';
+    button.title=!available?'Нужна отгрузка обеих марок':fixed?'Снять ограничения по обеим маркам':
+      'Установить минимум и максимум отгрузки каждой марки по заданию';
+    return fixed;
+  }
+  delivery.onclick=e=>{
+    if(task||e.target.id!=='pg-jet-contract')return;
+    const fixed=syncContract();
+    for(const {input,annualKt} of jetLimits())input.value=fixed?'':String(annualKt);
+    const sales={...world.programSettings?.sales};
+    for(const {id,annualKt} of aviationProgram){
+      if(fixed)delete sales[M[id]];
+      else sales[M[id]]={minT:annualKt*1000,maxT:annualKt*1000};
+    }
+    world.programSettings={...world.programSettings,sales};
+    save();
+    if(search)reset();
+    syncContract();
+    status(fixed?'Ограничения на отгрузку авиакеросина сняты':'Объёмы обеих марок закреплены в условиях отгрузки · запустите оптимизацию','ready');
+  };
   stop.hidden=true;
   const navigateTo=name=>{navigate(name);};
   find('#pg-prices').onclick=()=>navigateTo('prices');
@@ -63,6 +113,7 @@ export function createProductionPage(host,world,{navigate,save,changed}){
     stop.hidden=!next;
     submit.hidden=!!next;
     fields.disabled=!!next;
+    syncContract();
   }
   function stopTask(){
     cancel?.();
@@ -73,6 +124,10 @@ export function createProductionPage(host,world,{navigate,save,changed}){
     const plan=choice?.result,verified=verification?.actual;
     find('.pg-tag').textContent=verified?'Проверка на схеме · 360 суток':plan?'План · стационарный расчёт':'Базовый вариант · 360 суток';
     find('.pg-metrics').innerHTML=kpis(base,verified??plan);
+    if(world.reference?.version===2){
+      delivery.innerHTML=aviationReport(verified??plan??base);
+      syncContract();
+    }
     if(!base){
       matrix.replaceChildren();
       return;
@@ -181,6 +236,7 @@ export function createProductionPage(host,world,{navigate,save,changed}){
     }
   };
   fields.onchange=fields.oninput=e=>{
+    syncContract();
     if(e.target.id==='pg-alt'){
       find('.pg-additive').hidden=!e.target.value;
       find('#pg-alt-price').disabled=!e.target.value;

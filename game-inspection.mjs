@@ -217,6 +217,8 @@ export function qualityReadout(node,edge) {
       (q.olefinsVolPct!=null?kv('Олефины',val(q.olefinsVolPct,'% об.')):'')+
       (q.cfppC!=null?kv('Температура фильтруемости',val(q.cfppC,'°C')):'')+
       (q.flashClosedC!=null?kv('Температура вспышки',val(q.flashClosedC,'°C')):'')+
+      (q.crystallizationC!=null?kv('Начало кристаллизации',val(q.crystallizationC,'°C')):'')+
+      (q.freezingPointC!=null?kv('Температура замерзания',val(q.freezingPointC,'°C')):'')+
       (q.viscosity50!=null?kv('Вязкость при 50 °C',val(q.viscosity50,'мм²/с')):'')+
       cutTable(q)+'</article>');
   }

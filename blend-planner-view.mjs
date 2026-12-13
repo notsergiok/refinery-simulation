@@ -63,7 +63,7 @@ export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onR
   dialog.innerHTML='<div class="bp-head"><div><small>ОТГРУЗКА · СНИМОК НА '+Math.floor(world.time/86400)+' СУТ.</small>'+
     '<h2 id="blend-title">Смешение продуктов</h2></div><form method="dialog"><button value="cancel" type="submit">Закрыть</button></form></div>'+
     '<div class="bp-tabs"><button type="button" id="bp-single" aria-pressed="true">Проба партии</button>'+
-    '<button type="button" id="bp-many" aria-pressed="false">Программа АИ-92–100</button></div><div id="mg-program" hidden></div>'+
+    '<button type="button" id="bp-many" aria-pressed="false">Программа АИ-92, 95 и 100</button></div><div id="mg-program" hidden></div>'+
     '<div id="bp-batch"><div class="bp-filters">'+label('Целевая марка','<select id="blend-grade">'+blendGrades.map(g=>option(g.id,g.label)).join('')+'</select>')+
     label('Партии в резервуарах','<select id="blend-scope"></select>')+'</div>'+
     '<div class="bp-grid"><section class="bp-panel"><div class="bp-head"><h3>Компоненты</h3><button type="button" id="blend-add">+ Расчётная проба</button></div>'+

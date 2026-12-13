@@ -1,7 +1,7 @@
 import {escapeText as esc} from './inspector-notes.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
-import {fuelLabels} from './model/fuel-classes.mjs';
-import {optimizeGasolinePool} from './multigrade.mjs';
+import {fuelLabels,gasolineRons} from './model/fuel-classes.mjs';
+import {optimizeGasolinePool,gasolinePriceIndices} from './multigrade.mjs';
 import {gasolineReceipts} from './gasoline-receipts.mjs';
 import {blendTanks} from './blend-planner.mjs';
 import {periodReport} from './game-ledger.mjs';
@@ -18,11 +18,10 @@ function read(row,key,otherwise){
   return Number(raw.replace(',','.'));
 }
 const choices=[['mtbe',116,740,2],['alkylate',97,700,2],['reformate',100,795,2],['isomerate',88,670,2],['toluene',120,867,1]];
-const marks=[92,95,98,100];
-const gradeRow=(ron,i)=>['АИ-'+ron,
+const gradeRow=ron=>['АИ-'+ron,
   '<select aria-label="Класс АИ-'+ron+'">'+[5,4,3,2].map(k=>'<option value="K'+k+'">К'+k+'</option>').join('')+'</select>',
   quantity('min','Минимум АИ-'+ron,0),quantity('max','Максимум АИ-'+ron),
-  quantity('price','Индекс АИ-'+ron,[100,104,108,110][i]),
+  quantity('price','Индекс АИ-'+ron,Math.round(gasolinePriceIndices[ron]*100)),
   '<button type="button" data-duplicate="'+ron+'" aria-label="Добавить другой класс АИ-'+ron+'">+ Класс</button>'];
 function results(plan){
   if(plan.status!=='optimal')return '<p data-state="fail">'+(plan.status==='infeasible'?
@@ -52,7 +51,7 @@ export function mountMultigrade(root,world,annual){
     '<option value="value">Сначала стоимость, затем тоннаж</option></select></label></div>'+
     '<section class="bp-panel"><div class="bp-head"><h3>Задание по маркам</h3><label>Сезон<select id="mg-season">'+
     '<option value="summer">Лето</option><option value="winter">Зима</option></select></label></div>'+
-    '<div id="mg-grades">'+grid(['Марка','Экокласс','Минимум, т','Максимум, т','Индекс цены за т',''],marks.map(gradeRow))+'</div>'+
+    '<div id="mg-grades">'+grid(['Марка','Экокласс','Минимум, т','Максимум, т','Индекс цены за т',''],gasolineRons.map(gradeRow))+'</div>'+
     '<p>Пустой максимум снимает ограничение спроса. Ноль исключает заказ. К одной марке можно добавить другие классы. Начальные цены условные. АИ-100 — сценарий с ИОЧ ≥ 100 и МОЧ ≥ 88.</p>'+
     '<details><summary>Проверить дополнительную закупку</summary>'+grid(['Проба','Тонн','ИОЧ','кг/м³','Сера, мг/кг'],[[
       '<select id="mg-extra" aria-label="Компонент закупки">'+choices.map(([k])=>'<option value="'+k+'">'+esc(MATERIALS[M[k]])+'</option>').join('')+'</select>',
@@ -64,7 +63,7 @@ export function mountMultigrade(root,world,annual){
   if(!receipts.lots.length&&tanks.length)find('#mg-source').value='tanks';
   const extra=find('#mg-extra'),output=find('#mg-result');
   const orders=find('#mg-grades tbody');
-  [...orders.rows].forEach((row,i)=>row.dataset.ron=marks[i]);
+  [...orders.rows].forEach((row,i)=>row.dataset.ron=gasolineRons[i]);
   orders.onclick=event=>{
     const button=event.target.closest('button');
     if(!button)return;

@@ -5,8 +5,8 @@ import {boundaryCategory} from './game-boundary-view.mjs';
 import {fuelBalance} from './fuel-balance.mjs';
 
 const residues=[M.atmosphericResidue,M.vacuumResidue,M.visResidue,M.bunkerFuel];
-const inventory=new Set(['crude','motor','products','intermediate','chemical','lpg','gas','hydrogen','sulfur']);
-const markets={roadGasoline:'Автобензин',roadDiesel:'Автомобильное ДТ',marineGlobal:'Бункеровка вне ECA',
+const inventory=new Set(['crude','motor','aviation','products','intermediate','chemical','lpg','gas','hydrogen','sulfur']);
+const markets={aviation:'Авиатопливо',roadGasoline:'Автобензин',roadDiesel:'Автомобильное ДТ',marineGlobal:'Бункеровка вне ECA',
   marineECA:'Бункеровка в ECA',component:'Продажа на рынке'};
 const minimumT=1e-8;
 const sum=(rows,f)=>rows.reduce((v,r)=>v+f(r),0);
@@ -35,7 +35,8 @@ function shipments(sales){
     const sulfurMgKg=mean('sulfurMgKg')??(has('sulfurWtPct')?mean('sulfurWtPct')*1e4:null);
     return {...product,tonnes,unchecked,sulfurMgKg,densityKgM3:volume?tonnes/volume:null,
       ron:volumeMean('ron'),mon:volumeMean('mon'),cetane:volumeMean('cetane'),cfppC:mean('cfppC'),
-      flashClosedC:mean('flashClosedC'),viscosity50:mean('viscosity50')};
+      flashClosedC:mean('flashClosedC'),viscosity50:mean('viscosity50'),
+      crystallizationC:mean('crystallizationC'),freezingPointC:mean('freezingPointC')};
   }).sort((a,b)=>Number(!!b.id)-Number(!!a.id)||referenceGradeIds.indexOf(a.id)-referenceGradeIds.indexOf(b.id)||
     a.material-b.material||b.tonnes-a.tonnes);
 }
@@ -96,8 +97,8 @@ export function attachSiteSummary(parent,{el,unit,pct,compactQuantity,table,repl
   const powerNote=el('p');
   panel.append(powerNote,
     el('h4','Отгруженная продукция'));
-  const sales=table(panel,'site-sales','Продажи по маркам и каналам',['Марка или продукт','Канал','Масса, т','Сера, мг/кг','Плотность, кг/м³','ИОЧ','МОЧ','ЦЧ','ПТФ, °C','Вспышка, °C','ν₅₀, мм²/с']);
-  panel.append(el('p','ИОЧ, МОЧ и цетановое число усреднены по объёму, остальные анализы — по массе. Прочерк означает отсутствие полного измерения или неприменимость показателя. Средние за период не подтверждают соответствие отдельных партий стандарту.'));
+  const sales=table(panel,'site-sales','Продажи по маркам и каналам',['Марка или продукт','Канал','Масса, т','Сера, мг/кг','Плотность, кг/м³','ИОЧ','МОЧ','ЦЧ','ПТФ, °C','Вспышка, °C','Т кр. / зам., °C','ν₅₀, мм²/с']);
+  panel.append(el('p','Для ТС-1 показано начало кристаллизации, для Jet A-1 — температура замерзания. ИОЧ, МОЧ и цетановое число усреднены по объёму, остальные анализы — по массе. Прочерк означает отсутствие полного измерения или неприменимость показателя. Средние за период не подтверждают соответствие отдельных партий стандарту.'));
   let draw;
   panel.addEventListener('toggle',()=>{if(panel.open)draw?.();});
   const compact=t=>compactQuantity(t,'т').join(' ');
@@ -157,7 +158,7 @@ export function attachSiteSummary(parent,{el,unit,pct,compactQuantity,table,repl
         'В топливе учтены внешние поставки и топливо неизвестного происхождения. Метан для печей входит в приём газа. Строки не суммируются.';
       replaceRows(sales,a.products.map(p=>({attrs:{material:p.material,productGrade:p.id??'',...(p.unchecked?{variance:'1'}:{})},
         cells:[p.label+(p.unchecked?' *':''),p.channel??'—',unit(p.tonnes),pct(p.sulfurMgKg),unit(p.densityKgM3),unit(p.ron),
-          unit(p.mon),unit(p.cetane),unit(p.cfppC),unit(p.flashClosedC),unit(p.viscosity50)]})),
+          unit(p.mon),unit(p.cetane),unit(p.cfppC),unit(p.flashClosedC),unit(p.crystallizationC??p.freezingPointC),unit(p.viscosity50)]})),
         'За выбранный период продаж нет.');
     };
     if(panel.open)draw();

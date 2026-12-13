@@ -28,7 +28,7 @@ test('the price sheet covers every purchasable and marketable grade and leaves d
     assert.equal(r.active,false);
   }
   assert.equal(rows.filter(r=>r.kind==='utility').length,3);
-  assert.equal(rows.filter(r=>r.kind==='discount').length,4);
+  assert.equal(rows.filter(r=>r.kind==='discount').length,5);
   assert.throws(()=>normalizePrices({'sell:brine':1}));
   assert.throws(()=>normalizePrices({'discount:marineFeed':101}));
   for(const bad of [null,[],{'buy:crude':-2},{'buy:crude':NaN},{'utility:cooling':Infinity},{'buy:hydrogen':'42'}])
@@ -154,4 +154,20 @@ test('zero utility tariffs cannot turn steam-reforming costs negative in either 
   close(freeDay.money.operating,0);
   close(repriceReport(w,base,free).operating,0);
   close(repriceReport(copy,freeDay,{}).operating,base.money.operating);
+});
+
+test('aviation contracts have independent scenario prices and a shared industrial discount',()=>{
+  const w=plant();
+  buildGroup(w,'dispatch:ts1',0,0);
+  buildGroup(w,'dispatch:jetA1',600,0);
+  for(const id of ['sell:ts1','sell:jetA1']){
+    assert.equal(row(w,id).active,true);
+    assert.match(row(w,id).note,/Сценарная цена/);
+    assert.equal(row(w,id).base,65000);
+  }
+  assert.equal(row(w,'discount:industrialKerosene').active,true);
+  assert.equal(salePrice(w.prices,'jetA1','industrialKerosene'),52000);
+  setProjectPrices(w,{'sell:ts1':60000,'discount:industrialKerosene':15});
+  assert.equal(salePrice(w.prices,'ts1','industrialKerosene'),51000);
+  assert.equal(salePrice(w.prices,'jetA1'),65000);
 });

@@ -17,7 +17,7 @@ const deliveryC={
   bitumen:165,baseOil:70,lubeOil:45,electrodePitch:155,slackWax:68,
   deSulfurResidue:110,bunkerFuel:70,steam:184,flueGas:155,deminWater:35,
   acidGas:48,hydrogen:35,fuelGas:38,lpg:35,richGas:38,sulfur:45,
-  gasoline:30,finishedDiesel:35,sweetKerosene:34
+  gasoline:30,finishedDiesel:35,sweetKerosene:34,ts1:28,jetA1:28
 };
 const zones={smr:'gas',utilities:'energy',demin:'water',water:'effluent',claus:'recovery'};
 const stages={
@@ -29,7 +29,10 @@ const stages={
   furnace:['Подготовка сырья','Высокотемпературная печь','Охлаждение продуктов'],
   mixer:['Узел дозирования','Поточный смеситель','Контроль качества']
 };
+const jetPolishing=['Фильтрация и осушка','Фильтр-водоотделитель','Контроль качества авиатоплива'];
+const jetTreating=['Отбор керосинового погона','Реактор гидроочистки','Стабилизация керосина'];
 const apparatus={
+  'blend-ts1':jetPolishing,'blend-jetA1':jetPolishing,
   utilities:['Топливная рампа','Печи и парогенераторы','Паровой коллектор'],
   smr:['Предриформинг','Трубчатая печь и конверсия CO','КЦА водорода'],
   electrodes:['Приготовление массы и пресс','Обжиг и графитация','Контроль и упаковка'],
@@ -47,10 +50,14 @@ function specFor(s){
   const recipe={source:s.label,inputs:pairs(inputs),outputs:pairs(Object.entries(s.outputs)),primaryBasis:1,
     distillation:s.id.startsWith('atm'),cost:(s.shape==='mixer'?155:s.shape==='column'?490:890)*s.basis/basis,
     train:{id:s.id,deliveryC:Object.fromEntries(Object.keys(s.outputs).map(m=>[M[m],deliveryC[m]??35])),
-      gridPower:s.gridPower,assay:s.assay,grade:s.grade,electric:s.power*s.basis/basis,heat:s.heat*s.basis/basis,
+      gridPower:s.gridPower,assay:s.assay,grade:s.grade,
+      ...(s.lightJetShare?{lightJetShare:s.lightJetShare}:{}),
+      ...(s.aviationCut?{aviationCut:s.aviationCut,crudeLine:s.crudeLine,removal:s.removal}:{}),
+      ...(s.aviation?{aviation:true}:{}),
+      electric:s.power*s.basis/basis,heat:s.heat*s.basis/basis,
       ...(s.generator?{generator:Object.fromEntries(Object.entries(s.generator).filter(([k])=>k!=='fuel').map(([k,v])=>[k,v/basis]))}:{})}};
   const [i]=recipe.inputs[0],[o,q]=recipe.outputs[0];
-  const labels=apparatus[s.id]??stages[s.shape];
+  const labels=s.aviationCut?jetTreating:apparatus[s.id]??stages[s.shape];
   const first=s.shape==='mixer'?'meter':s.shape==='desalter'?'mixer':s.shape==='drum'?'furnace':'exchanger';
   const last=MATERIAL_PHASES[o]==='solid'?'conveyor':s.shape==='mixer'?'meter':s.shape==='drum'?'column':'separator';
   function stage(key,label,equipmentType,x,ins,outs,flow,process='transfer'){
@@ -80,12 +87,12 @@ function specFor(s){
 export function createReferenceWorld(mode,{layout=true}={}){
   const plan=refineryPlan(mode),world=createEmptyWorld();
   world.engineeringMode=true;
-  world.reference={mode,version:1};
+  world.reference={mode,version:2};
   world.studyBasis='continuous';
   world.sitePolicy={mode:'legacy',pools:false};
   const sellers=[],demands=[];
-  const supply=(node,name,kt)=>sellers.push({node,name,kt});
-  const need=(node,name,kt)=>demands.push({node,name,kt});
+  const supply=(node,name,kt,service)=>sellers.push({node,name,kt,service,total:kt});
+  const need=(node,name,kt,service,draw)=>demands.push({node,name,kt,service,draw});
   const nodes=g=>Object.fromEntries(world.nodes.filter(n=>n.groupId===g.id).map(n=>[n.key,n]));
   const point=(c,r)=>[c*845-5000,r*472-2650];
   let feeds=0,exits=0;
@@ -125,13 +132,23 @@ export function createReferenceWorld(mode,{layout=true}={}){
     const spec=specFor(step),g=installTrain(world,'train:'+step.id,...point(step.col,step.row),spec);
     const {feed,unit,out}=nodes(g);
     if(zones[step.id])g.offsiteZone=zones[step.id];
-    for(const [m,kt] of Object.entries(step.inputs))need(M[m]===feed.inputs[0]?feed:unit,m,kt);
-    for(const [m,kt] of Object.entries(step.outputs))supply(M[m]===out.outputs[0]?out:unit,m,kt);
+    for(const [m,kt] of Object.entries(step.inputs)){
+      // Keep both atmospheric sources and both fuel qualities segregated.
+      const service=step.aviationCut&&m!=='hydrogen'?'atm'+step.crudeLine:step.aviation?step.grade:undefined;
+      const draw=step.aviationCut&&({heavyNaphtha:'150–180',distillate:'240–290',
+        kerosene:step.aviationCut==='ts1'?'180–230':'180–240'})[m];
+      need(M[m]===feed.inputs[0]?feed:unit,m,kt,service,draw);
+    }
+    for(const [m,kt] of Object.entries(step.outputs)){
+      const service=m==='sweetKerosene'?step.aviationCut:step.id;
+      supply(M[m]===out.outputs[0]?out:unit,m,kt,service);
+    }
     if(step.grade)terminal(Object.keys(step.outputs)[0],Object.values(step.outputs)[0],step.product,step.row);
   }
+  const dedicated=new Set(plan.steps.filter(s=>s.grade).flatMap(s=>Object.keys(s.outputs)));
   for(const [m,t] of Object.entries(plan.balance)){
     if(t<-EPS&&m!=='crude')terminal(m,-t);
-    if(t>EPS&&!['gasoline','finishedDiesel','bunkerFuel'].includes(m)){
+    if(t>EPS&&!dedicated.has(m)){
       if(m==='hydrogen')throw Error('Водород не направляется на отгрузку');
       terminal(m,t,'');
     }
@@ -140,9 +157,13 @@ export function createReferenceWorld(mode,{layout=true}={}){
     for(const source of sellers){
       if(target.kt<EPS)break;
       if(source.kt<EPS||source.name!==target.name||source.node.groupId===target.node.groupId)continue;
+      if(target.service&&source.service!==target.service)continue;
       const m=M[source.name],kt=Math.min(source.kt,target.kt);
       const edge=connect(world,source.node.id,target.node.id,MATERIAL_PHASES[m],[m],{throughput:rate(kt)});
-      edge.label=MATERIALS[m];
+      // The 240–290 °C side draw is a fixed part of the atmospheric
+      // distillate cut. Both outlets scale together at reduced throughput.
+      if(target.draw&&m===M.distillate)edge.drawFraction=kt/source.total;
+      edge.label=target.draw?'Погон '+target.draw+' °C':(m===M.sweetKerosene?MATERIALS[m]+' · '+(target.service==='ts1'?'ТС-1':'Jet A-1'):MATERIALS[m]);
       source.kt-=kt;target.kt-=kt;
     }
     if(target.kt>EPS)throw Error('Не подано на '+target.node.id+' · '+target.name+' '+target.kt);

@@ -25,6 +25,15 @@ test('paired contracts change only class, respect ceilings, never move physical 
   assert.equal(classStudy(run,{grades:[order(null,.5)]},{target:.5}).contracts,null);
   assert.throws(()=>classStudy(run,{grades},{target:.7}),/классам/);
 });
+test('historical fuel grades stay in reported volumes without creating production orders',()=>{
+  const rows=[80,92,95,98,100].map(ron=>({...order('К5',1),grade:'АИ-'+ron}));
+  const before=structuredClone(rows);
+  assert.deepEqual(contractGrades(rows,false).map(g=>[g.ron,g.max]),[[92,1000],[95,1000],[100,1000]]);
+  const study=classStudy(run,{grades:rows},{target:5});
+  assert.deepEqual(study.grades,before);
+  assert.deepEqual(study.contracts.k5.grades.map(g=>g.ron),[92,95,100]);
+});
+
 test('source classes count once per group with independent simulated sites and years',()=>{
   const data=[['a',1],['b',1],['c',2]].map(([site,year])=>({summary:{site,group:'combined',gasoline:{year},fuels:{grades}}}));
   const periods=fuelStudy(data);

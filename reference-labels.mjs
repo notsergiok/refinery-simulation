@@ -7,7 +7,8 @@ const units={
   electrodes:'Электроды',hydrocrack:'ГК ВГО',fccHds:'ГО БКК',steamCracker:'Пиролиз',
   propylene:'ГФУ C₃',polyethylene:'ПЭ',polypropylene:'ПП',ether:'МТБЭ',butane:'Изо-C₄',
   alkylate:'Алкилат',nht:'ГО нафты',split:'Сплиттер',iso:'Изо C₅–C₆',reforming:'Риформ.',
-  btx:'БТК',jet:'ГО керос.',dhds:'ГО ДТ',winter:'Депар. ДТ',claus:'Клаус',smr:'УПВ',
+  btx:'БТК','jet0-ts1':'ГО ТС I','jet1-ts1':'ГО ТС II','jet0-jetA1':'ГО Jet I','jet1-jetA1':'ГО Jet II',
+  dhds:'ГО ДТ',winter:'Депар. ДТ',claus:'Клаус',smr:'УПВ',
   water:'Очистка',demin:'ХВО'
 };
 const terminals={

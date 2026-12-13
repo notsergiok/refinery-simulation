@@ -5,7 +5,7 @@ from playwright.sync_api import expect, sync_playwright
 from profile_login import sign_in, saved
 
 
-GRADES = ['АИ-80-К5', 'АИ-92-К5', 'АИ-95-К5', 'АИ-98-К5', 'АИ-100-К5',
+GRADES = ['ТС-1', 'Jet A-1', 'АИ-92-К5', 'АИ-95-К5', 'АИ-100-К5',
           'ДТ-Л-К5', 'ДТ-З-К5', 'ДТ-А-К5', 'VLSFO', 'ULSFO']
 
 
@@ -48,6 +48,19 @@ def reference(page, user, mode):
     click('#production-tab')
     expect(loc('.pg-message')).to_have_attribute('data-stage', 'ready')
     result = loc('.pg-metrics strong').first.inner_text()
+    assert [''.join(s.split()) for s in loc('.pg-jet strong').all_inner_texts()] == ['2000тыс.т', '1500тыс.т', '500тыс.т']
+    expect(loc('.pg-jet')).to_contain_text('ТС-1 · 75 %')
+    expect(loc('.pg-jet')).to_contain_text('Jet A-1 · 25 %')
+    click('#pg-jet-contract')
+    for name, qty in [('ТС-1', '1500'), ('Jet A-1', '500')]:
+        fields = loc('.pg-bound[data-kind=sales]').filter(has_text=name).locator('input')
+        expect(fields.first).to_have_value(qty)
+        expect(fields.last).to_have_value(qty)
+    if user == 'test1':
+        click('#pg-run')
+        expect(loc('.pg-message')).to_have_attribute('data-stage', 'verified', timeout=180000)
+    click('#pg-jet-contract')
+    expect(loc('#pg-jet-contract')).to_have_text('Закрепить задание')
     click('[data-pg-tab=groups]')
     unit_rows = loc('.pg-matrix tbody tr')
     loads = unit_rows.evaluate_all('(items)=>items.map(r=>r.cells[1].innerText)')
@@ -61,6 +74,7 @@ def reference(page, user, mode):
     expect(loc('#price-result')).to_have_text(result)
     if user == 'test1':
         click('#production-tab')
+        expect(loc('#pg-jet-contract')).to_have_text('Закрепить задание')
         click('#pg-form details:has(#pg-purchases-0-max) summary')
         loc('#pg-purchases-0-max').fill('27000')
         click('#pg-run')
@@ -68,6 +82,7 @@ def reference(page, user, mode):
         expect(stage).to_have_attribute('data-stage', re.compile('^(verified|error|infeasible)$'), timeout=180000)
         assert stage.get_attribute('data-stage') == 'verified', stage.inner_text()
         assert ''.join(loc('.pg-metrics strong').nth(2).inner_text().split()) == '27000000т'
+        assert [''.join(s.split()) for s in loc('.pg-jet strong').all_inner_texts()] == ['1800тыс.т', '1350тыс.т', '450тыс.т']
         click('#pg-apply')
         expect(loc('.pg-message')).to_have_attribute('data-stage', 'applied', timeout=60000)
         saved(page)

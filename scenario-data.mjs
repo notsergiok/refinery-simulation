@@ -44,6 +44,9 @@ const materials = [
   ['needleCoke','Игольчатый кокс','solid','#92a6d8',48500],
   ['electrodePitch','Электродный пек','heavy','#c993ca',41000],
   ['oilAdditive','Пакет присадок для масел','liquid','#bb97da',239000],
+  // Version 9. Independent delivery contracts at the same scenario price.
+  ['ts1','Топливо ТС-1','liquid','#52defc',65000],
+  ['jetA1','Топливо Jet A-1','liquid','#65a8ff',65000],
   // Append subsequent additions here to preserve all indices in saved worlds.
 ];
 

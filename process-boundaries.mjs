@@ -11,6 +11,8 @@ const capacityTph={crude:625,water:400,deminWater:800,steamCondensate:800,steam:
 const deliveredCost={fuelGas:9000,richGas:12500,sourGas:7500,flueGas:120,acidGas:160,steam:1700,air:45,water:75};
 
 function handling(key,phase) {
+  if(key==='ts1'||key==='jetA1')return {id:'liquid',intake:'Выделенный приём авиакеросина',dispatch:'Фильтрация и налив в выделенные железнодорожные цистерны',
+    buffer:'productTank',load:'rackLight',storage:'Резервуар авиакеросина · '+(key==='ts1'?'ТС-1':'Jet A-1')};
   if(key==='ethylene')return {id:'gas',intake:'Этиленопровод · приём мономера',dispatch:'Этиленопровод · узел сдачи мономера',buffer:'vessel',load:'meter'};
   if(key==='polyethylene'||key==='polypropylene')return {id:'solid',intake:'Приём гранул в силос',dispatch:'Фасовка гранул · контейнерная отгрузка',buffer:'cokeSilo',load:'rackSolid',storage:'Силос гранул'};
   if(key==='electrode')return {id:'solid',intake:'Разгрузка электродов',dispatch:'Крытый склад · погрузка электродов',buffer:'cokeSilo',load:'rackSolid',storage:'Склад электродов'};

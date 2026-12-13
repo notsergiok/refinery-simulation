@@ -20,7 +20,7 @@ def check(page, url, screenshots):
 
     def current():
         saved(page)
-        return read_browser_save(page, 'fraktsiya.world.site-reference-' + mode)['world']
+        return read_browser_save(page, 'fraktsiya.world.site-reference-' + mode + '-v2')['world']
 
     def layout(selector):
         click(selector)

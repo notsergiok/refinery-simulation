@@ -1,6 +1,6 @@
 import {calculateStudy,copyDesign,studyReport} from './annual-study.mjs';
 import {massAccount,periodReport} from './game-ledger.mjs';
-import {MATERIALS} from './scenario-data.mjs';
+import {M,MATERIALS} from './scenario-data.mjs';
 import {optimizeNetwork} from './production-network.mjs';
 import {applyRecipe,programOptions,searchProgram} from './production-options.mjs';
 import {applyProductionControls,restoreProductionControls,snapshotProductionControls} from './production-controls.mjs';
@@ -40,6 +40,12 @@ export function annualProgram(forecast,groups=[]){
   return {money,sales,purchases,groups:loads,mass:massAccount(report),heat:energy?.account?.closed,
     stockChange:balance.closing-balance.opening,approximate:!!forecast.forecastApproximation};
 }
+// Industrial kerosene still contributes to revenue and total dispatch,
+// but cannot satisfy a delivery commitment for either aviation grade.
+export function contractedTonnes(sales,material){
+  const aviation=material===M.ts1||material===M.jetA1;
+  return sales.reduce((sum,s)=>s.material===material&&(!aviation||s.marketId==='aviation')?sum+s.tonnes:sum,0);
+}
 export function checkProgram(actual,options){
   const issues=[];
   if(actual.mass.state!=='closed')issues.push('Не сошёлся материальный баланс.');
@@ -53,8 +59,11 @@ export function checkProgram(actual,options){
   }
   for(const key of ['sales','purchases']){
     for(const [m,range] of Object.entries(options[key])){
-      const qty=actual[key].filter(r=>r.material===+m).reduce((s,r)=>s+r.tonnes,0);
-      check((key==='sales'?'Отгрузка':'Закупка')+' · '+MATERIALS[m],qty,range.minT,range.maxT,' т');
+      const total=actual[key].filter(r=>r.material===+m).reduce((s,r)=>s+r.tonnes,0);
+      const qualified=key==='sales'?contractedTonnes(actual.sales,+m):total;
+      const below=qualified<range.minT-.001;
+      const label=key==='purchases'?'Закупка':below&&qualified<total?'Отгрузка по спецификации':'Отгрузка';
+      check(label+' · '+MATERIALS[m],below?qualified:total,range.minT,range.maxT,' т');
     }
   }
   for(const [id,r] of Object.entries(options.loads)){

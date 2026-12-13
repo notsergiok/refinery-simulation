@@ -43,8 +43,9 @@ import { sizingOptions,quoteProcessSize } from './game-sizing.mjs';
 import { equipmentPassport,configureSizeDialog } from './build-sizing-view.mjs';
 import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
 import { setHeaderPriority } from './engine.mjs';
-import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, referenceSites, referenceFor, withReference } from './site-directory.mjs';
+import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, referenceSites, referenceFor, withReference, isArchivedReference, latestReference, withUpgrade } from './site-directory.mjs';
 import {createReferenceWorld} from './reference-refinery.mjs';
+import {copyReferenceSettings} from './reference-upgrade.mjs';
 import {enter,exitProfile} from './account-access.mjs';
 import { siteStore } from './site-save-store.mjs';
 
@@ -144,8 +145,36 @@ function unmodifiedExample(site,record){
   const signature=({periodLedger,investment,programSettings,...design})=>JSON.stringify(design);
   return signature(expected)===signature(record.world);
 }
-const saved=await restore(siteById(activeSite));
-let world=browserDesign(saved?.world || initialWorld(siteById(activeSite)));
+async function loadSite(id){
+  if(!siteById(id))await editDirectory(rows=>withReference(rows,id));
+  const requested=siteById(id);
+  if(isArchivedReference(requested))await editDirectory(rows=>withUpgrade(rows,requested));
+  const site=siteById(latestReference(requested).id);
+  const record=await restore(site);
+  // No pre-upgrade save may ever be written back by the new simulator.
+  if(record?.world?.reference?.version===1)throw Error('Для этого проекта сохранена предыдущая версия схемы.');
+  const design=record?.world??initialWorld(site);
+  let notice='';
+  // The same upgrade is offered from the public launcher and the archive.
+  const archive=!record&&site.referenceVersion===2&&sites.find(s=>isArchivedReference(s)&&latestReference(s).id===site.id);
+  if(archive){
+    notice='Открыта новая схема. Исходный проект доступен в архиве площадок.';
+    try{
+      const previous=await repository.read(projectKey(archive));
+      copyReferenceSettings(design,previous?.world);
+    }catch{
+      notice='Часть настроек не перенесена. Исходный проект доступен в архиве площадок.';
+    }
+  }
+  return {site,record,design,notice};
+}
+const first=await loadSite(activeSite);
+const saved=first.record;
+if(activeSite!==first.site.id){
+  activeSite=first.site.id;
+  try{storage?.setItem(ACTIVE_SITE_KEY,activeSite);}catch{}
+}
+let world=browserDesign(first.design);
 let construction=false, tool='select', pipeKind='all', origin=null, buildCapacity;
 function selectionFor(record){
   if(record && (record.selected===null || objectById(record.selected)))return record.selected;
@@ -917,21 +946,18 @@ function updateSiteControls(){
   $('workspace-menu').textContent=(site.id==='demo'?'Площадки':site.label)+' ▾';
   $('workspace-menu').title='Выбрать площадку · '+site.label;
   $('scenario-description').textContent=referenceFor(site.template)?
-    'В исходной схеме две линии по 15 млн т/год. Одна принимает Urals, вторая — конденсат Eagle Ford. '+templateSummary[site.template]+'. Изменения сохраняются в вашей учётной записи.':
+    'Две линии по 15 млн т/год на Urals и аналоге конденсата Eagle Ford. План авиакеросина — 1,5 млн т ТС-1 и 0,5 млн т Jet A-1. Бензины К5 — АИ-92, АИ-95 и АИ-100. '+templateSummary[site.template]+'. Правки сохраняются в вашей учётной записи.':
     site.template==='demo'?demoDescription:'Собственная схема НПЗ. Задайте параметры оборудования и соедините совместимые потоки.';
 }
 async function openSite(id,{preserveCurrent=true}={}){
   if(switching||id===activeSite)return;
   switching=true;
   try{
-  if(!siteById(id)){
-    if(!referenceSites.some(s=>s.id===id))return;
-    await editDirectory(rows=>withReference(rows,id));
-  }
-  const site=siteById(id);
-  const record=await restore(site);
-  if(!siteById(id))return;
-  const nextWorld=browserDesign(record?.world || initialWorld(site));
+  if(!siteById(id)&&!referenceSites.some(s=>s.id===id))return;
+  const {site,record,design,notice}=await loadSite(id);
+  id=site.id;
+  if(!siteById(id)||id===activeSite)return;
+  const nextWorld=browserDesign(design);
   arrangement.reset();settleClock();
   if(preserveCurrent)save();
   stopScheduling();
@@ -958,6 +984,7 @@ async function openSite(id,{preserveCurrent=true}={}){
   setView('scheme');renderAside();
   lastClock=performance.now();
   save();invalidateMap();
+  if(notice)toast(notice);
   }finally{switching=false;}
 }
 async function editDirectory(edit){
@@ -975,20 +1002,41 @@ async function editDirectory(edit){
   return apply();
 }
 function populateSites(){
-  const list=$('site-list'),examples=$('reference-list');
-  list.replaceChildren();examples.replaceChildren();
+  const list=$('site-list'),examples=$('reference-list'),archive=$('archive-list');
+  list.replaceChildren();examples.replaceChildren();archive.replaceChildren();
   function addChoice(site,parent,canRemove){
     const row=document.createElement('div');row.className='site-row';
-    const button=document.createElement('button');button.value=site.id;button.id='open-'+site.id;
-    button.className='site-choice';button.disabled=site.id===activeSite;
+    const archived=parent===archive;
+    const button=document.createElement('button');button.value=site.id;
+    button.id=archived?'upgrade-'+site.id:parent===examples?'open-site-reference-'+site.template:'open-'+site.id;
+    button.className='site-choice';button.disabled=latestReference(site).id===activeSite;
     button.setAttribute('aria-current',String(button.disabled));
     const label=document.createElement('strong');label.textContent=site.label;
     const note=document.createElement('small');
     const layout=button.disabled?world:sessionSaves.get(site.id)?.world;
     note.textContent=layout?(button.disabled?'Открыта':'Продолжить')+' · Установок '+layout.groups.length+' · Аппаратов '+layout.nodes.length:
       templateSummary[site.template];
+    if(archived)note.textContent=button.disabled?'Новая версия открыта':'Открыть новую версию';
     button.append(label,note);
     row.append(button);parent.append(row);
+    if(archived){
+      const download=document.createElement('button');
+      download.type='button';download.textContent='Скачать JSON';download.dataset.archive=site.id;
+      download.setAttribute('aria-label','Скачать исходную схему «'+site.label+'»');
+      download.onclick=async()=>{
+        download.disabled=true;
+        try{
+          const previous=await repository.read(projectKey(site));
+          if(!previous)throw Error('Архив схемы не найден.');
+          const url=URL.createObjectURL(new Blob([JSON.stringify(previous)],{type:'application/json'}));
+          const link=document.createElement('a');
+          link.href=url;link.download='fraktsiya-'+site.id+'.json';link.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+        }catch(error){note.textContent=error.message;}
+        finally{download.disabled=false;}
+      };
+      row.append(download);
+    }
     if(!canRemove)return;
     const remove=document.createElement('button');remove.value='delete:'+site.id;remove.textContent='Удалить';
     remove.className='site-remove';remove.setAttribute('aria-label','Удалить площадку «'+site.label+'»');
@@ -998,8 +1046,9 @@ function populateSites(){
     const saved=siteById(source.id);
     addChoice(saved??source,examples,!!saved);
   }
-  for(const site of sites)if(!referenceSites.some(s=>s.id===site.id))addChoice(site,list,true);
+  for(const site of sites)if(!referenceSites.some(s=>s.id===site.id))addChoice(site,isArchivedReference(site)?archive:list,true);
   $('site-list-title').hidden=!list.childElementCount;
+  $('site-archive').hidden=!archive.childElementCount;
 }
 function showSites(){
   populateSites();$('workspace-dialog').returnValue='cancel';openDialog($('workspace-dialog'));
@@ -1030,13 +1079,13 @@ $('site-delete-dialog').addEventListener('close',async()=>{
   const site=deletingSite;deletingSite=null;
   if($('site-delete-dialog').returnValue!=='remove'||!site){showSites();return;}
   try{
-    const fallback=sites.find(s=>s.id!==site.id);
+    const fallback=sites.find(s=>s.id!==site.id&&!isArchivedReference(s));
     if(site.id===activeSite&&fallback){
       const record=await restore(fallback);
       if(record)sessionSaves.set(fallback.id,record);
     }
     const rows=await editDirectory(current=>withoutSite(current,site.id));
-    if(activeSite===site.id)await openSite(rows[0].id,{preserveCurrent:false});
+    if(activeSite===site.id)await openSite(rows.find(s=>!isArchivedReference(s)).id,{preserveCurrent:false});
     sessionSaves.delete(site.id);await repository.remove(projectKey(site));
     toast('Площадка удалена');showSites();
   }catch(e){toast(e.message);}
@@ -1046,7 +1095,7 @@ window.addEventListener('storage',async event=>{
     sites=loadDirectory(storage);
     if(!siteById(activeSite)){
       sessionSaves.delete(activeSite);
-      try{await openSite(sites[0].id,{preserveCurrent:false});}catch(e){toast(e.message);}
+      try{await openSite((sites.find(s=>!isArchivedReference(s))??sites[0]).id,{preserveCurrent:false});}catch(e){toast(e.message);}
     }
     if($('workspace-dialog').hasAttribute('open'))populateSites();
   }else for(const site of sites)if(site.id!==activeSite && event.key===projectKey(site))sessionSaves.delete(site.id);
@@ -1214,6 +1263,7 @@ $('import-legacy').onclick=()=>profileAction(async()=>{
       catch{skipped++;continue;}
       if(!record){skipped++;continue;}
       const copy=newSite(site.label,site.template);
+      if(record.world.reference?.version===1&&referenceFor(site.template))copy.referenceVersion=1;
       copies.push(copy);
       await repository.write(projectKey(copy),{...record,scenario:copy.scenario});
     }
@@ -1339,7 +1389,8 @@ function frame(now){
 }
 renderAside();updateDesignControls();updateSiteControls();paintIcons();scene.fit();resetFps();
 initialized=true;lastClock=performance.now();
-if(!saved)markForSave();
+if(first.notice){toast(first.notice);save();}
+else if(!saved)markForSave();
 requestFrame();
 
 }

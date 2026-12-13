@@ -8,6 +8,7 @@ const keys=Object.keys(M);
 const buys=keys.map(k=>'buy:'+k),sells=keys.map(k=>'sell:'+k);
 const discounts={
   industrialDistillate:[28,'Промышленный дистиллят',[M.diesel,M.finishedDiesel]],
+  industrialKerosene:[20,'Керосин для промышленного применения',[M.ts1,M.jetA1]],
   industrialGasoline:[22,'Промышленный бензиновый компонент',[M.gasoline]],
   marineGlobal:[5,'Судовое топливо вне ECA',[M.bunkerFuel]],
   marineFeed:[28,'Судовой остаток на переработку',[M.bunkerFuel]]
@@ -28,7 +29,8 @@ for(const o of boundaryOptions.import){
 for(const o of boundaryOptions.dispatch){
   if(!o.unitPrice)continue; // Waste disposal and internal transfers are not marketable sales.
   add(sells[o.material],'sell',o.label,'₽/т',o.unitPrice,o.material,
-    'Базовая цена на выходе с НПЗ до поправки на качество партии.',1e8);
+    [M.ts1,M.jetA1].includes(o.material)?'Сценарная цена авиакеросина на выходе с НПЗ. Задаётся отдельно для каждой марки.':
+      'Базовая цена на выходе с НПЗ до поправки на качество партии.',1e8);
 }
 for(const [k,[base,label,note]] of Object.entries(utilities))
   add('utility:'+k,'utility',label,'₽/кВт·ч',base,null,note,1e5);

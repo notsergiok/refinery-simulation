@@ -269,3 +269,23 @@ test('parallel crude assays, distillation, blend, product tank and sale have dis
   assert.equal(graph.nodes.find(n=>n.level===6).sold,5);
   assert.equal(sankeyLayout(graph).links.length,5);
 });
+
+test('aviation polishing, dedicated tank and rail sale remain distinct even on a manually built terminal',()=>{
+  for(const [key,grade] of [['ts1','ТС-1'],['jetA1','Jet A-1']]){
+    const m=M[key];
+    const {world,report,link}=scene({treat:'train:jet0-'+key,prepare:'train:blend-'+key,
+      park:'dispatch:'+key,rack:'dispatch:'+key});
+    world.groups[1].label='Подготовка · '+grade;
+    Object.assign(world.nodes[2],{key:'buffer',inputs:[m],outputs:[m],equipmentType:'productTank'});
+    Object.assign(world.nodes[3],{groupId:'park',process:'sale',inputs:[m]});
+    link('treat','prepare',M.sweetKerosene,12);
+    link('prepare','park',m,12);
+    link('park','rack',m,11);
+    report.streams.push({direction:'sold',material:m,nodeId:'partrack',tonnes:11});
+    const graph=sankeyGraph(world,report);
+    assert.deepEqual(graph.nodes.filter(n=>n.short===grade).map(n=>n.level),[4,5,6]);
+    assert.equal(graph.nodes.find(n=>n.level===5).tanks.length,1);
+    assert.equal(graph.nodes.find(n=>n.level===6).sold,11);
+    assert.equal(graph.links.filter(l=>l.family==='aviation').length,2);
+  }
+});

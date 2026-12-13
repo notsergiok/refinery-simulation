@@ -22,7 +22,7 @@ const unit=(v,u='')=>{
 const pct=v=>Number.isFinite(v)?assay.format(v):'—';
 function el(tag,txt){const n=document.createElement(tag);if(txt instanceof Node)n.append(txt);else if(txt!=null)n.textContent=txt;return n;}
 function monthName(i){return 'Год '+(Math.floor(i/12)+1)+' · месяц '+(i%12+1);}
-const gradeName={'standard':'Автомобильное качество','off-spec':'Промышленное качество',component:'Компонент',offsite:'Передача',unclassified:'Без класса'};
+const gradeName={aviation:'Авиакеросин','standard':'Автомобильное качество','off-spec':'Промышленное качество',component:'Компонент',offsite:'Передача',unclassified:'Без класса'};
 const spans={day:86400,week:7*86400,month:30*86400,year:360*86400};
 function periodName(kind,i){
   if(kind==='day')return monthName(Math.floor(i/30))+' · сутки '+(i%30+1);

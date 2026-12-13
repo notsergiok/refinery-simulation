@@ -135,6 +135,14 @@ function compile(net,samples,options,road){
       const terms=outgoing.map(l=>[l.index,1]);
       const cap=n.nominalRate*3600*n.setting*n.outputRateFactor;
       if(!n.recipe)row(terms,'<=',Math.min(cap,n.capacity*3600/n.residence));
+      // A fixed side draw shares its source assay with the remaining
+      // material of that cut. Never include unrelated co-products.
+      for(const line of outgoing){
+        const fraction=line.edge.drawFraction;
+        if(!(fraction>0&&fraction<1))continue;
+        const sameCut=outgoing.filter(l=>l.m===line.m);
+        row(sameCut.map(l=>[l.index,(l===line?1:0)-fraction]),'=',0);
+      }
       if(n.equalBranches&&outgoing.length>1){
         for(const [j] of terms.slice(1))row([[terms[0][0],1],[j,-1]],'=',0);
       }
