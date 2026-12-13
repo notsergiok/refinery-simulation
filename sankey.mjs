@@ -32,6 +32,7 @@ const storageLabels={
   vgo:'Резервуар ВГО',cokerHeavy:'Газойль УЗК · РВС'
 };
 export const gradeName=m=>gradeNames[keyAt[m]]??MATERIALS[m];
+const nodeGrade=m=>m===M.sweetKerosene?'Керосин после ГО':gradeName(m);
 const units={coker:'УЗК',gasoline:'Бензиновый блок',diesel:'ГО и ДП ДТ',blend:'Смешение',utility:'Очистка газа'};
 const stores=new Set(['intermediate','primaryStorage','tank','finishedDieselPark']);
 const vessels=new Set(['productTank','crudeTank','heatedTank','sphere','cokeSilo','tank']);
@@ -130,7 +131,7 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
     const terminal=level===6?channels.get(id+'|'+m):null;
     const key=split?g.id+'|'+m+(terminal?'|'+terminal:''):g.id;
     if(!byId.has(key)&&create){
-      const name=split?gradeName(m):shortUnit(g);
+      const name=split?nodeGrade(m):shortUnit(g);
       const short=terminal?name.replace('Дизельное топливо','ДТ')+' · '+terminal:name;
       byId.set(key,{id:key,group:g.id,level,short,label:g.label??g.id,terminal,
         material:split?m:null,type:g.type,received:0,sold:0,offsite:0,removed:0,
@@ -175,7 +176,7 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
       n.level===0?n.received:n.incoming+n.received||n.outgoing+n.sold+n.offsite;
   }
   for(const n of nodes)if(n.terminal&&!nodes.some(p=>p!==n&&p.terminal&&p.group===n.group&&p.material===n.material))
-    n.short=gradeName(n.material);
+    n.short=nodeGrade(n.material);
   const links=Array.from(lines.values());
   const grades=new Set(links.map(l=>l.material));
   for(const n of nodes)for(const b of n.boundary)grades.add(b.material);

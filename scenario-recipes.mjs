@@ -1,5 +1,5 @@
 import { M } from './scenario-data.mjs';
-import { URALS_CUTS } from './urals-assay.mjs';
+import { URALS_CUTS, URALS_ASSAY } from './urals-assay.mjs';
 
 // Each input/output coefficient is tonnes per tonne of the primary feed.
 // Gas balances and yields use the documented example named in each recipe.
@@ -18,8 +18,8 @@ const reformate = (1 - lightNaphthaShare) * 0.851;
 export const RECIPES = {
   desalt: recipe([feed('crude'),feed('water',0.05)], [feed('desalted'),feed('brine',0.05)],
     'ЭЛОУ · упрощённый баланс промывки: 5 т воды на 100 т нефти. Соли включены в дренаж; солесодержание отдельно не рассчитывается.',80),
-  cdu: recipe([feed('desalted')], [feed('naphtha',c.naphtha + c.lightEnds),feed('distillate',c.distillate),feed('atmosphericResidue',bottom)],
-    'Urals · лабораторная TBP, Stratiev et al., 2023, табл. 1. Границы атмосферного отбора 180 и 360 °C; лёгкие концы входят в нафту.',1250,true),
+  cdu: recipe([feed('desalted')], [feed('naphtha',c.naphtha + c.lightEnds),feed('distillate',URALS_ASSAY.tbpWtPct.from240To360/100),feed('atmosphericResidue',bottom),feed('kerosene',URALS_ASSAY.tbpWtPct.from180To240/100)],
+    'Urals · лабораторная TBP, Stratiev et al., 2023, табл. 1. Керосин 180–240 °C и дизельный погон 240–360 °C отбираются раздельно. Лёгкие концы входят в нафту.',1250,true),
   vdu: recipe([feed('atmosphericResidue')], [feed('vgo',c.vgo / bottom),feed('vacuumResidue',c.residue / bottom)],
     'Urals · вакуумное разделение остатка 360+ по границе 540 °C, доли пересчитаны на массу питания ВТ.',700),
   coke: recipe([feed('vacuumResidue')], [feed('fuelGas',0.107),feed('lpg',0.0494),feed('naphtha',0.0784),

@@ -4,10 +4,40 @@ import {M} from './scenario-data.mjs';
 import {createWorld, createEmptyWorld, addNode, buildGroup, connect, step, totals, MATERIALS} from './engine.mjs';
 import {insertBlueprint} from './blueprint.mjs';
 import {readSavedWorld, SAVE_VERSION} from './saved-world.mjs';
+import {snapshotProductionControls,restoreProductionControls} from './production-controls.mjs';
+import {layoutCandidates} from './auto-layout.mjs';
+import {applySchemeLayout} from './scheme-optimizer.mjs';
 
 const scenario='urals-dual-avt-5mt-v1';
-function legacyRecord(world) {
+// Old starts have the full middle cut in the diesel line. Keep every
+// tonne, including the kerosene currently held by the two new pipes.
+function pooledWorld(world){
   const w=structuredClone(world);
+  for(const side of w.nodes.filter(n=>n.key==='kero')){
+    const unit=key=>w.nodes.find(n=>n.groupId===side.groupId&&n.key===key);
+    const tower=unit('tower'),strip=unit('strip');
+    let held=side.stock[M.kerosene];
+    for(const e of w.edges)if(e.from===side.id||e.to===side.id)
+      for(const cell of e.cells)held+=cell[M.kerosene];
+    tower.stock[M.distillate]+=tower.stock[M.kerosene]+held;
+    tower.stock[M.kerosene]=0;
+    const cuts=new Map(tower.recipe.outputs);
+    cuts.set(M.distillate,cuts.get(M.kerosene)+cuts.get(M.distillate));
+    cuts.delete(M.kerosene);
+    tower.recipe={...tower.recipe,outputs:[...cuts]};
+    tower.outputs=tower.outputs.filter(m=>m!==M.kerosene);
+    strip.inputs=[M.distillate];
+    w.nodes=w.nodes.filter(n=>n!==side);
+    w.edges=w.edges.filter(e=>e.from!==side.id&&e.to!==side.id);
+    const group=w.groups.find(g=>g.id===side.groupId);
+    if(group.sizing)group.sizing.equipment=group.sizing.equipment.filter(n=>n.key!=='kero');
+  }
+  assert.ok(Math.abs(totals(w).stored-totals(world).stored)<1e-10);
+  return w;
+}
+
+function legacyRecord(world) {
+  const w=pooledWorld(world);
   const vectors=[w.inputByMaterial,w.offsiteByMaterial,w.soldByMaterial];
   for(const n of w.nodes)vectors.push(n.stock,n.finished,n.boundaryByMaterial);
   for(const e of w.edges)vectors.push(...e.cells);
@@ -21,17 +51,21 @@ test('existing plant keeps stock in every pipe, accumulated sales and the curren
   assert.equal(loaded.version,SAVE_VERSION);
   const w=loaded.world;
   assert.deepEqual(totals(w),totals(before));
-  for (const [j,n] of w.nodes.entries()){
+  for (const [j,old] of before.nodes.entries()){
+    const n=w.nodes[j];
+    assert.equal(n.id,old.id);
     for (const key of ['stock','finished','boundaryByMaterial'])if(n[key]){
-      assert.deepEqual(n[key].slice(0,26),before.nodes[j][key]);
+      assert.deepEqual(n[key].slice(0,26),old[key]);
       assert.equal(n[key].length,MATERIALS.length);
       assert.ok(n[key].slice(26).every(x=>x===0));
     }
   }
-  for(const [j,e] of w.edges.entries())for(const [k,c] of e.cells.entries()){
+  for(const [j,old] of before.edges.entries())for(const [k,c] of w.edges[j].cells.entries()){
+    assert.equal(w.edges[j].id,old.id);
     assert.equal(c.length,MATERIALS.length);
-    assert.deepEqual(c.slice(0,26),before.edges[j].cells[k]);
+    assert.deepEqual(c.slice(0,26),old.cells[k]);
   }
+  assert.equal(w.nodes.filter(n=>n.key==='kero').length,2);
   step(w,10);
   assert.ok(w.sold>before.sold);
   assert.ok(Math.abs(totals(w).error)<1e-6);
@@ -98,4 +132,44 @@ test('version 5 keeps the in-transit diesel and wires its segregated industrial 
   assert.ok(w.edges.some(e=>e.from===part(park,'dieselIndustrialOut').id && e.to===part(rail,'dieselIndustrialIn').id));
   const saved=JSON.parse(JSON.stringify(record));
   assert.deepEqual(readSavedWorld(structuredClone(saved),scenario),saved);
+});
+
+test('version 6 adds the side draw once to sized, rearranged atmospheric trains and preserves plan undo',()=>{
+  const model=Object.assign(createEmptyWorld(),{engineeringMode:true});
+  for(const [i,type] of ['avt','elouAt','at','column'].entries())buildGroup(model,type,2000*i,0,{capacityTph:600});
+  const w=pooledWorld(model);
+  applySchemeLayout(w,layoutCandidates(w)[0]);
+  w.productionUndo={controls:snapshotProductionControls(w),prices:{}};
+  const tower=w.nodes.find(n=>n.key==='tower'),prior=tower.setting;
+  tower.setting=prior/2;
+  const oldLine=w.edges.find(e=>e.from===tower.id&&e.materials.includes(M.distillate));
+  oldLine.cells[1][M.distillate]=.05;
+  delete oldLine.materials;
+  const before=totals(w),cash=w.cash;
+  const record=readSavedWorld({version:6,scenario,world:w},scenario);
+  assert.equal(record.version,SAVE_VERSION);
+  assert.deepEqual(totals(w),before);
+  assert.equal(w.cash,cash);
+  assert.equal(tower.setting,prior/2);
+  assert.deepEqual(oldLine.materials,[M.distillate]);
+  assert.equal(oldLine.cells[1][M.distillate],.05);
+  for(const g of w.groups){
+    const nodes=w.nodes.filter(n=>n.groupId===g.id);
+    const side=nodes.find(n=>n.key==='kero'),fresh=model.nodes.find(n=>n.groupId===g.id&&n.key==='kero');
+    assert.equal(side.nominalRate,fresh.nominalRate);
+    assert.equal(side.equipmentCount,fresh.equipmentCount);
+    assert.equal(g.sizing.equipment.filter(e=>e.key==='kero').length,1);
+    assert.deepEqual([side.siteX,side.siteY],[fresh.x,fresh.y]);
+    assert.ok(nodes.every(n=>n===side||Math.abs(n.x-side.x)>=92||Math.abs(n.y-side.y)>=95));
+    assert.equal(w.edges.find(e=>e.to===side.id).from,nodes.find(n=>n.key==='tower').id);
+    const bypass=w.edges.find(e=>e.from===side.id);
+    assert.equal(bypass.to,nodes.find(n=>n.key==='strip').id);
+    assert.equal(bypass.receivedAs[M.kerosene],M.distillate);
+    assert.equal(bypass.priority,'surplus');
+  }
+  const saved=JSON.parse(JSON.stringify(record));
+  const second=readSavedWorld(structuredClone(saved),scenario);
+  assert.deepEqual(second,saved);
+  restoreProductionControls(second.world,second.world.productionUndo.controls);
+  assert.equal(second.world.nodes.find(n=>n.id===tower.id).setting,prior);
 });

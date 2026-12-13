@@ -25,8 +25,14 @@ def check(page, url):
             const labels=[...document.querySelectorAll('.sk-unit')];
             for (const n of labels) {
                 const box=n.parentElement.querySelector('.sk-plaque').getBoundingClientRect();
-                const label=n.getBoundingClientRect();
-                if(label.left<box.left-1||label.right>box.right+1)problems.push(n.textContent+' clipped');
+                const bar=n.parentElement.querySelector('.sk-bar').getBoundingClientRect();
+                if(Math.abs(bar.left-box.left)>0.05||Math.abs(bar.right-box.right)>0.05)
+                    problems.push(n.textContent+' misplaced edges');
+                for(const item of [n,n.parentElement.querySelector('.sk-value')]){
+                    const label=item.getBoundingClientRect();
+                    if(label.left<box.left-1||label.right>box.right+1||label.top<box.top-1||label.bottom>box.bottom+1)
+                        problems.push(item.textContent+' clipped');
+                }
                 for (const other of labels) {
                     if(n===other)continue;
                     const b=other.parentElement.querySelector('.sk-plaque').getBoundingClientRect();
@@ -47,6 +53,7 @@ def check(page, url):
     initial=loc('.sk-zoom output').inner_text()
     page.click('[data-sk-zoom="1"]')
     assert initial!=loc('.sk-zoom output').inner_text()
+    check_fit()
     page.click('[data-sk-zoom="0"]')
     loc('.sk-node').filter(has_text='Резервуары ДТ').click()
     expect(loc('.sk-card')).to_contain_text('РВС-А')

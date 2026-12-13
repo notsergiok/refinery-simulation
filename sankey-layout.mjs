@@ -4,6 +4,7 @@
 import {stageNames} from './sankey.mjs';
 
 const sum=(rows,f)=>rows.reduce((a,r)=>a+f(r),0);
+const num=n=>Number(n.toFixed(2));
 const throughGap=2,nodeGap=9,minBox=41,top=42,bottom=13;
 const footprint=n=>n.pass?n.size:Math.max(minBox,n.size);
 const gap=(a,b)=>a.pass&&b.pass?throughGap:nodeGap;
@@ -103,10 +104,9 @@ function arrange(cols,height){
   const rows=cols.flatMap(c=>c.rows);
   const scaleTo=(scale)=>{
     for(const v of rows){
-      for(const p of [...v.left,...v.right])p.width=Math.max(.95,portMass(p.link,v)*scale);
-      v.inSpan=sum(v.left,p=>p.width);v.outSpan=sum(v.right,p=>p.width);
-      v.size=Math.max(v.inSpan,v.outSpan,4);
-      if(v.pass)v.size=v.inSpan;
+      for(const p of [...v.left,...v.right])p.width=Math.max(1,portMass(p.link,v)*scale);
+      v.leftSpan=sum(v.left,p=>p.width);v.rightSpan=sum(v.right,p=>p.width);
+      v.size=Math.max(v.leftSpan,v.rightSpan);
     }
     return Math.max(...cols.map(c=>span(c.rows)));
   };
@@ -157,35 +157,68 @@ function arrange(cols,height){
     for(const v of items)v.y+=delta;
   }
   for(const v of rows){
-    for(const [ports,total] of [[v.left,v.inSpan],[v.right,v.outSpan]]){
+    for(const [ports,total] of [[v.left,v.leftSpan],[v.right,v.rightSpan]]){
       let y=v.y-total/2;
       ports.sort((a,b)=>a.peer.y-b.peer.y);
-      for(const p of ports){p.y=y+p.width/2;y+=p.width;}
+      // Share the same rounded coordinates between adjacent bands and
+      // their block edge. Rounding independent widths leaves tiny seams.
+      for(const p of ports){
+        p.top=num(y);y+=p.width;p.bottom=num(y);
+        p.y=(p.top+p.bottom)/2;
+      }
     }
   }
   return {scale:lo,height:space+top+bottom};
 }
 
-const num=n=>Number(n.toFixed(2));
 function ribbon(link){
   let upper='',lower='',center='';
   const arrows=[];
   for(const [l,r] of link.segments){
-    const a=l.owner.x,b=r.owner.x;
+    const a=l.owner.rightX,b=r.owner.leftX;
     const x1=num(a+(b-a)*.46),x2=num(b-(b-a)*.46);
-    const A=(p,k)=>num(p.y+p.width*k/2);
-    const curve=(p,q,x,y,k)=>'C'+x+','+A(p,k)+' '+y+','+A(q,k)+' '+num(q.owner.x)+','+A(q,k);
-    if(!upper){upper='M'+num(a)+','+A(l,-1);center='M'+num(a)+','+A(l,0);}
-    upper+=curve(l,r,x1,x2,-1);center+=curve(l,r,x1,x2,0);
-    lower=curve(r,l,x2,x1,1)+lower;
+    const start=upper?'L':'M';
+    const across=(y,z)=>start+a+','+y+'C'+x1+','+y+' '+x2+','+z+' '+b+','+z;
+    upper+=across(l.top,r.top);
+    center+=across(num(l.y),num(r.y));
+    lower='C'+x2+','+r.bottom+' '+x1+','+l.bottom+' '+a+','+l.bottom+
+      (lower?'L'+l.owner.leftX+','+l.bottom+lower:'');
     arrows.push({x:(a+b)/2,y:(l.y+r.y)/2,size:(l.width+r.width)/2,
       angle:Math.atan2(r.y-l.y,(b-a)*.54)*180/Math.PI+(link.reverse?180:0)});
   }
   const end=link.segments.at(-1)[1];
-  link.path=upper+'L'+num(end.owner.x)+','+num(end.y+end.width/2)+lower+'Z';
+  link.path=upper+'L'+end.owner.leftX+','+end.bottom+lower+'Z';
   link.center=center;
   link.arrows=arrows;
   delete link.segments;
+}
+
+// A block has two independently metered faces. The transparent passage
+// through an intermediate stage also traverses the reserved label width.
+function block(v,x,half){
+  v.x=x;
+  v.leftX=num(x-half);v.rightX=num(x+half);
+  if(v.pass)return;
+  // A one-sided terminal mirrors the connected edge. Only the inside
+  // of a block may expand for the two lines of text on thin streams.
+  const left=v.left.length?v.left:v.right;
+  const right=v.right.length?v.right:v.left;
+  v.leftTop=left[0]?.top??num(v.y-minBox/2);
+  v.leftBottom=left.at(-1)?.bottom??num(v.y+minBox/2);
+  v.rightTop=right[0]?.top??v.leftTop;
+  v.rightBottom=right.at(-1)?.bottom??v.leftBottom;
+  const {leftX:a,rightX:b,leftTop:lt,leftBottom:lb,rightTop:rt,rightBottom:rb}=v;
+  // Trace top left to right, bottom right to left. Ease each edge
+  // independently into the minimum 38 px high label area.
+  function wall(x,y,end,z,sign){
+    const k=sign*10,t=num(v.y-sign*19),mid=num(v.x);
+    const start=sign*(t-y)<0,finish=sign*(t-z)<0;
+    const p=start?t:y,q=finish?t:z;
+    return (start?'C'+num(x+k)+','+y+' '+x+','+t+' '+num(x+k)+','+t:'')+
+      'C'+mid+','+p+' '+mid+','+q+' '+(finish?num(end-k):end)+','+q+
+      (finish?'C'+end+','+t+' '+num(end-k)+','+z+' '+end+','+z:'');
+  }
+  v.path='M'+a+','+lt+wall(a,lt,b,rt,1)+'V'+rb+wall(b,rb,a,lb,-1)+'Z';
 }
 
 export function sankeyLayout(graph,{width=1340,height=610}={}){
@@ -196,11 +229,19 @@ export function sankeyLayout(graph,{width=1340,height=610}={}){
   wire(cols,nodes,links);
   reorder(cols);
   const size=arrange(cols,height);
-  width=Math.max(174*(cols.length-1)+170,width);
+  // Each column shares a pair of vertical planes. No band can start
+  // bending while it is still beside a wider neighboring block.
+  const labelHalfWidth=v=>Math.min(77,Math.max(39,Math.round((v.short?.length??1)*3.6+11)));
+  const half=cols.map(c=>Math.max(...c.rows.filter(v=>!v.pass).map(labelHalfWidth)));
+  const steps=half.map((w,i)=>i?Math.max(166,half[i-1]+w+64):0);
+  const minWidth=170+sum(steps,d=>d);
+  width=Math.max(minWidth,width);
+  const extra=(width-minWidth)/Math.max(1,cols.length-1);
+  let x=cols.length===1?width/2:85;
   const stages=cols.map((c,i)=>{
     if(c.level===4&&c.rows.some(n=>n.type==='utility'))c.title=c.rows.some(n=>n.type==='blend')?'Смешение и газы':'Газовая сеть';
-    const x=cols.length===1?width/2:85+(width-170)*i/(cols.length-1);
-    for(const v of c.rows)v.x=x;
+    if(i)x+=steps[i]+extra;
+    for(const v of c.rows)block(v,x,half[i]);
     return {x,title:c.title,level:c.level};
   });
   for(const l of links)ribbon(l);

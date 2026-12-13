@@ -183,7 +183,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
         const media=line.materials.map(i=>{const input=receivedMaterial(line,i);return input===i?MATERIALS[i]:MATERIALS[i]+' → '+MATERIALS[input];}).join(', ');
         row.className='quiet';row.textContent=line.id+' · '+media+' · '+groups.get(a.groupId).label+' ('+a.groupId+') / '+a.label+' ('+a.id+') → '+
           groups.get(b.groupId).label+' ('+b.groupId+') / '+b.label+' ('+b.id+')'+(line.headerInletPriority==='surplus'?' · Резервная подача':'')+
-          (line.priority==='surplus'?' · Отвод второй очереди':'');
+          (line.priority==='surplus'?' · Отвод второй очереди':line.priority==='metered'?' · Дозируемый отбор':'');
         details.append(row);
         const controls=document.createElement('div');controls.className='wizard-actions';
         if(!incoming && !previousLine){

@@ -28,9 +28,9 @@ function bind(locations,recipe,cardId,label,options={}){
   }
 }
 const R=RECIPES;
-const towerOptions={internalOutputs:{unstableNaphtha:R.cdu.outputs[0][1],kerosene:processes['card:1.02'].outputs.kerosene,
-  distillate:R.cdu.outputs[1][1]-processes['card:1.02'].outputs.kerosene,atmosphericResidue:R.cdu.outputs[2][1]},
-  productNames:{unstableNaphtha:'naphtha',kerosene:'distillate'},note:'Материальный ввод отпарного пара в стартовой схеме отсутствует. Керосиновый и дизельный погоны объединяются по массе и качеству.'};
+const {naphtha:unstableNaphtha,...towerCuts}=named(R.cdu.outputs);
+const towerOptions={internalOutputs:{unstableNaphtha,...towerCuts},
+  productNames:{unstableNaphtha:'naphtha'},note:'Керосин после отпарки идёт на отдельную переработку. Остаток поступает в смесь средних дистиллятов. Отдельный ввод пара в этой схеме отсутствует.'};
 bind(['avt/desalter','elouAt/desalter'],R.desalt,'1.01','Промывка и обессоливание нефти');
 bind(['avt/tower','elouAt/tower'],R.cdu,'1.02','Атмосферная перегонка',towerOptions);
 bind(['at/tower'],R.cdu,'1.02','АТ на подготовленной нефти',{...towerOptions,inputs:{crude:1}});

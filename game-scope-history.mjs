@@ -221,7 +221,14 @@ export function reportScope(book,id,opening,closing,buckets) {
   }
   stocks(opening,'opening');stocks(closing,'closing');
   for (const bucket of buckets) for (const key of Object.keys(bucket)) {
-    const [kind,owner]=book.keys[key];
+    const [kind,owner,carried]=book.keys[key];
+    const route=kind==='incoming'&&scope.kind==='group'&&book.edges[owner];
+    // A change of grade on a wholly internal return crosses no group
+    // boundary. The group still needs both entries in its grade balance.
+    if(route?.[3]?.[carried]!=null && owns(book,scope,route[0]) && owns(book,scope,route[1])){
+      rowFor(carried).reclassifiedOut+=bucket[key][0];
+      rowFor(route[3][carried]).reclassifiedIn+=bucket[key][0];
+    }
     if (scope.kind==='plant' || inScope(book,scope,kind,owner)) lots[key]=mergeSample(lots[key],bucket[key]);
   }
   for (const [key,sample] of Object.entries(lots)) {

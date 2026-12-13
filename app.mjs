@@ -595,7 +595,7 @@ function attachAdvisor(panel,group=null) {
   mountGameAdvisor(host,world,{
     groupId:group?.id??null,
     measurements:()=>study.view,
-    onBuild:chooseBuild,onRepair:id=>repairOutlets(id),
+    onBuild:chooseBuild,onHookup:hookup,onRepair:id=>repairOutlets(id),
     onInspect(id){if(construction)build(false);showInspector(true);focusObject(id);},
     onMode:changeMode,
     onConnect({groupId,from,to,kind,material,receiptPriority,planned}) {

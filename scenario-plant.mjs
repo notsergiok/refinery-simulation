@@ -234,6 +234,27 @@ const hydrogenSupply=block('Закупка водорода','P03 · внешн�
 export const SCENARIO_GROUPS = {source:receipt,at:atmosphericTrain(false),elouAt:atmosphericTrain(true),avt,
   primaryStorage,primaryRail,finishedDieselPark,waterSupply,wastewater,hydrogenSupply,
   intermediate,gasoline,blend:blending,coker,diesel,utility:utilities,offsites,tank:products,market:rail};
+// A kerosene side stripper has first call on the 180–240 °C draw.
+// Only the unclaimed part can join the wider middle-distillate pool.
+// The return is a real, metered pipe, including its retained inventory.
+export function addKeroseneDraw(block,x,y){
+  const tower=block.units.find(u=>u.key==='tower'),strip=block.units.find(u=>u.key==='strip');
+  if(!tower.outputs.includes(M.kerosene))tower.outputs.push(M.kerosene);
+  strip.inputs=[M.distillate,M.kerosene];
+  strip.label='Дизельная отпарная секция';
+  strip.description='Погон 240–360 °C и неотобранная часть керосина поступают в общий поток дистиллятов с сохранением свойств смеси.';
+  block.units.push(apparatus('kero','Отпарка керосина · 180–240 °C','stripper',x,y,['kerosene'],['kerosene'],{
+    description:'Прямогонный керосин для гидроочистки 2.03 и совместной очистки 2.05. Остаток автоматически поступает в дизельный поток.'}));
+  block.ports.outputs.push('kero');
+  const dieselLine=block.links.find(l=>l.from==='tower'&&l.to==='strip');
+  dieselLine.materials=[M.distillate];
+  block.links.push(pipe('tower','kero','liquid',['kerosene'],'Керосин 180–240 °C'),
+    {...pipe('kero','strip','liquid',['kerosene'],'Остаток керосина в дизельный поток'),
+      receivedAs:{[M.kerosene]:M.distillate},priority:'surplus'});
+}
+addKeroseneDraw(avt,245,-2);
+for(const train of [SCENARIO_GROUPS.at,SCENARIO_GROUPS.elouAt])addKeroseneDraw(train,335,108);
+
 export const START_GROUPS=[
   ['source',-2300,-40], ['avt',-1370,-285,'avt1','ЭЛОУ-АВТ № 1'],['avt',-1370,255,'avt2','ЭЛОУ-АВТ № 2'],
   ['intermediate',-490,-135],['coker',-215,620],['gasoline',535,-520],['diesel',650,125],['blend',1535,-490],

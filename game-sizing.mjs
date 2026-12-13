@@ -11,13 +11,13 @@ const amount=(r,k)=>r.outputs.find(([i])=>i===M[k])[1];
 const naphthaYield=amount(RECIPES.naphthaHDS,'sweetNaphtha');
 const section=(keys,model,ratio=1)=>({keys:keys.split(' '),model,ratio});
 const wash=section('feed water desalter','1.01');
-const atm=section('heater tower over strip bottom','1.02');
+const atm=section('heater tower over kero strip bottom','1.02');
 const starter={
   source:{primary:'crude',model:'receipt'},
   'import:crude':{primary:'crude',model:'receipt'},
   avt:{primary:'crude',sections:[wash,atm,section('vacHeater vac','1.03',amount(RECIPES.cdu,'atmosphericResidue'))]},
   elouAt:{primary:'crude',sections:[wash,atm]},
-  at:{primary:'crude',sections:[section('feed heater tower over strip bottom','1.02')]},
+  at:{primary:'crude',sections:[section('feed heater tower over kero strip bottom','1.02')]},
   column:{primary:'crude',model:'1.02'},cracker:{primary:'atmosphericResidue',model:'4.10'},
   coker:{primary:'vacuumResidue',model:'4.07'},
   gasoline:{primary:'naphtha',sections:[section('feed heater hds strip','2.01'),section('split','1.04',naphthaYield),

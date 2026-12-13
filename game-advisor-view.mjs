@@ -7,8 +7,8 @@ function element(tag,text){
   if(text!=null)node.textContent=text;
   return node;
 }
-const verbs={repair:'Обеспечить отвод',build:'Выбрать для строительства',connect:'Проверить соединение',inspect:'Открыть установку',mode:'Применить режим'};
-const callbacks={repair:'onRepair',build:'onBuild',connect:'onConnect',inspect:'onInspect',mode:'onMode'};
+const verbs={hookup:'Проверить обвязку',repair:'Обеспечить отвод',build:'Выбрать для строительства',connect:'Проверить соединение',inspect:'Открыть установку',mode:'Применить режим'};
+const callbacks={hookup:'onHookup',repair:'onRepair',build:'onBuild',connect:'onConnect',inspect:'onInspect',mode:'onMode'};
 const css=`
 .game-advisor{margin:9px 0;padding:9px 11px;border:1px solid var(--line);border-radius:6px;color:var(--text);min-width:0}
 .game-advisor summary{cursor:pointer;color:var(--accent,var(--body));font-size:13px;font-weight:600}

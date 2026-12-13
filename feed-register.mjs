@@ -7,6 +7,7 @@ import {PROCESS_TYPES,BUILTIN_BUILD_CLASSES} from './process-catalog.mjs';
 import {intakeMaterial,substituteFeeds,feedServiceReason} from './feed-services.mjs';
 
 const notes={
+  kerosene:'На АТ, ЭЛОУ-АТ и ЭЛОУ-АВТ используйте выход отпарки керосина 180–240 °C. Неотобранный остаток смешивается с дизельным погоном. Из общего пула дистиллятов чистый керосин получить нельзя.',
   richGas:'Водородсодержащий газ требует очистки и выделения H₂. Вход чистого водорода его не принимает.',
   fccNaphtha:'Для бензина FCC нужна селективная гидроочистка с сохранением октанового числа.',
   unstableNaphtha:'Перед подачей на гидроочистку нужна стабилизация и отделение лёгких газов.',

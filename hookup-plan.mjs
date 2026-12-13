@@ -1,10 +1,10 @@
 // Commissioning is an engineering study on a disposable flowsheet. The user
 // approves concrete line IDs, source grades, duties, endpoints and buildings.
 // No tank stock is counted as a permanent source in this study.
-import {buildGroup,connect,connectionOptions,createEmptyWorld,effectiveGroupOnline,getOperatingCase,
+import {buildGroup,connect,connectionOptions,createEmptyWorld,effectiveGroupOnline,getOperatingCase,lineCost,
   GROUP_TYPES,portMaterials,serviceBlockers} from './engine.mjs';
 import {M,MATERIALS,MATERIAL_PHASES} from './scenario-data.mjs';
-import {gameMaterialKey} from './game-process.mjs';
+import {gameMaterialKey,gameProcessSpec} from './game-process.mjs';
 import {availableFunds} from './game-money.mjs';
 import {quoteProcessSize} from './game-sizing.mjs';
 import {feedServiceReason,intakeMaterial,receivedMaterial} from './feed-services.mjs';
@@ -96,7 +96,7 @@ function demand(site,scope){
       suppliedTph:Math.max(0,capacity-p.free)*HOUR};
     inputs.push({...p,diagnostic});
   }
-  return {inputs,outlets:ports.outlets};
+  return {inputs,outlets:ports.outlets,cofeedRates:ports.cofeedRates};
 }
 
 function blockedSupplier(site,target){
@@ -169,6 +169,8 @@ function registerRoute(site,plan,item){
   const r={...item,inputMaterial,fromGroup:from.groupId,toGroup:to.groupId,fromLabel:from.label,toLabel:to.label};
   const explanation=feedServiceReason(to,r.material,inputMaterial);
   if(explanation)r.reason=explanation;
+  if(r.material===M.kerosene&&from.key==='kero')
+    r.reason='Отбор 180–240 °C с атмосферной колонны. Неиспользованный керосин остаётся в дизельном потоке.';
   plan.cost+=r.cost;
   plan.steps.push({route:plan.routes.length});
   plan.routes.push(r);
@@ -186,6 +188,45 @@ function wire(site,plan){
   }
 }
 
+// On an established refinery the diesel line may already take the entire
+// intermediate pool. Only propose a metered split in the explicit wizard
+// preview, leaving the existing diesel unit its minimum design feed.
+function offerCoTreatment(site,plan,state){
+  const byId=new Map(site.nodes.map(n=>[n.id,n]));
+  for(const inlet of state.inputs){
+    const to=inlet.node;
+    if(to.type!=='card:2.05'||inlet.material!==M.distillate||inlet.diagnostic.code!=='missing')continue;
+    const kero=state.inputs.find(p=>p.node.groupId===to.groupId&&p.material===M.kerosene);
+    const available=kero?.diagnostic.suppliedTph/HOUR;
+    if(!(available>EPS))continue;
+    const ratio=GROUP_TYPES[to.type].recipe.inputs.find(([m])=>m===M.kerosene)[1];
+    for(const pool of state.outlets){
+      if(pool.role!=='buffer'||!pool.commercial||pool.material!==M.distillate||pool.rate<=EPS)continue;
+      const from=pool.node;
+      const lines=site.edges.filter(e=>e.from===from.id&&!e.groupId&&e.materials.includes(M.distillate));
+      if(lines.length!==1||lines[0].materials.length!==1||lines[0].priority||lines[0].productionTargets)continue;
+      const old=byId.get(lines[0].to);
+      if(!['diesel','card:2.04'].includes(old?.type))continue;
+      const unit=site.nodes.find(n=>n.groupId===old.groupId&&n.recipe?.inputs.some(([m])=>m===M.distillate));
+      if(!unit||!live(unit)||!effectiveGroupOnline(site,old.groupId))continue;
+      const reserve=unit.nominalRate*gameProcessSpec(unit.type,unit.key).modes.normal.minLoad;
+      // The pool may shrink as kerosene leaves the ordinary diesel cut.
+      // Use sustained receipts and any measured pre-change duty as bounds.
+      const headroom=from.dischargeRate>EPS?(from.dischargeRate-reserve)/(1+ratio):Infinity;
+      const rate=Math.min(inlet.capacity,available/ratio,pool.rate-reserve,headroom);
+      if(rate<=EPS)continue;
+      const e=connect(site,from.id,to.id,'liquid',[M.distillate],{priority:'metered',throughput:rate});
+      e.label=MATERIALS[M.distillate];
+      const reason='Часть сырья из промежуточного парка пойдёт на совместную гидроочистку 2.05. Подача на '+old.groupId+' снизится. Проверьте загрузку обеих установок в балансе.';
+      registerRoute(site,plan,{from:from.id,to:to.id,edgeId:e.id,material:M.distillate,transport:e.kind,rateTph:rate*HOUR,
+        throughput:rate,priority:e.priority,cost:lineCost(from,to),label:e.label,reason});
+      plan.warnings.push(note(to.groupId,'split-feed',reason,to.id,M.distillate));
+      return true;
+    }
+  }
+  return false;
+}
+
 function feed(site,plan){
   wire(site,plan);
   // Only one additional supply at a time. Recompute the allocation after
@@ -193,6 +234,10 @@ function feed(site,plan){
   // feedstock and furnace gas duties without a second redundant purchase.
   for(;;){
     const state=demand(site,plan.groupId);
+    if(offerCoTreatment(site,plan,state)){
+      wire(site,plan);
+      continue;
+    }
     const next=requests(site,plan,state).entries().next();
     if(next.done)return state;
     const [m,r]=next.value,type='import:'+gameMaterialKey(m),spec=GROUP_TYPES[type];
@@ -259,6 +304,12 @@ function discharge(site,plan,repair){
 }
 
 function evaluate(plan,after,site){
+  // A new refinery feed can change the dose after the first routing
+  // pass. Display its allocated rate, retaining the installed pipe size.
+  for(const r of plan.routes){
+    const rate=after.cofeedRates.get(key(r.edgeId,r.material));
+    if(rate!=null)r.rateTph=rate*HOUR;
+  }
   const forecast=new Map();
   for(const p of after.inputs){
     const d=p.diagnostic;

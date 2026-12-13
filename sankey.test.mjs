@@ -121,3 +121,51 @@ test('annual study uses the compressed ledger with independent terminal and sale
   const inventory=graph.nodes.reduce((t,n)=>t+n.closing-n.opening,0);
   assert.ok(Math.abs(holdUp+inventory-graph.totals.change)<.001);
 });
+
+test('Sankey bands tile each block face exactly, including recycles, small flows and unequal meter readings',()=>{
+  const {world,report,link}=scene({a:'avt',b:'intermediate',c:'coker',d:'diesel',e:'market'});
+  link('a','b',M.distillate,1300,1250);
+  link('b','d',M.distillate,490,489);
+  link('a','c',M.vacuumResidue,110,108);
+  link('c','b',M.distillate,26,23);
+  link('c','b',M.distillate,0,.01);
+  link('c','e',M.coke,5,0);
+  link('d','e',M.diesel,470,470);
+  link('a','e',M.kerosene,.004);
+  const graph=sankeyGraph(world,report);
+  for(const [width,height] of [[320,420],[1373,615],[2440,1040]]){
+    const {nodes,links,scale}=sankeyLayout(graph,{width,height});
+    const byId=new Map(nodes.map(n=>[n.id,n])),faces=new Map();
+    function endpoint(id,side,top,bottom,tonnes){
+      const n=byId.get(id);
+      assert.equal(top[0],n[side+'X']);
+      assert.equal(bottom[0],n[side+'X']);
+      assert.ok(Math.abs(bottom[1]-top[1]-Math.max(1,tonnes*scale))<.011);
+      const key=id+side;
+      if(!faces.has(key))faces.set(key,{n,side,bands:[]});
+      faces.get(key).bands.push([top[1],bottom[1]]);
+    }
+    for(const l of links){
+      // Read the actual SVG outline, which traverses the upper contour
+      // from left to right and returns along the bottom contour.
+      const pts=l.path.match(/[\d.]+,[\d.]+/g).map(xy=>xy.split(',').map(Number));
+      const mid=pts.length/2;
+      endpoint(l.reverse?l.target:l.source,'right',pts[0],pts.at(-1),l.reverse?l.delivered:l.sent);
+      endpoint(l.reverse?l.source:l.target,'left',pts[mid-1],pts[mid],l.reverse?l.sent:l.delivered);
+    }
+    for(const {n,side,bands} of faces.values()){
+      let next=n[side+'Top'];
+      for(const [top,bottom] of bands.sort((a,b)=>a[0]-b[0])){
+        assert.equal(top,next);
+        next=bottom;
+      }
+      assert.equal(next,n[side+'Bottom']);
+      assert.ok(n.path.startsWith('M'+n.leftX+','+n.leftTop+'C'));
+      assert.ok(n.path.includes(' '+n.rightX+','+n.rightTop+'V'+n.rightBottom+'C'));
+      assert.ok(n.path.endsWith(' '+n.leftX+','+n.leftBottom+'Z'));
+    }
+    const buffer=nodes.find(n=>n.type==='intermediate');
+    assert.ok(buffer.leftSpan>buffer.rightSpan*2);
+    assert.ok(links.some(l=>l.reverse));
+  }
+});

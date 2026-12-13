@@ -60,14 +60,13 @@ function chart(layout){
   body+=order.map(([l,k])=>paths(l,k)).join('');
   body+=order.map(([l,k])=>'<path class="sk-target" d="'+l.center+'" data-sk-hit="'+k+'" fill="none" stroke="transparent" stroke-width="10" aria-label="'+esc(lineInfo(l,nodes))+'"/>').join('');
   for(const [i,n] of layout.nodes.entries()){
-    const h=pos(n.size),c=color(n),label=short(n.short),mass=compact(n.tonnes);
-    const length=Math.min(148,Math.max(88,Math.round(label.length*7.5+17)));
-    body+='<g class="sk-node" transform="translate('+pos(n.x)+' '+pos(n.y)+')" data-sk-node="'+i+'" style="--tone:'+c+
+    const c=color(n),label=short(n.short),mass=compact(n.tonnes);
+    body+='<g class="sk-node" data-sk-node="'+i+'" style="--tone:'+c+
       '" tabindex="0" role="button" aria-label="'+esc(fullNode(n)+' · '+role(n)+' '+exact.format(n.tonnes)+' т')+'">'+
-      '<rect class="sk-bar" x="-4.5" y="'+(-h/2)+'" width="9" height="'+h+'" rx="3" fill="'+c+'"/>'+
-      '<rect class="sk-plaque" x="'+(-length/2)+'" y="-20" width="'+length+'" height="40" rx="6"/>'+
-      '<text class="sk-unit" y="-4" font-size="'+(label.length>16?11.5:12.5)+'" text-anchor="middle">'+esc(label)+'</text>'+
-      '<text class="sk-value" y="11" text-anchor="middle" fill="'+c+'">'+mass+'</text></g>';
+      '<path class="sk-plaque" d="'+n.path+'"/>'+
+      '<path class="sk-bar" d="M'+n.leftX+','+n.leftTop+'V'+n.leftBottom+'M'+n.rightX+','+n.rightTop+'V'+n.rightBottom+'" stroke="'+c+'"/>'+
+      '<text class="sk-unit" x="'+pos(n.x)+'" y="'+pos(n.y-3)+'" font-size="'+(label.length>16?11.5:12.5)+'" text-anchor="middle">'+esc(label)+'</text>'+
+      '<text class="sk-value" x="'+pos(n.x)+'" y="'+pos(n.y+11)+'" text-anchor="middle" fill="'+c+'">'+mass+'</text></g>';
   }
   return '<svg xmlns="http://www.w3.org/2000/svg" class="sk-svg" role="group" aria-label="Годовое распределение потоков в тысячах тонн" viewBox="0 0 '+
     layout.width+' '+layout.height+'">'+body+'</svg>';
@@ -123,6 +122,7 @@ function balanceDetail(t,all){
     (all?'':'<p>Граница включает нефтяные и синтетические углеводородные потоки, газовые смеси и кокс. У каждой смеси учитывается полная масса. Водород, вода, кислый газ, кислородсодержащие добавки и прочие среды доступны в режиме «Все среды».</p>')+
     '<p>Поступления и изменение массы выбранных потоков при переработке покрывают отгрузку, отвод и прирост запасов. Итоги включают оборудование и трубопроводы.</p>'+
     '<p>На схеме указана масса на входе в установку или парк. Для терминалов показана фактическая отгрузка или отвод, для источников — внешнее поступление. На конечном узле без подачи из труб может быть показан выпуск из запасов.</p>'+
+    '<p>Цветная кромка блока охватывает все ленты с этой стороны. При возврате часть лент на одной стороне может двигаться навстречу остальным.</p>'+
     '<p>Стрелки указывают направление передачи. Двойные стрелки показывают обратное направление между колонками. Тонкие линии увеличены до одного пикселя. Промежуточные переделы нельзя суммировать с приёмом и отгрузкой.</p>';
 }
 
@@ -210,10 +210,9 @@ export function renderSankey(host,world,forecast){
     scroll.innerHTML=chart(layout);
     const widths=Array.from(scroll.querySelectorAll('.sk-unit'),el=>[el,el.getComputedTextLength()]);
     for(const [el,w] of widths){
-      const box=el.parentElement.querySelector('.sk-plaque');
-      if(w>138)el.setAttribute('font-size',11*138/w);
-      const width=Math.min(150,Math.max(90,w+16));
-      box.setAttribute('width',width);box.setAttribute('x',-width/2);
+      const n=layout.nodes[Number(el.parentElement.dataset.skNode)];
+      const usable=n.rightX-n.leftX-18;
+      if(w>usable)el.setAttribute('font-size',Number(el.getAttribute('font-size'))*usable/w);
     }
     tip.hidden=true;hover=null;
     view();illuminate();

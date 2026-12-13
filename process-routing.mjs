@@ -15,7 +15,7 @@ const EPS=1e-9;
 // one hour of available inventory; the physical solver stops when it empties.
 const STOCK_HORIZON_SECONDS=3600;
 const legacyPorts={
-  column:{inputs:['feed'],outputs:['drum','cool','bottom']},
+  column:{inputs:['feed'],outputs:['drum','cool','bottom','kero']},
   cracker:{inputs:['feed'],outputs:['over','side','bottom']},
 };
 const key=(id,m)=>id+'|'+m;
@@ -40,14 +40,18 @@ function makeNetwork(world,includeInventory=true) {
     const contactLimit=n.recipe&&operatingCase(n)?.hydrotreating?.maxLoadFraction;
     return n.nominalRate*Math.min(n.setting,contactLimit??n.setting);
   };
-  const upstream=new Map(),downstream=new Map(),used=new Set(),existing=[];
+  const upstream=new Map(),downstream=new Map(),used=new Set(),existing=[],returns=new Set();
+  // Internal side draws may return unused material to a different pool.
+  // Keep the physical grade up to the receiving flange of the return.
+  const donor=(e,m)=>e.receivedAs?e.materials.find(i=>receivedMaterial(e,i)===m):m;
   for(const e of world.edges){
     if(e.schematic)continue;
     const a=nodes.get(e.from),b=nodes.get(e.to);
     for(const m of e.materials || []){
       used.add(pairKey(e.from,e.to,m));
       if(e.groupId){
-        append(upstream,key(e.to,m),e);append(downstream,key(e.from,m),e);
+        append(upstream,key(e.to,receivedMaterial(e,m)),e);append(downstream,key(e.from,m),e);
+        if(e.receivedAs&&enabled(b))returns.add(key(e.from,m));
       }else if(enabled(a)&&enabled(b))existing.push({edge:e,from:a,to:b,material:m,inputMaterial:receivedMaterial(e,m)});
     }
   }
@@ -72,7 +76,7 @@ function makeNetwork(world,includeInventory=true) {
         for(const [feed,ratio] of n.recipe.inputs){
           const supply=upstream.get(key(n.id,feed));
           if(supply?.length&&ratio>EPS){
-            const available=supply.reduce((s,e)=>s+Math.min(e.throughput,capacity(nodes.get(e.from),feed,'outputs',ancestors)),0);
+            const available=supply.reduce((s,e)=>s+Math.min(e.throughput,capacity(nodes.get(e.from),donor(e,feed),'outputs',ancestors)),0);
             duty=Math.min(duty,available/ratio*coefficient);
           }
         }
@@ -80,7 +84,7 @@ function makeNetwork(world,includeInventory=true) {
       }
     }else if(edges?.length){
       ancestors.add(cacheKey);
-      const total=edges.reduce((s,e)=>s+Math.min(e.throughput,capacity(nodes.get(dir==='inputs'?e.to:e.from),m,dir,ancestors)),0);
+      const total=edges.reduce((s,e)=>s+Math.min(e.throughput,capacity(nodes.get(dir==='inputs'?e.to:e.from),dir==='inputs'?receivedMaterial(e,m):donor(e,m),dir,ancestors)),0);
       ancestors.delete(cacheKey);duty=Math.min(duty,total);
     }
     memo.set(cacheKey,duty);return duty;
@@ -116,7 +120,7 @@ function makeNetwork(world,includeInventory=true) {
     if(n.recipe?.outputs.some(([i])=>i===m))kind='process';
     else if(n.process==='source')kind='import';
     else{
-      const origins=(upstream.get(k)||[]).map(e=>sourceRole(nodes.get(e.from),m,visiting));
+      const origins=(upstream.get(k)||[]).map(e=>sourceRole(nodes.get(e.from),donor(e,m),visiting));
       if(origins.includes('process'))kind='process';
       else if(origins.includes('import'))kind='import';
     }
@@ -138,12 +142,14 @@ function makeNetwork(world,includeInventory=true) {
       }
     }
   }
-  function availableOutputs(receipts){
+  function availableOutputs(receipts,withdrawals=new Map()){
     const cache=new Map(),visiting=new Set();
     function feed(n,m){
       let delivered=receipts.get(key(n.id,m))||0;
-      for(const pipe of upstream.get(key(n.id,m))||[])
-        delivered+=Math.min(pipe.throughput,output(nodes.get(pipe.from),m));
+      for(const pipe of upstream.get(key(n.id,m))||[]){
+        const i=donor(pipe,m),draw=pipe.receivedAs?withdrawals.get(key(pipe.from,i))??0:0;
+        delivered+=Math.min(pipe.throughput,Math.max(0,output(nodes.get(pipe.from),i)-draw));
+      }
       if(includeInventory && role.get(n.groupId)==='buffer')
         delivered=Math.max(delivered,(n.stock[m]||0)/STOCK_HORIZON_SECONDS);
       return delivered;
@@ -183,7 +189,7 @@ function makeNetwork(world,includeInventory=true) {
   const stored=new Set();
   for(const n of world.nodes)if(includeInventory&&enabled(n)&&role.get(n.groupId)==='buffer')
     for(const m of n.outputs)if(n.stock[m]>EPS)stored.add(key(n.groupId,m));
-  return {groups,role,ports,existing,used,availableOutputs,stored,sourceRole,recipes};
+  return {groups,role,ports,existing,used,availableOutputs,stored,sourceRole,recipes,returns};
 }
 
 // Each installed link reserves no more than either endpoint's design duty.
@@ -192,7 +198,7 @@ function makeNetwork(world,includeInventory=true) {
 // shared outlet treatment without relying on a transient, empty first cell.
 function allocate(installed,supply,demand) {
   const delivered=new Map(),received=new Map(),flow=new Map();
-  for(const tier of [0,1,2,3,4,5]){
+  for(const tier of [-1,0,1,2,3,4,5]){
     const lines=installed.filter(l=>l.tier===tier);
     for(let pass=0;pass<12;pass++){
       const offers=new Map(),orders=new Map(),items=[];
@@ -233,7 +239,7 @@ function routeState(net,planned,diverted){
     const priority=edge?.priority || r.priority;
     const count=edge?.materials.length || 1;
     const standby=edge?.headerInletPriority==='surplus';
-    const tier=soft||priority==='surplus'||diverted.has(edge?.id)?4+Number(standby):
+    const tier=priority==='metered'?-1:soft||priority==='surplus'||diverted.has(edge?.id)?4+Number(standby):
       (standby?2:0)+(priority==='branch'?1:0);
     const input=r.inputMaterial??m;
     return {src:key(from.id,m),dst:key(to.id,input),from,to,m,input,edge,soft,tier,standby,
@@ -258,20 +264,40 @@ function routeState(net,planned,diverted){
       for(const t of net.ports.inputs.values())if(t.m===p.m && net.role.get(t.node.groupId)==='dispatch')downstream+=t.cap;
     demand.set(k,Math.min(p.cap,downstream));
   }
+  // 2.05 takes two different cuts in a fixed mass ratio. A large line
+  // cannot reserve more of either stream than can actually be processed.
+  const paired=[];
+  for(const [id,recipe] of net.recipes){
+    if(net.groups.get(id).type!=='card:2.05')continue;
+    const legs=recipe.inputs.map(([m,ratio])=>{
+      const line=installed.find(l=>l.to.groupId===id&&l.input===m);
+      return line&&{dst:line.dst,ratio,m};
+    }).filter(Boolean);
+    if(legs.some(l=>l.m===M.distillate)&&legs.some(l=>l.m===M.kerosene))paired.push(legs);
+  }
   let state;
   // Propagate installed feeds through each reactor and its actual co-feeds.
   // This also resolves cascade plants and material recycles from a cold start.
-  for(let i=0;i<Math.max(3,net.groups.size*3);i++){
+  for(let i=0;i<Math.max(paired.length?22:3,net.groups.size*3);i++){
     state=allocate(installed,supply,demand);
-    const next=net.availableOutputs(state.received);
+    if(paired.length){
+      const working=new Map(demand);
+      for(const legs of paired){
+        const run=Math.min(...legs.filter(l=>l.m!==M.hydrogen).map(l=>(state.received.get(l.dst)??0)/l.ratio));
+        if(run>EPS)for(const {dst,ratio} of legs)working.set(dst,ratio*run);
+      }
+      state=allocate(installed,supply,working);
+    }
+    const next=net.availableOutputs(state.received,state.delivered);
     if(![...next].some(([k,q])=>Math.abs(q-(supply.get(k)||0))>EPS))break;
     supply=next;
   }
   const normal=new Map(),processFlow=new Map(),sales=new Map(),salesLines=new Map(),outlets=new Set(),graph=new Map();
   const commercialOrigins=new Set(net.stored),boughtBuffers=new Set(),producedBuffers=new Set();
-  const receipts=new Map(),reserves=new Map();
+  const receipts=new Map(),reserves=new Map(),cofeedRates=new Map();
   for(const l of installed){
     const q=state.flow.get(l)||0;
+    if(l.edge&&l.to.type==='card:2.05')cofeedRates.set(key(l.edge.id,l.m),q);
     if(l.standby)add(reserves,l.src,Math.max(0,Math.min(l.limit,demand.get(l.dst)??0)-q));
     outlets.add(l.src);append(graph,key(l.from.groupId,l.m),key(l.to.groupId,l.input));
     add(receipts,key(l.to.groupId,l.input),q);
@@ -309,18 +335,18 @@ function routeState(net,planned,diverted){
     reclaimable.set(k,Math.max(0,cap-(processFlow.get(k)||0)-reserve-held));
   }
   for(const [k,cap] of demand)needed.set(k,Math.max(0,cap-(state.received.get(k)||0)));
-  return {supply,free,reclaimable,needed,salesLines,outlets,graph,commercialOrigins,receipts};
+  return {supply,free,reclaimable,needed,salesLines,outlets,graph,commercialOrigins,receipts,cofeedRates};
 }
 
 export function currentPortDuties(world,plan=null,{includeInventory=true}={}){
   const net=makeNetwork(world,includeInventory),state=routeState(net,plan?.routes??[],new Set(plan?.diversions));
   const outlets=[...net.ports.outputs.entries()].map(([key,p])=>{
     const rate=state.supply.get(key)??0,free=state.free.get(key)??0;
-    return {node:p.node,material:p.m,rate,free,reclaimable:state.reclaimable.get(key)??0,committed:Math.max(0,rate-free),capacity:p.cap,
+    return {node:p.node,material:p.m,rate,free,internalReturn:net.returns.has(key),reclaimable:state.reclaimable.get(key)??0,committed:Math.max(0,rate-free),capacity:p.cap,
       role:net.sourceRole(p.node,p.m),commercial:state.commercialOrigins.has(p.node.groupId+'|'+p.m)};
   });
   const inlets=[...net.ports.inputs.entries()].map(([k,p])=>({node:p.node,material:p.m,capacity:p.cap,free:state.needed.get(k)??0,role:net.role.get(p.node.groupId)}));
-  return {outlets,inlets};
+  return {outlets,inlets,cofeedRates:state.cofeedRates};
 }
 export const currentOutletDuties=world=>currentPortDuties(world).outlets;
 
@@ -433,7 +459,13 @@ export function planProcessRoutes(world,groupOrId=null,{includeInventory=true,di
       const rating=coefficient?r.to.nominalRate*coefficient*1.5:r.to.nominalRate;
       intake=Math.max(intake,rating);
     }
-    r.throughput=unshared||r.fromRole==='header'||r.toRole==='header'?Math.max(r.rate,Math.min(supply,intake)):r.rate;
+    // Size the off-gas branch against both design feeds even if the
+    // reactor has not yet received the first sulfurous batch.
+    const keroseneGas=(r.from.type==='card:2.03'||r.from.type==='card:2.05')&&[M.acidGas,M.sourGas].includes(r.material);
+    const designSupply=keroseneGas?r.from.nominalRate:supply;
+    const sharedMakeup=r.priority==='branch'&&r.inputMaterial===M.hydrogen&&r.to.type==='card:2.05';
+    r.throughput=unshared||sharedMakeup||r.fromRole==='header'||r.toRole==='header'?
+      Math.max(r.rate,Math.min(designSupply,intake)):r.rate;
   }
   if(selected && net.role.get(selected.id)==='process'){
     for(const p of net.ports.inputs.values())

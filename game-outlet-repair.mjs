@@ -122,6 +122,12 @@ function inspect(world,selected,study){
   if(scope&&!graph.groups.has(scope)&&!graph.nodes.has(scope)){note(scope,'missing','Блок отсутствует на площадке.');return result;}
   const {inlets,outlets}=installedDuties(world,study);
   const scopePaths=new Set();
+  // A co-treater can leave one of the two side draws without sufficient
+  // offtake. Check those feeds too, even for a single-unit commission.
+  if(graph.groups.get(scope)?.type==='card:2.05'){
+    for(const edge of world.edges)if(!edge.groupId && graph.nodes.get(edge.to)?.groupId===scope)
+      for(const m of edge.materials)if(m===M.kerosene||m===M.distillate)scopePaths.add(key(edge.from,m));
+  }
   if(scope)for(const p of outlets.filter(p=>p.node.groupId===scope||p.node.id===scope)){
     for(const k of graph.trace(p.node,p.material).seen)scopePaths.add(k);
   }
@@ -181,7 +187,7 @@ function inspect(world,selected,study){
   for(const p of outlets){
     const {node,material:m}=p;
     if(scope&&scope!==node.groupId&&!scopePaths.has(key(node.id,m)))continue;
-    if(p.free<=EPS||p.role==='import')continue;
+    if(p.free<=EPS||p.role==='import'||p.internalReturn)continue;
     const origins=graph.origins(node,m);
     if(p.role!=='process'&&!p.commercial&&!origins.produced)continue;
     const path=graph.trace(node,m),local=graph.trace(node,m,true);

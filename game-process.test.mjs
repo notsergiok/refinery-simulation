@@ -42,7 +42,7 @@ test('actual assay passes through desalter, AT and VT and changes the mass in ev
   const elou=calculateGameProcess('avt','desalter',feed);check(elou,feed);
   const at=calculateGameProcess('avt','tower',elou.outputQuality);check(at,elou.outputQuality);
   const vt=calculateGameProcess('avt','vac',at.outputQuality);check(vt,at.outputQuality);
-  near(at.outputQuality[M.naphtha].tph,.15);near(at.outputQuality[M.distillate].tph,.25);near(at.outputQuality[M.atmosphericResidue].tph,.6);
+  near(at.outputQuality[M.naphtha].tph,.15);near(at.outputQuality[M.kerosene].tph,.08);near(at.outputQuality[M.distillate].tph,.17);near(at.outputQuality[M.atmosphericResidue].tph,.6);
   near(vt.outputQuality[M.vacuumResidue].tph*.6,.35);
   assert.ok(calculateGameProcess('avt','tower',elou.outputQuality,'high').outputQuality[M.naphtha].tph>.15);
   const mostlyBottom={desalted:{tbpFractions:[0,0,0,0,0,1]}};

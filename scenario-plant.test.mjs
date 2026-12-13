@@ -16,7 +16,9 @@ test('two independent Urals trains close the assay and meet the starter feed rat
   const vdu = new Map(RECIPES.vdu.outputs);
   const bottom = cdu.get(M.atmosphericResidue);
   assert.equal(cdu.get(M.naphtha), URALS_CUTS.naphtha + URALS_CUTS.lightEnds);
-  assert.equal(cdu.get(M.distillate), URALS_CUTS.distillate);
+  assert.equal(cdu.get(M.kerosene),.078);
+  assert.equal(cdu.get(M.distillate),.223);
+  assert.equal(cdu.get(M.distillate)+cdu.get(M.kerosene), URALS_CUTS.distillate);
   assert.ok(Math.abs(bottom*vdu.get(M.vgo)-URALS_CUTS.vgo) < 1e-12);
   assert.ok(Math.abs(bottom*vdu.get(M.vacuumResidue)-URALS_CUTS.residue) < 1e-12);
   for (const recipe of Object.values(RECIPES)) {

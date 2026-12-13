@@ -34,6 +34,9 @@ function legacyRecipe(source, feed, percentages, cost) {
     yields, cost, distillation:source === 'R01'};
 }
 const distillationRecipe = legacyRecipe('R01', 0, assay, 1750);
+// The buildable legacy train, unlike its archived single-node R01 batch,
+// has a physical side draw. Live coefficients follow the actual feed assay.
+const columnRecipe = legacyRecipe('R01', 0, {...assay,[M.distillate]:11.94+12.65,[M.kerosene]:20.27}, 1750);
 const visbreakingRecipe = legacyRecipe('R11', 4, visbreaking, 3000);
 
 // NPZ_I_data.json, 6 Mt/y case, 1.02: 8,000 operating h/y, 750 t/h design.
@@ -82,7 +85,7 @@ function purchase(world, cost) {
 }
 
 function makeNode(world, type, groupId, spec, x, y, nominalRate) {
-  const recipe = spec.recipe ?? (spec.process === 'column' ? distillationRecipe :
+  const recipe = spec.recipe ?? (spec.process === 'column' ? columnRecipe :
     spec.process === 'visbreak' ? visbreakingRecipe : null);
   const overlap = recipe?.inputs.filter(([i]) => recipe.outputs.some(([j]) => j === i)).map(([i]) => i) ?? [];
   const node = {
@@ -276,6 +279,15 @@ function connectableMaterials(a,b,kind) {
 }
 
 export function validReceiptMapping(edge,from,to) {
+  // Only a declared internal return may change the service of a cut within
+  // the battery limit. Restoring a forged mapping would corrupt both stocks.
+  if(edge.groupId && from && to){
+    const spec=GROUP_TYPES[from.type]?.links?.find(l=>l.from===from.key&&l.to===to.key&&l.receivedAs);
+    if(spec)return from.type===to.type && from.groupId===edge.groupId && to.groupId===edge.groupId &&
+      edge.kind===spec.kind && edge.priority===spec.priority && edge.materials?.length===spec.materials.length &&
+      Object.keys(edge.receivedAs??{}).length===Object.keys(spec.receivedAs).length &&
+      spec.materials.every(m=>edge.materials.includes(m)&&receivedMaterial(edge,m)===spec.receivedAs[m]);
+  }
   if(edge.receivedAs===undefined){
     // Existing saves use the literal material at both ends. A removed or
     // truncated alias map must not inject an unknown grade into the receiver.
@@ -351,7 +363,7 @@ function makePipe(world, a, b, kind, groupId, spec = {}) {
   const length = siteDistance(a,b);
   const transit = Math.max(4, length / 24);
   const materials = selectedProducts(connectableMaterials(a,b,kind),spec.materials);
-  const receivedAs={};
+  const receivedAs={...spec.receivedAs};
   if(a.groupId!==b.groupId){
     const inputs=portMaterials(b,'inputs');
     for(const m of materials){
@@ -403,7 +415,7 @@ export function connect(world, from, to, kind = 'all', materials, options = {}) 
   if(options.receiptPriority==='surplus' && world.edges.some(e=>!e.groupId && e.to===to && e.materials.length>1 &&
     e.materials.some(m=>receivedMaterial(e,m)===intakeMaterial(b,selected[0],portMaterials(b,'inputs')))))
     throw new Error('Для переключения основной и резервной подачи нужны отдельные линии одного сорта.');
-  if(options.priority!=null && !['normal','branch','surplus'].includes(options.priority)) throw new Error('Неизвестный приоритет линии.');
+  if(options.priority!=null && !['metered','normal','branch','surplus'].includes(options.priority)) throw new Error('Неизвестный приоритет линии.');
   if(options.throughput!=null && (!Number.isFinite(options.throughput) || options.throughput<=0))
     throw new Error('Пропускная способность линии должна быть положительной.');
   if(options.spillAbove!=null && (!Number.isFinite(options.spillAbove) || options.spillAbove<0 || options.spillAbove>1))
@@ -942,7 +954,7 @@ function inletRoom(edge,material) {
     quota==null?Infinity:quota-edge.cells[0][material]));
 }
 
-const priorities=['normal','branch','surplus'];
+const priorities=['metered','normal','branch','surplus'];
 function inject(edge,i,amount,quality) {
   receiveQuality(edge,i,edge.cells[0][i],quality,amount,0);
   edge.cells[0][i]+=amount;edge.rate+=amount;

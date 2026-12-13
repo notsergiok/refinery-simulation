@@ -1,7 +1,7 @@
 // Working block templates. Each entry is instantiated as an independent
 // inventory, with an inlet material mask, a rate limit and outgoing pipes.
 // Coordinates are schematic. Inventories and transport times are game scales.
-import { SCENARIO_GROUPS, START_GROUPS, START_LINKS } from './scenario-plant.mjs';
+import { SCENARIO_GROUPS, START_GROUPS, START_LINKS, addKeroseneDraw } from './scenario-plant.mjs';
 import { PROCESS_TYPES } from './process-catalog.mjs';
 import { physicalCardGroups } from './process-plant.mjs';
 import {headerGroups} from './plant-headers.mjs';
@@ -36,7 +36,7 @@ const operations = {
     cond:'Верхний поток отдаёт тепло. Конденсат и оставшийся газ поступают в рефлюксную ёмкость.',
     drum:'Сепаратор принимает верхний поток. В этой компоновке он направляет газ, СУГ и жидкую нафту в соответствующие линии, включая отбор нафты на орошение.',
     reflux:'Часть нафты из верхнего сепаратора насос возвращает в колонну. Остальная нафта поступает в товарный парк.',
-    strip:'Боковой погон проходит отпарку лёгких компонентов. В расчётном материальном балансе дистилляты объединены в одну группу.',
+    strip:'Дизельный погон проходит отпарку. Неотобранная часть керосина поступает в него отдельной линией.',
     cool:'Дистилляты после отпарки отдают тепло и поступают в свой товарный резервуар.',
     bottom:'Насос отводит тяжёлую фракцию из куба колонны. Доступные маршруты ведут на висбрекинг и в подогреваемый резервуар мазута.',
   },
@@ -107,6 +107,7 @@ const legacy = {
       link('side','recycle','liquid',0.06,'Газойль квенча'),link('recycle','quench','liquid',0.06,'Возврат на охлаждение')]},
 };
 
+addKeroseneDraw(legacy.column,105,135);
 export const GROUP_TYPES = {
   ...SCENARIO_GROUPS,
   column: legacy.column,

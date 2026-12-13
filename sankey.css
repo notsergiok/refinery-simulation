@@ -41,7 +41,7 @@
 .sk-ribbon,.sk-node { transition:opacity .12s ease }
 .sk-band { fill-opacity:.61; stroke:var(--tone); stroke-width:.65px; stroke-opacity:.56 }
 .sk-wire { stroke-opacity:0; stroke-width:1px }
-.sk-bar { stroke:#d2f5ff83; stroke-width:1px }
+.sk-bar { stroke-width:3px; fill:none }
 .sk-plaque { fill:#0c192bf7; stroke:#4c627a; stroke-width:1px }
 .sk-unit { font-weight:580; fill:var(--ink) }
 .sk-value { font:12px var(--mono) }

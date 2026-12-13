@@ -6,7 +6,7 @@ import {cardById} from './catalog.mjs';
 import {designGroupSpec} from './blueprint.mjs';
 import {M,MATERIAL_PHASES} from './scenario-data.mjs';
 import {processes} from './model/catalog.mjs';
-import {makeStream,transform} from './model/quality.mjs';
+import {makeStream,transform,processCharge} from './model/quality.mjs';
 import {CARD_LIGHT_PATHS} from './process-light-stages.mjs';
 import {CARD_STREAM_PATHS} from './process-heavy-stages.mjs';
 const cardPaths={...CARD_LIGHT_PATHS,...CARD_STREAM_PATHS};
@@ -54,8 +54,18 @@ export function physicalCardSpec(card,model,processType='card:'+model.id+(model.
   const passport=processes[processType];
   if(passport){
     const charge=Object.fromEntries(Object.entries(passport.inputs).map(([m,q])=>[m,makeStream(m,q)]));
-    const predicted=transform(passport,charge).outputs;
-    for(const [m,q] of model.outputs)outletDesign.set(m,Math.max(q,predicted[materialKeys[m]].tph));
+    function cover(feeds){
+      const predicted=transform(passport,feeds).outputs;
+      for(const [m] of model.outputs)outletDesign.set(m,Math.max(outletDesign.get(m),predicted[materialKeys[m]].tph));
+    }
+    cover(charge);
+    if(passport.inputs.kerosene){
+      // The local Urals side draw has more sulfur than the reference
+      // purchased grade. Size the acid-gas path for either design feed.
+      const at=processes['card:1.02'];
+      const cuts=transform(at,processCharge(at,{},at.modes.normal)).outputs;
+      cover(processCharge(passport,cuts,passport.modes.normal));
+    }
   }
   const drawing=designGroupSpec(card.id);
   const plan={id:card.id,width:drawing.width,height:drawing.height,points:new Map(drawing.nodes.map(p=>[p.key,{...p}])),

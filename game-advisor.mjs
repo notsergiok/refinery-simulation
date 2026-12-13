@@ -9,6 +9,7 @@ import {makeStream,mixStreams} from './model/quality.mjs';
 import {quoteSale} from './game-market.mjs';
 import {inspectProductPark} from './game-product-park.mjs';
 import {availableRouteGroups,planProcessRoutes,planBackupFeeds} from './process-routing.mjs';
+import {planHookup} from './hookup-plan.mjs';
 import {planOutletRepair} from './game-outlet-repair.mjs';
 import {constructionDuties,immediateRoute,initialChoices,missingFeeds,newProcesses} from './game-advisor-design.mjs';
 
@@ -242,7 +243,20 @@ export function gameAdvice(world,groupId=null,measurements=world){
     const lines=plan.routes.filter(r=>immediateRoute(duties,r))
       .map(r=>routeChoice(world,snapshot,plan,r,groupId)).filter(Boolean);
     for(const r of lines.slice(0,3))take(r);
-    for(const r of missingFeeds(world,group,duties))take(r);
+    for(const r of missingFeeds(world,group,duties)){
+      if(r?.action.type==='import:distillate'&&world.groups.some(g=>g.type==='card:2.05'&&(!group||group.id===g.id))){
+        // Reassigning part of an established feed needs an explicit plan
+        // with the affected unit shown before the user confirms.
+        const preview=planHookup(world,groupId);
+        const split=preview.routes.find(l=>l.priority==='metered');
+        if(split&&!preview.builds.some(b=>b.type===r.action.type)){
+          take({title:'Разделить подачу дистиллятов',origin:'Мастер обвязки',reason:split.reason,
+            action:{kind:'hookup',groupId}});
+          continue;
+        }
+      }
+      take(r);
+    }
     if(items.length<6)take(repairChoice(world,group,plan));
     if(items.length<6){
       const stages=byGroup.get(groupId)??[];

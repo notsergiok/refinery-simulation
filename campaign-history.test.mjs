@@ -8,7 +8,7 @@ const near=(x,y,tol=1e-6)=>assert.ok(Math.abs(x-y)<=tol,`${x} ≠ ${y}`);
 function checkRows(report) {
   assert.ok(report.materials.length>0);
   for(const row of report.materials){
-    near(row.opening+row.incoming+row.received+row.produced-row.outgoing-row.consumed-row.sold-row.offsite-row.removed-row.closing,0);
+    near(row.opening+row.incoming+row.received+row.produced+row.reclassifiedIn-row.reclassifiedOut-row.outgoing-row.consumed-row.sold-row.offsite-row.removed-row.closing,0);
     near(row.residual,0);
   }
 }
@@ -22,6 +22,9 @@ test('one operating day reconciles every running apparatus and gives distinct ph
   const scope=target=>periodReport(world,'day',0,target);
   const report=scope('group:'+train.id);
   checkRows(report);
+  const returned=report.materials.find(r=>r.material===M.kerosene).reclassifiedOut;
+  near(returned,312.5*.078*24,.01);
+  near(report.materials.find(r=>r.material===M.distillate).reclassifiedIn,returned);
   const items=world.nodes.filter(n=>n.groupId===train.id);
   for(const n of items)checkRows(scope('process:'+n.id));
   const desalter=items.find(n=>n.key==='desalter');
