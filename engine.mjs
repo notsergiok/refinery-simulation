@@ -1129,7 +1129,8 @@ function simulate(world,dtSeconds,recording) {
     allocateReceipts(active.sharedReceivers,lotIndex);
     for (const {edge, source, dest, materials, campaignMeter, inventoryGrades} of pipes) {
       edge.injectionRates.fill(0);
-      edge.gateClosed = dest.drumSlot != null && dest.drumPhase !== 'fill'
+      edge.gateClosed = dest.dieselGrade==='summer' && materials.length===1 && materials[0]===M.hydrogen
+        || dest.drumSlot != null && dest.drumPhase !== 'fill'
         || edge.spillAbove != null && fillPercent(source)/100 < edge.spillAbove;
       const advance=edge.compartmentLimits||dest.compartmentLimits?advanceMeteredPipe:advancePipe;
       advance(edge,dest,materials,active.measuring?campaignMeter:null,inventoryGrades);

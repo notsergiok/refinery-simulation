@@ -2,7 +2,7 @@
 // The upstream cuts determine every available blend component. Dedicated
 // product lines and secondary feeds have priority over merchant dispatch.
 import {crudeAssays} from './model/assays.mjs';
-import {referenceProducts,componentAssays} from './reference-products.mjs';
+import {referenceProducts,componentAssays,seasonalDieselProducts} from './reference-products.mjs';
 import {M} from './scenario-data.mjs';
 const sum=map=>Object.values(map).reduce((s,v)=>s+v,0);
 const scale=(rates,mass)=>Object.fromEntries(Object.entries(rates).map(([m,q])=>[m,q*mass]));
@@ -15,7 +15,7 @@ export const aviationProgram=[
   {id:'jetA1',label:'Jet A-1',annualKt:500,light:0,heavy:.19}
 ];
 const thermalValue={fuelGas:47,lpg:46,propane:46.35,methane:50,richGas:16};
-export function refineryPlan(mode){
+export function refineryPlan(mode,orders){
   if(!['grid','island'].includes(mode))throw Error('Неизвестная схема энергоснабжения');
   const island=mode==='island',steps=[],balance={},cuts={};
   const available=k=>Math.max(0,balance[k]??0);
@@ -163,15 +163,24 @@ export function refineryPlan(mode){
     {sweetDiesel:1,sweetGasOil:103/dist,fuelGas:.015*dhdsFactor,
       acidGas:h2s(.998*(sulfur[2]+sulfur[3]+cokeS*.12+sulfur[4]*(.22*.11+.78*.44*.05)))/dist},
     156*dhdsFactor,28*dhdsFactor);
-  const dewax=available('sweetDiesel')*.29;
-  convert('winter','Гидродепарафинизация ДТ',7,10,{sweetDiesel:dewax,hydrogen:dewax*.007},
+  // The island reformer is fed only from the two crude trains and the
+  // first aviation train. Other gas is piped directly to the utility plant.
+  const connectedGas=steps.filter(s=>['atm0','jet0-ts1','jet0-jetA1','atm1'].includes(s.id))
+    .reduce((t,s)=>t+s.outputs.fuelGas,0);
+  const reactorLimit=island?(connectedGas/1.4+balance.hydrogen)/.007:undefined;
+  const dieselGrades=orders&&seasonalDieselProducts({sweetDiesel:available('sweetDiesel'),hydroDiesel:available('hydroDiesel')},
+    {...orders,reactorLimit});
+  const dewax=orders?dieselGrades.reduce((s,g)=>s+(g.inputs.diesel??0),0)/.937:available('sweetDiesel')*.29;
+  if(dewax>CLEAN)convert('winter','Гидродепарафинизация ДТ',7,10,{sweetDiesel:dewax,hydrogen:dewax*.007},
     {diesel:.937,lpg:.035,fuelGas:.035},198,35);
   const acid=available('acidGas');
   if(acid*32/34>=sum(sulfur))throw Error('Извлечение серы превышает поступление с сырьём');
   unit('claus','Аминовая очистка и Клаус',7,1,{acidGas:acid,air:acid*2.2},
     {sulfur:acid*32/34*.998,flueGas:acid*(3.2-32/34*.998)},38,38,'regenerator');
   // A common commercial programme is solved once from actual available lots.
-  const grades=referenceProducts(Object.fromEntries(Object.keys(componentAssays).map(k=>[k,available(k)])));
+  const grades=referenceProducts(Object.fromEntries(Object.keys(componentAssays).map(k=>[k,
+    orders&&['sweetDiesel','hydroDiesel','diesel'].includes(k)?0:available(k)])));
+  if(orders)grades.push(...dieselGrades);
   for(const [i,p] of grades.entries()){
     const inputs=Object.fromEntries(Object.entries(p.inputs).filter(([,q])=>q>CLEAN));
     unit('blend-'+p.id,'Смешение · '+p.label,10,i,inputs,{[p.material]:sum(inputs)},0,2.1,'mixer',{grade:p.id,product:p.label});

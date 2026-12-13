@@ -65,7 +65,7 @@
       <button id="prices-tab" class="nav-tab" title="Макропараметры и цены проекта" aria-label="Макропараметры и цены"><i data-icon="finance"></i><span>Цены</span></button>
       <button id="open-streams" class="nav-tab" title="Потоки и совместимость сырья" aria-haspopup="dialog" aria-label="Потоки"><i data-icon="streams"></i><span>Потоки</span></button>
       <button id="open-hookup" class="nav-tab" title="Мастер обвязки и диагностика пуска" aria-haspopup="dialog" aria-label="Мастер обвязки"><i data-icon="pipe"></i><span>Обвязка</span></button>
-      <button id="open-advisor" class="nav-tab" title="Рекомендации по развитию схемы" aria-label="Рекомендации"><i data-icon="branch"></i><span>Подбор</span></button>
+      <button id="open-advisor" class="nav-tab" title="Рекомендации по развитию схемы" aria-label="Рекомендации"><i data-icon="branch"></i><span>Что построить</span></button>
       <button id="open-blends" class="nav-tab" title="Смешение перед отгрузкой" aria-haspopup="dialog" aria-label="Смешение"><i data-icon="sample"></i><span>Смешение</span></button>
       <button id="open-investment" class="nav-tab" title="Прогноз цен и оценка инвестиций" aria-haspopup="dialog" aria-label="Оценка инвестиций"><i data-icon="trend"></i><span>Экономика</span></button>
     </nav>
@@ -89,7 +89,7 @@
           <button id="repair-outlets" hidden><i data-icon="output"></i><span>Добавить отгрузку</span></button><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i><span>Инспектор</span></button></div>
         <div class="map-area">
           <canvas id="plant" tabindex="0" aria-label="Карта НПЗ. Выберите установку или трубопровод для осмотра."></canvas>
-          <div class="map-tools" aria-label="Инструменты карты"><button class="selected" id="select-tool" title="Выбрать объект" aria-label="Выбрать объект"><i data-icon="cursor"></i></button><button id="pan-tool" title="Перемещать карту" aria-label="Перемещать карту"><i data-icon="pan"></i></button><button id="move-tool" title="Переместить установку · Shift + перетаскивание" aria-label="Переместить установку"><i data-icon="move"></i></button></div>
+          <div class="map-tools" aria-label="Инструменты карты"><button class="selected" id="select-tool" title="Выбрать объект" aria-label="Выбрать объект"><i data-icon="cursor"></i></button><button id="pan-tool" title="Перемещать карту" aria-label="Перемещать карту"><i data-icon="pan"></i></button><button id="move-tool" title="Переместить установку · Shift + перетаскивание" aria-label="Переместить установку"><i data-icon="move"></i></button><button id="utility-toggle" aria-label="Вспомогательные потоки ОЗХ" title="Скрыть вспомогательные потоки" aria-pressed="true">ОЗХ</button></div>
           <div class="layout-tools" role="group" aria-label="Компоновка схемы">
             <div class="layout-buttons"><button id="arrange-layout" aria-describedby="layout-requirement layout-status"><i data-icon="arrange" aria-hidden="true"></i>Упорядочить схему</button><button id="arrange-offsites" title="Сгруппировать резервуары, отгрузку и общезаводские службы на схеме" aria-label="Собрать ОЗХ"><i data-icon="zones" aria-hidden="true"></i>Собрать ОЗХ</button><button id="cancel-layout" hidden title="Отменить расчёт" aria-label="Отменить расчёт компоновки">Прервать</button><button id="undo-layout" hidden title="Вернуть прежнюю компоновку" aria-label="Отменить компоновку"><i data-icon="undo" aria-hidden="true"></i>Отменить</button></div>
             <small id="layout-requirement" hidden>Для компоновки нужны хотя бы два объекта.</small><output id="layout-status" role="status" hidden></output>
@@ -97,6 +97,7 @@
           <output id="fps-readout" hidden aria-live="off" title="Отрисованные кадры карты за секунду"></output>
           <div class="map-zoom">
             <div class="zoom-controls"><button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button><span id="zoom-value" class="mono">100%</span><button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button><button id="fit" title="Показать весь завод" aria-label="Показать весь завод"><i data-icon="fit"></i></button></div>
+            <button type="button" id="pr-reopen" title="Итог П.Р. и отмена изменений" aria-label="Открыть итог П.Р." aria-controls="pr-status" hidden><i data-icon="chart" aria-hidden="true"></i></button>
             <button type="button" id="pr-run" title="Пусть работает!" aria-label="П.Р. — Пусть работает!" aria-describedby="pr-help" aria-controls="pr-status" aria-busy="false"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.2 1 3 9h4l-.6 6L13 6.6H9z"/></svg>П.Р.</button>
           </div>
           <section id="pr-status" data-state="idle" hidden aria-label="Пусть работает!">
@@ -105,14 +106,13 @@
                 <strong id="pr-title"></strong>
                 <p id="pr-summary"></p>
               </div>
-              <button type="button" id="pr-minimize" title="Свернуть итог" aria-label="Свернуть итог П.Р." aria-controls="pr-report">−</button>
+              <button type="button" id="pr-minimize" title="Закрыть итог" aria-label="Закрыть итог П.Р." aria-controls="pr-report">×</button>
               <details id="pr-details" hidden>
                 <summary>Подробности</summary>
                 <ul></ul>
               </details>
             </div>
             <div class="pr-report-actions">
-              <button type="button" id="pr-reopen" aria-controls="pr-report" hidden>Итог П.Р.</button>
               <button type="button" id="pr-cancel" hidden>Прервать</button>
               <button type="button" id="pr-undo" title="Вернуть схему до нажатия П.Р." hidden><i data-icon="undo" aria-hidden="true"></i>Отменить П.Р.</button>
             </div>
@@ -136,7 +136,6 @@
             <div><span>Изменение запасов</span><strong id="total-stock">…</strong></div>
             <div><span>Опер. результат</span><strong id="total-net">…</strong></div>
           </div>
-          <button id="inspect-study" aria-label="Открыть полный баланс">Баланс <i data-icon="outward" aria-hidden="true"></i></button>
         </section>
         <footer class="map-footer">
           <div class="legend" id="legend" aria-label="Условные обозначения"></div>
@@ -222,21 +221,21 @@
     <h2>Управление</h2><dl>
       <dt>Площадки</dt><dd>В меню слева над схемой доступны два НПЗ на Urals и расчётном аналоге конденсата Eagle Ford. Чтобы сравнить режимы, нажмите «Добавить площадку» и выберите нужную начальную схему. Создастся отдельный проект. Удаление личной копии примера возвращает исходную схему в меню.</dd>
       <dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd>
-      <dt>Навигация</dt><dd>Сдвигайте схему одним пальцем. Разведите два пальца, чтобы приблизить участок, или сведите их, чтобы отдалить. Масштаб также меняется колесом мыши и кнопками + и −. При приближении видны названия установок и потоки у труб.</dd>
-      <dt>П.Р. — Пусть работает!</dt><dd id="pr-help">Нажмите «П.Р.» справа внизу схемы. Симулятор соединит совместимые установки, подберёт недостающие процессы и добавит объекты от приёма сырья до отгрузки. Раскройте «Подробности», чтобы проверить результат. До следующего изменения схемы или смены площадки можно нажать «Отменить П.Р.».</dd>
-      <dt>Обвязка</dt><dd>Проверьте всю схему или одну установку. Мастер показывает подачу по входам, необходимые линии, внешние поставки и отгрузку. Перед применением проверьте новые объекты и предупреждения. Команда «Собрать ОЗХ» группирует хозяйства на чертеже, сохраняя отдельные потоки.</dd>
+      <dt>Навигация</dt><dd>Сдвигайте схему или диаграмму Санки одним пальцем. Разведите два пальца, чтобы приблизить участок, или сведите их, чтобы отдалить. Масштаб также меняется колесом мыши и кнопками + и −. При приближении видны названия установок и потоки у труб.</dd>
+      <dt>П.Р. — Пусть работает!</dt><dd id="pr-help">Нажмите «П.Р.» справа внизу схемы. Симулятор соединит совместимые установки, подберёт недостающие процессы и добавит объекты от приёма сырья до отгрузки. Итог исчезнет через 8 секунд. Открыть его повторно можно кнопкой рядом с «П.Р.». До следующего изменения схемы или смены площадки можно нажать «Отменить П.Р.».</dd>
+      <dt>Обвязка</dt><dd>Проверьте всю схему или одну установку. Мастер показывает подачу по входам, необходимые линии, внешние поставки и отгрузку. Перед применением проверьте новые объекты и предупреждения. Кнопка «ОЗХ» слева скрывает или показывает вспомогательные потоки без изменения расчёта. Команда «Собрать ОЗХ» группирует хозяйства на чертеже, сохраняя отдельные потоки.</dd>
       <dt>Потоки</dt><dd>Выберите среду для просмотра её источников, получателей и допустимых замен. Допустимость сырья по каталогу нужно сверить с доступной подачей и конкретной рецептурой.</dd>
       <dt>Перемещение</dt><dd>В инспекторе установки нажмите «Переместить» и укажите новое место. На карте можно включить инструмент перемещения или зажать Shift и перетащить установку. Все аппараты и подключённые линии останутся с ней.</dd>
       <dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd>
       <dt>Добавить объект</dt><dd>Нажмите «Добавить». Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Вторичные установки сгруппированы по основному сырью. Кнопка «Приём нефти» открывает мощность и паспорт поставки. «Добавить отгрузку» достраивает недостающие пути отвода продукции и буферные ёмкости. Команда «Соединить площадку» строит совместимые линии на всём заводе. «Автоподключение» в инспекторе и мастере строит линии выбранной установки. Через «Настроить линии» можно указать источник и получатель вручную.</dd>
       <dt>Качество и сбыт</dt><dd>Откройте «Приём нефти» и «Библиотека нефти», чтобы сравнить анализы. Новое качество применяется к будущим поставкам. Щёлкните аппарат или трубу для анализа партии. В товарном парке выберите раздельную отгрузку ДТ или смешение до спецификации. В «Балансе» можно посмотреть качество, покупателей и выручку за сутки, неделю, месяц или год.</dd>
       <dt>Энергия и выпуск</dt><dd>В разделе «Баланс» выберите источники энергии и включите или отключите смешение суточных партий перед отгрузкой. Расчёт выполняется по всему НПЗ без изменения схемы. Настройки сохраняются для каждой площадки отдельно.</dd>
-      <dt>Смешение</dt><dd>Выберите парк и марку ДТ или бензина. «Подобрать максимум» рассчитывает массу партии в пределах спецификации. Пробы не пополняют запасы. Чтобы изменить работу завода, примените режим парка или пропорцию бензиновых компонентов.</dd>
+      <dt>Смешение</dt><dd>Выберите парк и марку ДТ или бензина. «Подобрать максимум» рассчитывает массу партии в пределах спецификации. Пробы не пополняют запасы. В «Программе ДТ» задайте объёмы зимнего и арктического дизеля в ттг, выберите месяцы депарафинизации и примените план. Сравните помесячный выпуск с отгрузкой.</dd>
       <dt>Санки</dt><dd>Показывает направления и массу потоков за 360 суток. Внутри завода один и тот же материал проходит несколько переделов. Сравнивайте приём и отгрузку на внешней границе.</dd>
       <dt>Цены</dt><dd>Задайте цены закупки сырья, реализации и тарифы для выбранного проекта. При сохранении пересчитываются итоги НПЗ.</dd>
       <dt>Оптимизация</dt><dd>Выберите цель и ограничения. Проверьте предложенные расходы в годовом расчёте перед применением. Для сравнения сырьевых корзин укажите дополнительный сорт и цену поставки.</dd>
-      <dt>Экономика</dt><dd>Сравните денежные потоки и чистую приведённую стоимость проекта при разных ценах и ставках дисконтирования. Годовая программа повторяется на весь срок расчёта. Параметры можно сохранить на площадке.</dd>
-      <dt>Рекомендации</dt><dd>Кнопка «Подбор» показывает варианты развития схемы. В инспекторе новой установки можно выбрать совместимый поток и подтвердить соединение.</dd>
+      <dt>Экономика</dt><dd>Проверьте смету схемы и задайте длительность ТЭО, ПД/РД, стройки и поставки ОДЦИ в месяцах. При изменении сроков обновятся график затрат, NPV, PI и окупаемость. По умолчанию после пуска проект работает 20 лет. Параметры можно сохранить на площадке.</dd>
+      <dt>Рекомендации</dt><dd>Кнопка «Что построить» предлагает недостающие подключения и установки для доступного сырья. Выпуск марок топлива задаётся через «Смешение». В инспекторе новой установки можно выбрать совместимый поток и подтвердить соединение.</dd>
       <dt>Время</dt><dd>На схеме доступны итоги первых 1, 7, 30 и 360 суток. Кнопка «Показать год» воспроизводит расчёт за 5, 3 или 1 минуту. Пробел запускает показ и ставит его на паузу. Воспроизведение использует суточные снимки. Устойчивые режимы рассчитываются по средним расходам цикла. Если режим не стабилизировался, индикатор «Оценка режима» предупреждает о приближённом расчёте. Для проектной мощности принято 8 000 рабочих часов, для непрерывного расчёта за год — 8 640 ч.</dd>
       <dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd>
     </dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
@@ -262,8 +261,8 @@
     <form method="dialog">
       <label class="model-field">Типовая мощность<select id="capacity-preset"></select></label>
       <div class="capacity-fields">
-        <label class="model-field">т/сут<input id="capacity-value" inputmode="decimal" autocomplete="off" required></label>
-        <label class="model-field">тыс. т/год<input id="capacity-year" inputmode="decimal" autocomplete="off" required></label>
+        <label class="model-field">Мощность, ттг<input id="capacity-year" inputmode="decimal" autocomplete="off" required></label>
+        <label class="model-field daily-field">Подача, т/сут<input id="capacity-value" inputmode="decimal" autocomplete="off" required></label>
       </div>
       <p id="capacity-summary" role="status"></p><div id="capacity-equipment"></div>
       <div class="dialog-actions"><button value="apply" id="capacity-confirm" class="action">Применить</button><button value="cancel" formnovalidate>Отмена</button></div></form>

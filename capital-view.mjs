@@ -1,10 +1,10 @@
 import {fallbackQuote,fetchCbrRate} from './cbr-rate.mjs';
 import {moscowDate} from './cbr-series.mjs';
 import {formatUsdMillion,plantEstimate} from './construction.mjs';
+import {formatAnnual} from './capacity-units.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 
 const usd=n=>formatUsdMillion(n,{unit:true});
-const number=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3});
 const sources={benchmark:'Публикация',analogue:'Аналог',model:'Оценка проекта',composite:'По секциям'};
 const panels=new WeakMap(),jobs=new WeakMap();
 
@@ -13,7 +13,7 @@ function item(row){
   const q=row.count>1?row.count+' × ':'';
   return '<li><div><span>'+esc(row.label)+'</span><b>'+usd(row.usdMillion)+'</b></div>'+
     '<small>'+sources[row.method]+' · '+esc(base)+row.basisYear+' г.</small>'+
-    '<small>'+q+number(row.capacityTph)+' т/ч · база '+number(row.referenceTph)+' т/ч · степень '+number(row.exponent)+'</small></li>';
+    '<small>'+q+formatAnnual(row.capacityTph)+' · база '+formatAnnual(row.referenceTph)+'</small></li>';
 }
 function describe(panel,world){
   const fx=world.capitalFx??fallbackQuote;
@@ -56,7 +56,7 @@ export function renderCapital(panel,world,commit){
   const missing=cost.unpriced.length;
   panel.innerHTML='<h3>Строительство НПЗ</h3>'+
     '<div class="cap-total" id="capital-total">'+usd(cost.total)+'</div>'+
-    '<p>Цены 2026 года · коэффициент площадки 1,3</p>'+
+    '<p>Цены 2026 года</p>'+
     row('Установки',cost.processes)+row('Инфраструктура',cost.offsites)+row('Связи между объектами',cost.pipes)+
     (missing?'<p class="pr-loss">Вне сметы · '+missing+' без оценки</p>':'')+
     '<details><summary>Смета по объектам · '+cost.rows.length+'</summary>'+

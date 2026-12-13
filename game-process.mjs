@@ -103,9 +103,20 @@ export function gameProcessSpec(type,key=null){
 }
 // Dry dewaxing has its own mass boundary. Normal conditions reproduce the
 // startup recipe. At the two alternative conditions about 0.6% of feed shifts.
-function dewaxBatch(spec,feeds,mode){
-  const shift=(mode.severity-1)*.1;
-  const hydrogen=spec.inputs.hydrogen*(1+4*(mode.severity-1));
+function dewaxBatch(spec,feeds,mode,grade){
+  // Summer bypass shares the section outlet and stabilizer. There is no
+  // cracking, gas uptake or reaction duty in the bypass line.
+  const raw=feeds.sweetDiesel;
+  const wax=Math.max(-3,Math.min(12,(raw.densityKgM3-835)*.25));
+  if(grade==='summer'){
+    const diesel={...raw,material:'diesel',tph:1,productGrade:'summer',cfppC:-9+wax,cloudC:-3+wax};
+    return {consumed:{sweetDiesel:raw,hydrogen:{...feeds.hydrogen,tph:0}},outputs:{diesel},primaryTph:1,
+      dewaxing:{grade,bypass:true,hydrogenKgPerT:0,dieselYieldPct:100,
+        description:'Летний обход реактора. Гидрогенизат поступает в стабилизатор без расхода водорода на депарафинизацию.'}};
+  }
+  const arctic=grade==='arctic';
+  const shift=(mode.severity-1)*.1+(arctic ? .032 : 0);
+  const hydrogen=spec.inputs.hydrogen*(1+4*(mode.severity-1))+(arctic ? .0004 : 0);
   const diesel=spec.outputs.diesel-shift+hydrogen-spec.inputs.hydrogen;
   const recipe={...spec,inputs:{...spec.inputs,hydrogen},
     outputs:{...spec.outputs,diesel,naphtha:spec.outputs.naphtha+shift}};
@@ -120,8 +131,13 @@ function dewaxBatch(spec,feeds,mode){
     const densityKgM3=m==='diesel'?Math.max(1,feed.densityKgM3-12*(mode.severity-1)):s.densityKgM3;
     out[m]=makeStream(m,s.tph,{...s,sulfurWtPct,cetane,densityKgM3,tbpSulfurWtPct:null});
   }
-  batch.dewaxing={hydrogenKgPerT:1000*hydrogen,dieselYieldPct:100*diesel,
-    description:'Превращение парафинов меняет выход ДТ и лёгких фракций. Сера остаётся в жидких продуктах. Без анализа парафинов нельзя подтвердить температуру фильтруемости.'};
+  if(grade){
+    const cfppC=(arctic?-49:-37)+wax-25*(mode.severity-1);
+    Object.assign(out.diesel,{cfppC,cloudC:cfppC+8,productGrade:grade});
+  }
+  batch.dewaxing={grade,hydrogenKgPerT:1000*hydrogen,dieselYieldPct:100*diesel,
+    description:grade?(arctic?'Арктическая':'Зимняя')+' кампания. Изомеризация и крекинг парафинов. ПТФ и помутнение оценочные, требуется лабораторная проверка.':
+      'Превращение парафинов меняет выход ДТ и лёгких фракций. Сера остаётся в жидких продуктах. Без анализа парафинов нельзя подтвердить температуру фильтруемости.'};
   return batch;
 }
 function collectProducts(outputs,map){
@@ -161,7 +177,7 @@ export function calculateGameProcess(type,key,inputQualities={},mode='normal',op
     return [m,state];
   }));
   const feeds=processCharge(internal,qualities,operating);
-  const batch=spec.id==='game:dewax'?dewaxBatch(internal,feeds,operating):transform(internal,feeds,operating);
+  const batch=spec.id==='game:dewax'?dewaxBatch(internal,feeds,operating,options.dieselGrade):transform(internal,feeds,operating);
   const collected=collectProducts(batch.outputs,binding?.productNames);
   const products=type==='column'&&key==='tower'?separateOverhead(collected):collected;
   const thermalProducts=products===collected?batch.outputs:{...batch.outputs,
@@ -173,7 +189,8 @@ export function calculateGameProcess(type,key,inputQualities={},mode='normal',op
     const volume=Object.values(feeds).reduce((total,s)=>total+1000*s.tph/s.densityKgM3,0);
     energySpec={...internal,utilities:{...internal.utilities,electricityKWhPerT:.5*volume}};
   }
-  const energy=energyBalance(energySpec,batch.consumed,thermalProducts,operating);
+  const energy=batch.dewaxing?.bypass?{electricityMW:0,generatedMW:0,fuelMW:0,coolingMW:0,heatingMW:0,residualMW:0}:
+    energyBalance(energySpec,batch.consumed,thermalProducts,operating);
   return {hydrotreating:batch.hydrotreating,dewaxing:batch.dewaxing,inputs:indexed(batch.consumed),outputs:indexed(products),primaryIndex:M[spec.primary],primaryTph:batch.primaryTph,
     outputQuality:Object.fromEntries(Object.entries(products).map(([m,s])=>[M[m],s])),energy,mode,source:spec.source};
 }

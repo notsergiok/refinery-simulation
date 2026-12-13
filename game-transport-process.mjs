@@ -68,6 +68,7 @@ function inletSamples(op) {
   return samples;
 }
 function mixerOptions(op,ratio){
+  if(op.spec.id==='game:dewax')return {dieselGrade:op.nodes[0].dieselGrade};
   if(op.type==='etherDosing')return {etherShare:op.nodes[0].etherShare};
   return ratio>0?{inputRatios:{[M.reformate]:1,[M.isomerate]:ratio}}:undefined;
 }
@@ -79,6 +80,8 @@ function applyOperation(op,run,samples,ratio) {
     const {node,base}=part;
     const side=key=>part[key].map(([m,fraction])=>[m,(quantities[key].get(m)??0)*fraction]);
     const recipe={...base,inputs:side('inputs'),outputs:side('outputs')};
+    if(run.dewaxing?.bypass)recipe.cost=0;
+    else if(run.dewaxing?.grade==='arctic')recipe.cost=base.cost*1.25;
     node.recipe=recipe;
     const dispatch=recipe.outputs.reduce((sum,[,v])=>sum+v,0);
     node.outputRateFactor=Math.max(part.designDispatch,dispatch);
@@ -86,7 +89,7 @@ function applyOperation(op,run,samples,ratio) {
     working.set(node,{outputs:outputSamples,energy:owner?duties(run.energy):null,
       maxLoadFraction:run.hydrotreating?.maxLoadFraction});
   }
-  op.samples=samples;op.ratio=ratio;op.etherShare=op.nodes[0].etherShare;op.result=run;op.problem=null;
+  op.dieselGrade=op.nodes[0].dieselGrade;op.samples=samples;op.ratio=ratio;op.etherShare=op.nodes[0].etherShare;op.result=run;op.problem=null;
   op.nodes[0].calculationBasis={mode:run.mode,samples,ratio:ratio??null};
 }
 export function refreshProcesses(graph,force=false) {
@@ -101,7 +104,7 @@ export function refreshProcesses(graph,force=false) {
         ?Math.max(.05,Math.min(12,stock[M.isomerate]/stock[M.reformate])):op.ratio??null;
     }
     const ratioStable=ratio===op.ratio || !fixed && ratio && op.ratio && Math.abs(ratio-op.ratio)<.0001*ratio;
-    if(!force && ratioStable && op.etherShare===op.nodes[0].etherShare && mode===op.mode && op.samples && op.inputSites.every(([i])=>sameAssay(samples[i],op.samples[i],0.00005)))continue;
+    if(!force && op.dieselGrade===op.nodes[0].dieselGrade && ratioStable && op.etherShare===op.nodes[0].etherShare && mode===op.mode && op.samples && op.inputSites.every(([i])=>sameAssay(samples[i],op.samples[i],0.00005)))continue;
     op.mode=mode;
     try{
       const run=calculateGameProcess(op.type,op.key,samples,mode,mixerOptions(op,ratio));

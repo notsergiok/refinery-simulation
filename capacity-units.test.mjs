@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bindCapacityFields,formatAnnual,formatCapacity,formatDaily} from './capacity-units.mjs';
+import {bindCapacityFields,capacityMarkup,formatAnnual,formatCapacity,formatDaily} from './capacity-units.mjs';
 import {sizingOptions} from './game-sizing.mjs';
 import {GROUP_TYPES} from './plant.mjs';
 import {equipmentPassport} from './build-sizing-view.mjs';
@@ -18,10 +18,11 @@ function pair(){
 
 test('a daily rating uses 24 h and the annual nameplate uses 8,000 h, even when the forecast spans 360 days',()=>{
   const clean=s=>s.replace(/\s/g,' ');
-  assert.equal(clean(formatCapacity(625)),'15 000 т/сут · 5 000 тыс. т/год');
+  assert.equal(clean(formatCapacity(625)),'5 000 ттг · 15 000 т/сут');
   assert.equal(clean(formatDaily(312.5)),'7 500 т/сут');
-  assert.equal(clean(formatAnnual(312.5)),'2 500 тыс. т/год');
+  assert.equal(clean(formatAnnual(312.5)),'2 500 ттг');
   assert.match(formatAnnual(.001),/^0,008 /);
+  assert.match(clean(capacityMarkup(312.5)),/2 500 ттг <small class="capacity-day">7 500 т\/сут<\/small>/);
 });
 
 test('editing either field accepts a pasted Russian measurement and clears stale quotes on invalid entry',()=>{
@@ -60,7 +61,8 @@ test('every scalable installation keeps the exact preset and publishes daily and
       assert(Math.abs(f.tph-q)<1e-8,type);
     }
     const html=equipmentPassport({type});
-    assert(html.includes('т/сут')&&html.includes('тыс. т/год'),type);
+    assert(html.includes('ттг')&&html.indexOf('т/сут')>html.indexOf('ттг'),type);
+    assert(!/коэффициент|показатель степени/i.test(html),type);
     assert(!html.includes('т/ч'),type);
   }
 });

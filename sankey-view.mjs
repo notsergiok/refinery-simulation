@@ -1,4 +1,5 @@
 import {annualSankey,traceChain,families,gradeName,materialFamily} from './sankey.mjs';
+import {sankeyCamera} from './sankey-camera.mjs';
 import {sankeyLayout} from './sankey-layout.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
@@ -144,8 +145,8 @@ export function renderSankey(host,world,forecast){
     if(!datasets.has(all))datasets.set(all,annualSankey(world,forecast,all));
     return datasets.get(all);
   };
-  let graph=current(false),layout,nodes,all=false,table=false,zoom=1,pick=null,hover=null;
-  let grade=null,family=null,anchored=false,observer,frame,trace=null;
+  let graph=current(false),layout,nodes,all=false,table=false,pick=null,hover=null;
+  let grade=null,family=null,observer,frame,trace=null;
   host.innerHTML='<div class="sk-root">'+
     '<header class="sk-header"><div><h2>Диаграмма Санки</h2><span>360 суток · '+(forecast.forecastApproximation?'оценка режима':'годовой расчёт')+'</span></div>'+
     '<div class="sk-switch"><button data-sk-all="0">Нефть и продукты</button><button data-sk-all="1">Все среды</button></div>'+
@@ -153,11 +154,11 @@ export function renderSankey(host,world,forecast){
     '<button data-sk-table>Линии</button></header>'+
     '<div class="sk-measures"><dl></dl><button data-sk-check title="Как сходится баланс">Сверка</button></div>'+
     '<div class="sk-sheet"><div class="sk-tools"><strong>тыс. т / год</strong>'+
-    '<span data-sk-help>Выберите узел или ленту для детализации</span>'+
+    '<span data-sk-help>Перетащите диаграмму · Нажмите на узел или ленту</span>'+
     '<button data-sk-clear hidden>Сбросить цепочку ×</button>'+
     '<div class="sk-zoom"><button aria-label="Уменьшить" data-sk-zoom="-1">−</button><output></output>'+
     '<button aria-label="Увеличить" data-sk-zoom="1">+</button><button aria-label="Уместить диаграмму" data-sk-zoom="0">Вписать</button></div></div>'+
-    '<div class="sk-scroll" tabindex="0"></div><div class="sk-list" hidden></div>'+
+    '<div class="sk-scroll" tabindex="0" aria-label="Перемещение стрелками или одним пальцем. Масштаб двумя пальцами, колёсиком или клавишами плюс и минус."></div><div class="sk-list" hidden></div>'+
     '<div class="sk-legend" aria-label="Группы потоков"></div>'+
     '<aside class="sk-card" hidden aria-label="Детали распределения"><button aria-label="Закрыть детали" data-sk-close>×</button><div></div></aside>'+
     '<div class="sk-tip" hidden></div></div></div>';
@@ -202,18 +203,14 @@ export function renderSankey(host,world,forecast){
     legend.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.skFamily===family)));
     for(const row of list.querySelectorAll('tbody tr'))row.hidden=!match(graph.links[Number(row.dataset.skRow)]);
   }
-  function view(){
-    const svg=scroll.querySelector('svg');if(!svg)return;
-    const width=scroll.clientWidth,height=scroll.clientHeight;
-    const fit=Math.min(width/layout.width,height/layout.height);
-    // Keep labels readable on a phone. The explicit Fit command always
-    // permits viewing the entire network, also on narrow displays.
-    const factor=(anchored?fit:Math.max(.8,fit))*zoom;
-    svg.style.width=layout.width*factor+'px';svg.style.height=layout.height*factor+'px';
-    $('.sk-zoom output').textContent=Math.round(factor*100)+'%';
-    $('[data-sk-zoom="-1"]').disabled=zoom<=.4;
-    $('[data-sk-zoom="1"]').disabled=zoom>=4;
+  function select(target,screenX){
+    const item=read(target);
+    if(item)open(item,screenX);else reset();
   }
+  function clearHover(){
+    if(hover){hover=null;tip.hidden=true;illuminate();}
+  }
+  const camera=sankeyCamera(scroll,$('.sk-zoom'),select,clearHover);
   function draw(){
     if(table||!graph.nodes.length||!scroll.clientWidth||!scroll.clientHeight)return;
     layout=sankeyLayout(graph,{width:scroll.clientWidth,height:scroll.clientHeight});
@@ -227,11 +224,14 @@ export function renderSankey(host,world,forecast){
       if(w>usable)el.setAttribute('font-size',Number(el.getAttribute('font-size'))*usable/w);
     }
     tip.hidden=true;hover=null;
-    view();illuminate();
+    camera.resize(layout);illuminate();
   }
-  function resize(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw);}
+  function resize(){
+    cancelAnimationFrame(frame);
+    if(camera.needsResize())frame=requestAnimationFrame(draw);
+  }
   function refresh(){
-    hide();zoom=1;anchored=false;
+    camera.clear();hide();
     nodes=new Map(graph.nodes.map(n=>[n.id,n]));
     for(const b of root.querySelectorAll('[data-sk-all]'))b.setAttribute('aria-pressed',String(!!Number(b.dataset.skAll)===all));
     selector.innerHTML='<option value="">Все потоки</option>'+graph.grades.slice().sort((a,b)=>MATERIALS[a].localeCompare(MATERIALS[b],'ru'))
@@ -259,16 +259,19 @@ export function renderSankey(host,world,forecast){
     $('.sk-zoom').hidden=!graph.nodes.length;
     draw();illuminate();
   }
-  function open(record){
+  function open(record,screenX){
     hide();
     pick=record;
     const content=record?.node?nodeDetail(record.node,graph,nodes):record?.link?routeDetail(record.link,nodes):balanceDetail(graph.totals,all);
     card.querySelector('div').innerHTML=(record&&!table?
       '<button class="sk-trace" data-sk-trace>Выделить всю цепочку</button>':'')+content;
     card.hidden=false;
-    card.classList.toggle('sk-card-left',!!(record&&!table&&(record.node?
-      layout.nodes.find(n=>n.id===record.node.id)?.x>layout.width*.55:
-      layout.links.find(l=>l.id===record.link.id)?.arrows[0].x>layout.width*.55)));
+    if(record&&!table&&screenX==null){
+      const point=record.node?layout.nodes.find(n=>n.id===record.node.id):
+        layout.links.find(l=>l.id===record.link.id)?.arrows[0];
+      if(point)screenX=camera.screenX(point.x);
+    }
+    card.classList.toggle('sk-card-left',screenX>scroll.clientWidth*.55);
     card.scrollTop=0;
     illuminate();
   }
@@ -282,15 +285,8 @@ export function renderSankey(host,world,forecast){
       }else if(d.skFamily!=null){
         const chosen=family===d.skFamily;reset();family=chosen?null:d.skFamily;illuminate();
       }else if(d.skTable!=null)toggle(!table);
-      else if(d.skZoom!=null){
-        const direction=Number(d.skZoom),cx=(scroll.scrollLeft+scroll.clientWidth/2)/scroll.scrollWidth,
-          cy=(scroll.scrollTop+scroll.clientHeight/2)/scroll.scrollHeight;
-        if(!direction){anchored=true;zoom=1;}
-        else zoom=Math.max(.4,Math.min(4,zoom*1.23**direction));
-        view();
-        scroll.scrollLeft=cx*scroll.scrollWidth-scroll.clientWidth/2;
-        scroll.scrollTop=cy*scroll.scrollHeight-scroll.clientHeight/2;
-      }else if(d.skClose!=null){hide();illuminate();}
+      else if(d.skZoom!=null)camera.zoom(Number(d.skZoom));
+      else if(d.skClose!=null){hide();illuminate();}
       else if(d.skTrace!=null&&pick){
         trace=traceChain(graph,pick);card.hidden=true;
         illuminate();
@@ -300,21 +296,19 @@ export function renderSankey(host,world,forecast){
       else if(d.skSelect!=null)open({link:graph.links[Number(d.skSelect)]});
       return;
     }
-    if(scroll.contains(e.target)){
-      const item=read(e.target);
-      if(item)open(item);else reset();
-    }
+    // Physical taps are handled by the camera. Keep keyboard/AT clicks.
+    if(!e.detail&&scroll.contains(e.target))select(e.target);
   };
   root.onkeydown=e=>{
     if(e.key==='Escape'){if(card.hidden)reset();else{hide();illuminate();}e.stopPropagation();}
     else if((e.key==='Enter'||e.key===' ')&&e.target.hasAttribute('data-sk-node')){
-      e.preventDefault();open(read(e.target));
+      e.preventDefault();e.stopPropagation();open(read(e.target));
     }
   };
   scroll.onpointermove=e=>{
-    if(e.pointerType==='touch'||!card.hidden)return;
+    if(e.pointerType==='touch'||camera.moving||!card.hidden)return;
     const item=read(e.target);
-    if(!item){if(hover){hover=null;tip.hidden=true;illuminate();}return;}
+    if(!item){clearHover();return;}
     if(item.node!==hover?.node||item.link!==hover?.link){
       hover=item;
       const {link:l,node:n}=item;
@@ -328,10 +322,9 @@ export function renderSankey(host,world,forecast){
     tip.style.left=Math.max(0,Math.min(x+14,rect.width-tip.offsetWidth-5))+'px';
     tip.style.top=Math.max(0,y+tip.offsetHeight+18>rect.height?y-tip.offsetHeight-14:y+14)+'px';
   };
-  scroll.onpointerleave=scroll.onscroll=()=>{if(hover){hover=null;tip.hidden=true;illuminate();}};
   if(typeof ResizeObserver==='function'){
     observer=new ResizeObserver(resize);observer.observe(scroll);
   }else window.addEventListener('resize',resize);
   refresh();
-  return ()=>{observer?.disconnect();cancelAnimationFrame(frame);window.removeEventListener('resize',resize);root.remove();};
+  return ()=>{camera.dispose();observer?.disconnect();cancelAnimationFrame(frame);window.removeEventListener('resize',resize);root.remove();};
 }

@@ -1,7 +1,8 @@
 import {continuousStudy} from './continuous-study.mjs';
 // Each study starts at the site's actual inventories. Rates, assays, elapsed
 // time and ledger postings belong to a separate world, including during replay.
-import {advanceTime,totals,refreshDisplayProcesses} from './engine.mjs';
+import {startDieselCampaign} from './diesel-season.mjs';
+import {advanceTime,totals,refreshDisplayProcesses,invalidateOperatingPoint} from './engine.mjs';
 import {resetLedger,DAY_SECONDS} from './game-ledger.mjs';
 import {M} from './scenario-data.mjs';
 
@@ -67,6 +68,7 @@ function captureState(world,points,previous){
   // Assays are immutable. A copy of each mutable store map detaches the sample
   // from the next physical tick while preserving shared assay references.
   const nodes=world.nodes.map(n=>({
+    ...(n.type==='diesel'&&n.key==='dewax'?{dieselGrade:n.dieselGrade??null}:{}),...(n.recipe?.train?{recipe:n.recipe}:{}),
     quality:{...n.quality},finishedQuality:{...n.finishedQuality},
     receivingLots:n.receivingLots?.map(l=>({...l})),drumPhase:n.drumPhase
   }));
@@ -85,7 +87,9 @@ export function* calculateStudy(world) {
     n.boundaryByMaterial?.fill(0);
   }
   const points=frameState(world);
+  delete world.dieselCampaign;
   const continuous=world.studyBasis==='continuous'?continuousStudy(world):null;
+  const seasonal=continuous?null:startDieselCampaign(world,advanceTime,invalidateOperatingPoint);
   world.initial=totals(world).stored;
   resetLedger(world);
   const sellers=world.nodes.filter(n=>n.process==='sale');
@@ -94,7 +98,7 @@ export function* calculateStudy(world) {
   let frames=[frame(0)];
   let measured=0;
   for(let day=1;day<=horizons.year;day++){
-    const {exactSeconds}=continuous?continuous():advanceTime(world,DAY_SECONDS);
+    const {exactSeconds}=continuous?continuous():seasonal?seasonal(day):advanceTime(world,DAY_SECONDS);
     measured+=exactSeconds;
     state=captureState(world,points,exactSeconds?null:state);
     frames.push(frame(day));
@@ -123,5 +127,5 @@ export function studyReport(world){
     keep(calendar.open[kind].start);
     if(rows.length){keep(rows[0].start);keep(rows[0].end);}
   }
-  return {time,studyBasis:world.studyBasis,forecastApproximation,startupPurchases:world.startupPurchases,periodLedger:{...periodLedger,calendar:{...calendar,snapshots,closed}}};
+  return {time,dieselPlan:world.dieselPlan,dieselCampaign:world.dieselCampaign,studyBasis:world.studyBasis,forecastApproximation,startupPurchases:world.startupPurchases,periodLedger:{...periodLedger,calendar:{...calendar,snapshots,closed}}};
 }

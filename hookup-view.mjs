@@ -1,7 +1,7 @@
 import {constructionRate,formatConstruction} from './construction.mjs';
 import {planHookup,applyHookup,productionAlternatives} from './hookup-plan.mjs';
 import {MATERIALS} from './scenario-data.mjs';
-import {formatDaily} from './capacity-units.mjs';
+import {capacityMarkup,formatDaily} from './capacity-units.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 
 const count=(n,key)=>'<strong data-hookup-count="'+key+'">'+n+'</strong>';
@@ -15,7 +15,7 @@ function line(item,groups,rate){
 }
 function facility(b,rate){
   return '<li class="hook-build"><div><b>'+esc(b.label)+'</b><em>'+esc(b.groupId)+'</em></div>'+
-    '<strong>'+(b.capacityTph>0?formatDaily(b.capacityTph)+' · ':'')+formatConstruction(b.cost,rate)+'</strong>'+
+    '<strong>'+(b.capacityTph>0?capacityMarkup(b.capacityTph)+' · ':'')+formatConstruction(b.cost,rate)+'</strong>'+
     (b.reason?'<p>'+esc(b.reason)+'</p>':'')+'</li>';
 }
 function block(title,items,fn,expanded=false){

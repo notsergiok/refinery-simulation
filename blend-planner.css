@@ -33,6 +33,10 @@
 #blend-dialog input { font:11px var(--mono); width:100%; min-width:0; padding:6px 4px; color:var(--ink); background:var(--panel-raised); border:1px solid var(--line); border-radius:4px }
 #blend-dialog input[data-value=taken] { color:var(--accent); border-color:#296273 }
 #blend-dialog .bp-frac { text-align:right; font:11px var(--mono); color:var(--body) }
+#blend-dialog .bp-cold { grid-column:2/-1; display:flex; flex-wrap:wrap; gap:8px 16px }
+#blend-dialog .bp-cold label { grid-template-columns:auto 70px; align-items:center; gap:8px }
+#blend-dialog .bp-cold input { border-color:#366479 }
+#blend-dialog [data-status=missing] b,#blend-dialog [data-status=missing] small { color:#ffc478 }
 #blend-dialog .bp-tools { border-top:1px solid var(--line); padding-top:12px; justify-content:flex-end }
 #blend-alert:empty { display:none }
 #blend-dialog #blend-alert { color:#ffc478 }
@@ -66,6 +70,8 @@
   #blend-dialog .bp-origin { grid-column:1/5 }
   #blend-dialog .bp-frac { grid-row:1; grid-column:5 }
   #blend-dialog .bp-row label:first-of-type { grid-column:1 }
+  #blend-dialog .bp-cold { grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px }
+  #blend-dialog .bp-cold label { grid-template-columns:1fr; gap:3px }
   #blend-dialog .bp-origin small { display:inline; margin-left:6px }
   #blend-dialog .bp-actions,#blend-dialog .bp-head,#blend-dialog .bp-tools { flex-wrap:wrap }
   #blend-dialog .bp-stats b { font-size:13px }
@@ -88,3 +94,48 @@
 #mg-program .bp-tools,#mg-result h3 { margin-top:16px }
 #mg-result { font-size:12px; margin-top:10px }
 #mg-program td b,#mg-program .bp-stats span:nth-child(2) b { color:var(--accent) }
+
+/* Production orders and the measured calendar share the same colour key. */
+#diesel-program .bp-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);margin-top:12px}
+#diesel-program #dt-plan{display:block}
+#dt-plan input[type=number]{height:38px;font-size:15px}
+#dt-plan .dt-actions button{min-height:36px}
+#dt-plan .dt-actions .primary{background:var(--accent);color:var(--field)}
+#dt-plan .dt-actions .primary:hover{filter:brightness(1.12)}
+.dt-input,.dt-months,.dt-key,.dt-row{display:grid;gap:6px}
+.dt-input{grid-template-columns:1fr 1fr;margin-top:14px}
+.dt-input label{font-size:12px;color:var(--muted);min-width:0}
+.dt-input input{width:100%;min-width:0;margin-top:5px;padding:7px;font:15px var(--mono)}
+.dt-months{grid-template-columns:repeat(6,1fr);margin:6px 0 14px}
+.dt-months label{position:relative;cursor:pointer}
+.dt-months input{position:absolute;inset:0;margin:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.dt-months span{display:block;text-align:center;font-size:12px;color:var(--muted);padding:8px 0;border:1px solid var(--line);border-radius:5px}
+.dt-months :checked+span{color:var(--accent);background:#00dcb81a;border-color:var(--accent)}
+.dt-months :focus-visible+span{outline:2px solid currentColor}
+.dt-reserve{display:block;font-size:12px;margin:10px 0;color:#ffc673}
+.dt-actions{display:flex;flex-wrap:wrap;gap:6px}
+#diesel-program details{font-size:12px;margin-top:14px}
+#diesel-program summary{cursor:pointer;color:var(--accent)}
+.dt-key{grid-template-columns:repeat(3,1fr);margin:14px 0;text-align:center}
+.dt-key small,.dt-key b{display:block;font-size:12px}
+.dt-key b{font:16px var(--mono);margin-top:4px}
+.dt-key i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.dt-row{grid-template-columns:28px minmax(0,1fr) repeat(3,17%);font:11px var(--mono);align-items:center;text-align:right;padding:4px 0;border-bottom:1px solid var(--line)}
+.dt-row>div{display:flex;height:8px;background:var(--line);border-radius:2px;overflow:hidden}
+.dt-row>span:first-child{color:var(--muted);text-align:left}
+.dt-row span{overflow-wrap:anywhere}
+#diesel-program .summerT{background:#ffba60}
+#diesel-program .winterT{background:#35e8db}
+#diesel-program .arcticT{background:#8e99ff}
+#diesel-program .dt-warning,.dt-goals strong{color:#ffc673}
+@media(max-width:780px){
+  #diesel-program .bp-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:490px){
+  #dt-plan input[type=number]{font-size:16px;padding:6px}
+  .dt-key b{font-size:13px}
+  .dt-key small{font-size:10px}
+  .dt-key i{width:5px;height:5px;margin-right:2px}
+  .dt-months{grid-template-columns:repeat(4,1fr)}
+  .dt-row{gap:3px;grid-template-columns:21px 1fr repeat(3,19%);font-size:10px}
+}

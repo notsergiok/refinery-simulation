@@ -7,8 +7,12 @@ const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 const editable=new Intl.NumberFormat('ru-RU',{useGrouping:false,maximumSignificantDigits:12});
 export const nameplateYear=number.format(OPERATING_HOURS)+' рабочих часов в год';
 export const formatDaily=tph=>number.format(tph*dayFactor)+' т/сут';
-export const formatAnnual=tph=>number.format(tph*yearFactor)+' тыс. т/год';
-export const formatCapacity=tph=>formatDaily(tph)+' · '+formatAnnual(tph);
+export const formatAnnual=tph=>number.format(tph*yearFactor)+' ттг';
+export const formatCapacity=tph=>formatAnnual(tph)+' · '+formatDaily(tph);
+// Only formatted numbers enter markup. Keep the daily figure secondary wherever
+// the same equipment rating appears on the map, in the catalogue or in a plan.
+export const capacityMarkup=tph=>'<span class="capacity-rating">'+formatAnnual(tph)+
+  ' <small class="capacity-day">'+formatDaily(tph)+'</small></span>';
 
 // Support decimal commas and pasted Russian digit grouping in all browsers.
 function parse(text){
@@ -21,9 +25,10 @@ export function bindCapacityFields(day,year,changed){
   let bounds;
   function update(tph,editing){
     const {minTph,maxTph}=bounds;
+    const format=editing===day?formatDaily:formatAnnual;
     const error=!Number.isFinite(tph)?'Введите число, например 1 250,5.':
       tph<minTph||tph>maxTph
-        ?'Диапазон · '+formatDaily(minTph)+' – '+formatDaily(maxTph)+' или '+formatAnnual(minTph)+' – '+formatAnnual(maxTph)+'.'
+        ?'Диапазон · '+format(minTph)+' – '+format(maxTph)+'.'
         :'';
     for(const [input,factor] of [[day,dayFactor],[year,yearFactor]]){
       input.setCustomValidity(input===editing?error:'');

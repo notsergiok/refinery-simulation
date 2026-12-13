@@ -12,14 +12,14 @@ function fixture(native=false){
   canvas.setPointerCapture=()=>{};
   const record=name=>(...args)=>events.push([name,...args]);
   const actions=['start','end','cancel','move','beginPinch','pinch','resumePan','doubleClick','wheel'];
-  bindMapInput(canvas,Object.fromEntries(actions.map(name=>[name,record(name)])));
+  const reset=bindMapInput(canvas,Object.fromEntries(actions.map(name=>[name,record(name)])));
   function send(type,fields={}){
     const e=Object.assign(new Event(type,{cancelable:true}),fields);
     canvas.dispatchEvent(e);
     return e;
   }
   const pointer=(type,id,x,fields={})=>send(type,{pointerType:'touch',pointerId:id,clientX:x,clientY:45,...fields});
-  return {window,document,pointer,send,events,names:()=>events.map(([name])=>name)};
+  return {window,document,pointer,send,events,canvas,reset,names:()=>events.map(([name])=>name)};
 }
 
 test('a new primary finger after a lost up starts a pan, even with unrelated pointer events',()=>{
@@ -69,4 +69,33 @@ test('native touch snapshots supersede pointer events and stale fingers without 
   send('dblclick');
   send('wheel');
   assert.deepEqual(names().slice(-4),['start','end','doubleClick','wheel']);
+});
+
+test('touches on different SVG children form one pinch without including other controls',()=>{
+  const {canvas,send,names,events}=fixture(true);
+  const left={},right={},toolbar={};
+  canvas.childElementCount=1;
+  canvas.contains=target=>[left,right].includes(target);
+  const a={identifier:1,clientX:40,clientY:20,target:left};
+  const b={...a,identifier:2,clientX:160,target:right};
+  const c={...b,identifier:3,target:toolbar};
+  send('touchstart',{targetTouches:[a],touches:[a,c]});
+  send('touchstart',{targetTouches:[b],touches:[a,b,c]});
+  send('touchmove',{targetTouches:[a],touches:[{...a,clientX:36},b,c]});
+  send('touchend',{targetTouches:[],touches:[b,c],changedTouches:[a]});
+  send('touchend',{targetTouches:[],touches:[c],changedTouches:[b]});
+  assert.deepEqual(names(),['start','beginPinch','pinch','resumePan','end']);
+  assert.deepEqual(events[2].slice(1),[{x:26,y:5},{x:150,y:5}]);
+});
+
+test('disposing a diagram removes local, window and visibility listeners',()=>{
+  const {window,document,pointer,send,names,reset}=fixture();
+  pointer('pointerdown',4,60);
+  reset.dispose();
+  window.dispatchEvent(new Event('blur'));
+  document.hidden=true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  pointer('pointerdown',5,70);
+  assert.equal(send('wheel').defaultPrevented,false);
+  assert.deepEqual(names(),['start','cancel']);
 });

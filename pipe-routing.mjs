@@ -237,6 +237,26 @@ function geometry(points,bridges) {
   return {points,spans,bridges,length,minX,minY,maxX,maxY};
 }
 
+function routeGeometry(corners,earlier,tracks){
+  const jumps=jumpCrossings(corners,earlier);
+  for(let i=1;i<corners.length;i++) {
+    const a=corners[i-1],b=corners[i];
+    if(a[0]!==b[0] && a[1]!==b[1]) continue;
+    const s=segment(a,b);
+    tracks?.add(s);earlier[s.axis].push(s);
+  }
+  return {...geometry(jumps.points,jumps.bridges),centerline:corners};
+}
+
+// Preserve all sockets and lanes from the full drawing. Rebuild only the
+// crossings so a hidden pipe leaves neither a hump nor a gap in a ribbon.
+export function visiblePipeRoutes(routes,hidden){
+  const visible=new Map(),earlier=[[],[]];
+  for(const [id,r] of routes)if(!hidden.has(id))
+    visible.set(id,routeGeometry(r.centerline,earlier));
+  return visible;
+}
+
 export function layoutPipes(world,{mode=world.layoutRouting}={}) {
   const nodes=new Map(world.nodes.map(n=>[n.id,n]));
   const optimized=mode==='optimized'?optimizedCenterlines(world,nodes):
@@ -252,15 +272,7 @@ export function layoutPipes(world,{mode=world.layoutRouting}={}) {
       const guides=guide(source.start,target.start,boxes,tracks,stacked);
       centerline=[source.anchor,...reserve(guides,tracks,boxes),target.anchor];
     }
-    const corners=simplify(centerline);
-    const jumps=jumpCrossings(corners,earlier);
-    routes.set(e.id,{...geometry(jumps.points,jumps.bridges),centerline:corners});
-    for(let i=1;i<corners.length;i++) {
-      const a=corners[i-1],b=corners[i];
-      if(a[0]!==b[0] && a[1]!==b[1]) continue;
-      const s=segment(a,b);
-      tracks.add(s);earlier[s.axis].push(s);
-    }
+    routes.set(e.id,routeGeometry(simplify(centerline),earlier,tracks));
   }
   return routes;
 }

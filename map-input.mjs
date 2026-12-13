@@ -1,8 +1,12 @@
 // Use one source per gesture. Safari can deliver a pointer event, a touch
-// event and an emulated mouse event for the same contact. targetTouches is
-// the complete, simultaneous set of fingers that started on this canvas.
+// event and an emulated mouse event for the same contact.
 export function bindMapInput(canvas,actions){
   const document=canvas.ownerDocument,window=document.defaultView;
+  const remove=[];
+  function on(target,...args){
+    target.addEventListener(...args);
+    remove.push(()=>target.removeEventListener(...args));
+  }
   const nativeTouch='ontouchstart' in window;
   let touches=new Map(),pointer=null,lastWasTouch=false;
   const local=(e,box=canvas.getBoundingClientRect())=>({x:e.clientX-box.left,y:e.clientY-box.top});
@@ -39,10 +43,16 @@ export function bindMapInput(canvas,actions){
 
   if(nativeTouch){
     for(const [type,phase] of [['touchstart','down'],['touchmove','move'],['touchend','up'],['touchcancel','cancel']]){
-      canvas.addEventListener(type,e=>{
+      on(canvas,type,e=>{
         suppress(e);
         const box=canvas.getBoundingClientRect(),next=new Map();
-        for(const t of e.targetTouches)next.set(t.identifier,local(t,box));
+        // Two fingers can start on different SVG nodes. targetTouches
+        // then omits the other finger, while touches also includes fingers
+        // outside the map (e.g. resting on the toolbar).
+        const contacts=canvas.childElementCount&&e.touches?e.touches:e.targetTouches;
+        for(const t of contacts){
+          if(!t.target||canvas.contains(t.target))next.set(t.identifier,local(t,box));
+        }
         const end=phase==='up'&&!next.size&&Array.from(e.changedTouches).find(t=>touches.has(t.identifier));
         update(next,phase,end&&local(end,box));
       },{passive:false});
@@ -50,9 +60,9 @@ export function bindMapInput(canvas,actions){
   }
   // On touch screens WebKit can also try to scale the page itself.
   for(const type of ['gesturestart','gesturechange','gestureend'])
-    canvas.addEventListener(type,suppress,{passive:false});
+    on(canvas,type,suppress,{passive:false});
 
-  canvas.addEventListener('pointerdown',e=>{
+  on(canvas,'pointerdown',e=>{
     const finger=e.pointerType==='touch';
     if(finger&&nativeTouch)return;
     if(!finger&&(touches.size||e.sourceCapabilities?.firesTouchEvents||e.button<0||e.button>2))return;
@@ -68,7 +78,7 @@ export function bindMapInput(canvas,actions){
       actions.start(p,e.button,e.shiftKey);
     }
   });
-  canvas.addEventListener('pointermove',e=>{
+  on(canvas,'pointermove',e=>{
     if(e.pointerType==='touch'){
       if(!nativeTouch&&touches.has(e.pointerId))update(new Map(touches).set(e.pointerId,local(e)),'move');
     }else if(!touches.size&&(pointer===null||pointer===e.pointerId))actions.move(local(e));
@@ -85,22 +95,26 @@ export function bindMapInput(canvas,actions){
       else actions.cancel();
     }
   }
-  canvas.addEventListener('pointerup',e=>release(e,true));
-  canvas.addEventListener('pointercancel',e=>release(e,false));
-  canvas.addEventListener('lostpointercapture',e=>release(e,false));
-  canvas.addEventListener('pointerleave',e=>{
+  on(canvas,'pointerup',e=>release(e,true));
+  on(canvas,'pointercancel',e=>release(e,false));
+  on(canvas,'lostpointercapture',e=>release(e,false));
+  on(canvas,'pointerleave',e=>{
     if(!canvas.hasPointerCapture(e.pointerId))release(e,false);
     if(!touches.size&&pointer===null)actions.leave();
   });
-  canvas.addEventListener('dblclick',e=>{
+  on(canvas,'dblclick',e=>{
     if(!lastWasTouch&&!e.sourceCapabilities?.firesTouchEvents)actions.doubleClick(local(e));
   });
-  canvas.addEventListener('wheel',e=>{
+  on(canvas,'wheel',e=>{
     suppress(e);
     if(!touches.size&&!e.sourceCapabilities?.firesTouchEvents)actions.wheel(local(e),e);
   },{passive:false});
-  window.addEventListener('blur',reset);
-  window.addEventListener('pagehide',reset);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+  on(window,'blur',reset);
+  on(window,'pagehide',reset);
+  on(document,'visibilitychange',()=>{if(document.hidden)reset();});
+  reset.dispose=()=>{
+    for(const off of remove)off();
+    reset();
+  };
   return reset;
 }

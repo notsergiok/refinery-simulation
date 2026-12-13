@@ -42,6 +42,19 @@ export function quoteSale(material,stream,prices) {
   // Named deliveries use the applicable seasonal/grade contract. A failed
   // contract is not silently priced as the basic AI-92 or summer grade.
   const grade=referenceGrade(stream?.productGrade);
+  if(grade?.season&&key==='diesel'){
+    // At the ordinary diesel outlet only the transported properties are
+    // known. The reference blender separately checks its full grade assay.
+    const {season}=grade;
+    const failed=[];
+    for(const k of ['sulfurMgKg','densityKgM3','cetane','cfppC','cloudC']){
+      const limit=grade.rules[k],v=k==='sulfurMgKg'?stream.sulfurWtPct*1e4:stream[k];
+      if(limit&&(!Number.isFinite(v)||v<(limit.min??-Infinity)||v>(limit.max??Infinity)))failed.push(gradeLabels[k]??k);
+    }
+    Object.assign(quality,{productGrade:season,cfppC:stream.cfppC,cloudC:stream.cloudC});
+    return failed.length?offer('industrialDistillate','Промышленный дистиллят',false,grade.label+' · '+failed.join(', ')):
+      offer('roadDiesel',grade.label,true,'Расчётная партия · S, ЦЧ, плотность и холодные свойства. Требуется полный анализ.');
+  }
   if(grade&&grade.material===key){
     quality.productGrade=grade.id;
     for(const k in grade.rules)if(Number.isFinite(stream[k]))quality[k]=stream[k];

@@ -7,12 +7,15 @@ const amount=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:4});
 const percent=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const fmt=x=>x>0&&x<.0001?'<0,0001':amount.format(x);
 const pct=x=>percent.format(x*100)+' %';
-const inputNumber=x=>Number.isFinite(x)?String(+(x>=.0001?x.toFixed(4):x.toPrecision(3))).replace('.',','):'';
-const parse=text=>text.trim()&&/^\d*([.,]\d+)?$/.test(text.trim())?Number(text.trim().replace(',','.')):NaN;
+const inputNumber=x=>Number.isFinite(x)?String(+(Math.abs(x)>=.0001?x.toFixed(4):x.toPrecision(3))).replace('.',','):'';
+const parse=text=>/^[+-]?\d*([.,]\d+)?$/.test(text)?Number(text.replace(',','.')):NaN;
 const option=(v,text)=>'<option value="'+esc(v)+'">'+esc(text)+'</option>';
 const color=i=>['#54def8','#b79bff','#4ce2aa','#ffba68','#86a7ff','#fa8ea9'][i%6];
 const label=(name,body)=>'<label><span>'+name+'</span>'+body+'</label>';
-const input=(name,key,v)=>'<input type="text" aria-label="'+esc(name)+'" inputmode="decimal" data-value="'+key+'" value="'+inputNumber(v)+'">';
+const coldLabels={cfppC:'ПТФ, °C',cloudC:'Помутнение, °C'};
+// iOS decimal pads may not offer a minus sign. Allow the full keyboard
+// for both cold-flow temperatures.
+const input=(name,key,v)=>'<input type="text" aria-label="'+esc(name)+'" inputmode="'+(coldLabels[key]?'text':'decimal')+'" data-value="'+key+'" value="'+inputNumber(v)+'">';
 function componentRow(l,i,g){
   const q=l.quality;
   const field=(name,key,value)=>l.trial?input(name+' · '+l.label,key,value):fmt(value);
@@ -25,7 +28,9 @@ function componentRow(l,i,g){
     label(g.indexName,field(g.indexName,'index',q[g.index]))+
     label('Запас, т',field('Запас, т','available',l.available))+
     label('Отбор, т',input('Отбор, т · '+l.label,'taken',l.taken))+
-    '<span class="bp-frac"></span></div>';
+    '<span class="bp-frac"></span>'+
+    (g.cold?'<div class="bp-cold">'+Object.entries(coldLabels).map(([key,name])=>
+      label(name,l.trial||l.manual.includes(key)?input(name+' · '+l.label,key,q[key]):fmt(q[key]))).join('')+'</div>':'')+'</div>';
 }
 function limitText({min,max}){
   if(min!=null&&max!=null)return fmt(min)+'–'+fmt(max);
@@ -38,9 +43,12 @@ function renderQuality(grade,plan){
     ['densityKgM3','ρ при 15 °C, кг/м³',limits.densityKgM3],
     [grade.index,grade.indexName,limits[grade.index]]
   ];
+  if(grade.cold)for(const [key,name] of Object.entries(coldLabels))fields.push([key,name,limits[key]]);
   const booster=plan?.checks.find(row=>row.key==='booster');
   if(booster)fields.push(['booster','Добавки, мас. %',booster.limits]);
-  const result=plan?.sample?(plan.passed?'В пределах расчётных критериев':'Есть отклонения'):'Нет смеси';
+  const missing=plan?.checks.some(row=>row.status==='missing');
+  const result=!plan?.sample?'Нет смеси':missing?'Не хватает данных о низкотемпературных свойствах':
+    plan.passed?'В пределах расчётных критериев':'Есть отклонения';
   return '<div class="bp-stats"><span>Партия, т<b>'+fmt(plan?.total??0)+'</b></span><span>Объём, м³<b>'+
     fmt(plan?.volume??0)+'</b></span><span>Остаток, т<b>'+fmt(plan?.left??0)+'</b></span></div>'+
     '<div class="bp-stack" aria-hidden="true">'+(plan?.total?plan.portions.map((p,i)=>'<i style="background:'+
@@ -48,44 +56,55 @@ function renderQuality(grade,plan){
     '<div class="bp-checks">'+fields.map(([key,label,limits])=>{
       const row=plan?.checks.find(r=>r.key===key);
       return '<div data-quality="'+key+'" data-status="'+(row?.status??'')+'"><span>'+label+'</span><b>'+
-        (row?fmt(row.value):'—')+'</b><small>Цель '+limitText(limits)+(row?.status==='outside'?' · отклонение':'')+'</small></div>';
+        (row?.value!=null?fmt(row.value):'—')+'</b><small>Цель '+limitText(limits)+
+        (row?.status==='outside'?' · отклонение':row?.status==='missing'?' · нет анализа':'')+'</small></div>';
     }).join('')+'</div><p class="bp-verdict" data-state="'+(plan?.sample?plan.passed?'pass':'fail':'')+'">'+result+
       (plan?.trial?' · с расчётной пробой':'')+'</p>';
 }
 
 // The open dialog takes an immutable snapshot of tank assays. Only a named
 // physical controller may be changed, never inventories or historical reports.
-export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onRatio,annual}){
+export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onRatio,annual,diesel=false,onDiesel}){
   const parks=createProductParkControls(world).map(c=>c.group);
   const mixers=world.groups.filter(g=>g.type==='blend'&&world.nodes.some(n=>n.groupId===g.id&&n.key==='mixer'));
-  let grade=blendGrades[mixers.some(m=>m.id===groupId)?1:0],scope=groupId;
+  const initialFamily=mixers.some(m=>m.id===groupId)?'gasoline':'diesel';
+  let grade=blendGrades.find(g=>g.family===initialFamily),scope=groupId;
   let lots=[],all=[],seq=0,result=null,action=null;
   dialog.innerHTML='<div class="bp-head"><div><small>ОТГРУЗКА · СНИМОК НА '+Math.floor(world.time/86400)+' СУТ.</small>'+
     '<h2 id="blend-title">Смешение продуктов</h2></div><form method="dialog"><button value="cancel" type="submit">Закрыть</button></form></div>'+
     '<div class="bp-tabs"><button type="button" id="bp-single" aria-pressed="true">Проба партии</button>'+
-    '<button type="button" id="bp-many" aria-pressed="false">Программа АИ-92, 95 и 100</button></div><div id="mg-program" hidden></div>'+
+    '<button type="button" id="bp-many" aria-pressed="false">Программа АИ-92, 95 и 100</button>'+
+    '<button type="button" id="bp-diesel" aria-pressed="false">Программа ДТ</button></div>'+
+    '<div id="mg-program" hidden></div><div id="diesel-program" hidden></div>'+
     '<div id="bp-batch"><div class="bp-filters">'+label('Целевая марка','<select id="blend-grade">'+blendGrades.map(g=>option(g.id,g.label)).join('')+'</select>')+
     label('Партии в резервуарах','<select id="blend-scope"></select>')+'</div>'+
     '<div class="bp-grid"><section class="bp-panel"><div class="bp-head"><h3>Компоненты</h3><button type="button" id="blend-add">+ Расчётная проба</button></div>'+
-    '<p id="blend-info"></p><div id="blend-rows"></div>'+
+    '<p id="blend-info"></p><p id="blend-cold" hidden>Введите для каждой партии предельную температуру фильтруемости (ПТФ) и температуру помутнения. Подбор пропустит партии без этих анализов. Ручной ввод действует только в пробе.</p><div id="blend-rows"></div>'+
     '<div class="bp-tools"><button type="button" id="blend-all">Весь запас</button><button type="button" id="blend-solve" class="action">Подобрать максимум</button></div>'+
     '<p id="blend-alert" role="status"></p></section><section class="bp-panel"><h3>Паспорт смеси</h3>'+
     '<div id="blend-result" aria-live="polite"></div>'+
-    '<p>Сера усредняется по массе, ЦЧ и ИОЧ оценочно по объёму. Для выпуска нужен полный анализ по стандарту.</p></section></div>'+
+    '<p>Сера усредняется по массе, ЦЧ и ИОЧ оценочно по объёму. Для выпуска нужен полный анализ по стандарту.</p>'+
+    '<p id="blend-cold-method" hidden>Для ПТФ и помутнения оцениваем смесь по объёмным долям с индексом exp(T/20). Целевой годовой выпуск задаётся во вкладке «Программа ДТ».</p></section></div>'+
     '<section id="blend-control"></section><details><summary>Как использовать расчёт</summary>'+
     '<p>В подбор попадают только доступные резервуары с известной пробой. Отключённые ёмкости, запасы труб и аппаратов не учитываются. Общий расчёт по разным паркам предполагает возможность перекачки. Для её проверки откройте мастер обвязки.</p>'+
     '<p>Подбор максимизирует массу партии по выбранным критериям без технологического запаса. Для добавляемых МТБЭ, толуола и ксилолов принят общий проектный лимит 10 мас. %. Требуются проверки кислорода и давления паров. Можно изменить отбор каждой партии вручную. Ноль исключает её из пробы до следующего подбора. Остатки остаются раздельными.</p>'+
     '<p>Расчётная проба позволяет оценить возможную закупку. Закрытие окна сбрасывает её. Схема меняется только при применении настроек конкретного узла. Для бензина отдельно проверьте ароматические соединения, бензол, летучесть и МОЧ, для ДТ — вязкость, вспышку и фильтруемость.</p></details></div>';
   const find=s=>dialog.querySelector(s);
-  const batch=find('#bp-batch'),program=find('#mg-program');
-  function switchPanel(many){
-    find('#bp-single').setAttribute('aria-pressed',String(!many));
-    find('#bp-many').setAttribute('aria-pressed',String(many));
-    program.hidden=!many;batch.hidden=many;
-    if(many&&!program.childElementCount)mountMultigrade(program,world,annual);
+  const tabs={single:find('#bp-batch'),many:find('#mg-program'),diesel:find('#diesel-program')};
+  let dieselMounted=false;
+  function switchPanel(active){
+    for(const [key,panel] of Object.entries(tabs)){
+      find('#bp-'+key).setAttribute('aria-pressed',String(key===active));
+      panel.hidden=key!==active;
+    }
+    if(active==='many'&&!tabs.many.childElementCount)mountMultigrade(tabs.many,world,annual);
+    if(active==='diesel'&&!dieselMounted){
+      onDiesel(tabs.diesel);
+      dieselMounted=true;
+    }
   }
-  find('#bp-single').onclick=()=>switchPanel(false);
-  find('#bp-many').onclick=()=>switchPanel(true);
+  find('#bp-diesel').hidden=!onDiesel;
+  for(const key of Object.keys(tabs))find('#bp-'+key).onclick=()=>switchPanel(key);
   const product=find('#blend-grade'),area=find('#blend-scope'),rows=find('#blend-rows'),control=find('#blend-control');
   const note=find('#blend-alert'),solve=find('#blend-solve'),full=find('#blend-all');
   product.value=grade.id;
@@ -99,13 +118,15 @@ export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onR
     chooseTanks();
   }
   function chooseTanks(){
-    lots=all.filter(l=>scope==='all'||l.groupId===scope).map(l=>({...l,taken:l.available}));
+    lots=all.filter(l=>scope==='all'||l.groupId===scope).map(l=>({...l,quality:{...l.quality},taken:l.available,
+      manual:Object.keys(coldLabels).filter(key=>l.quality[key]==null)}));
     const info=find('#blend-info');
     info.textContent=lots.length?'Задайте отбор или найдите наибольшую партию в пределах выбранных критериев.':
       'Нет доступных партий с анализом. Выберите другой парк или добавьте расчётную пробу.';
     draw();
   }
   function draw(){
+    find('#blend-cold').hidden=find('#blend-cold-method').hidden=!grade.cold;
     rows.innerHTML=lots.map((l,i)=>componentRow(l,i,grade)).join('');
     full.disabled=solve.disabled=!lots.length;
     assess();
@@ -120,7 +141,9 @@ export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onR
     if(grade.family==='diesel'){
       const blend=group.dieselStrategy==='blend';
       control.innerHTML='<div><h3>Парк ДТ · '+esc(scope)+' · '+(blend?'Смешение':'Раздельная отгрузка')+'</h3>'+
-        '<p>Режим действует только на реальные партии РВС-А и РВС-Б. Дозатор рассчитывает пропорции заново по доступной подаче. Расчётные пробы и ручной отбор в парк не передаются.</p></div>'+
+        '<p>Дозатор РВС-А и РВС-Б подбирает пропорции по сере, плотности и ЦЧ дорожного ДТ. '+
+        (grade.cold?'Сезонный выпуск и режим депарафинизации настраиваются в «Программе ДТ». ':'')+
+        'Расчётные пробы и ручной отбор в парк не передаются.</p></div>'+
         '<button type="button" id="blend-strategy">'+(blend?'Разделить отгрузку':'Включить смешение ДТ')+'</button>';
       find('#blend-strategy').onclick=()=>apply(()=>onStrategy(group.id,blend?'separate':'blend'));
     }else{
@@ -155,7 +178,7 @@ export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onR
   product.onchange=()=>{
     const prior=grade;
     grade=blendGrades.find(g=>g.id===product.value);
-    if(prior.family===grade.family)assess();
+    if(prior.family===grade.family)draw();
     else {scope=groupId;refreshScope();}
   };
   area.onchange=()=>{scope=area.value;chooseTanks();};
@@ -174,10 +197,12 @@ export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onR
   rows.oninput=e=>{
     const field=e.target.dataset.value;
     if(!field)return;
-    const l=lots[Number(e.target.closest('[data-component]').dataset.component)],v=parse(e.target.value);
+    const l=lots[Number(e.target.closest('[data-component]').dataset.component)];
+    const text=e.target.value.trim().replace('−','-'),v=parse(text);
     if(field==='s')l.quality.sulfurWtPct=v/10000;
     if(field==='d')l.quality.densityKgM3=v;
     if(field==='index')l.quality[grade.index]=v;
+    if(coldLabels[field])l.quality[field]=text?v:null;
     if(field==='available'){
       if(!Number.isFinite(l.taken)||l.taken===l.available||l.taken>v){
         l.taken=v;e.target.closest('[data-component]').querySelector('[data-value=taken]').value=inputNumber(v);
@@ -193,11 +218,14 @@ export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onR
       const plan=optimizeBlend(grade.id,lots);
       plan.portions.forEach((p,i)=>lots[i].taken=p.taken);
       draw();
-      note.textContent=plan.total?'Максимальная партия по запасам и качеству · '+fmt(plan.total)+' т.':
-        'Из этих партий нельзя получить выбранную марку в пределах выбранных критериев.';
+      const skipped=plan.incomplete?'Без полного анализа пропущено партий · '+plan.incomplete+'. ':'';
+      note.textContent=skipped+(plan.total?'Максимальная партия по запасам и качеству · '+fmt(plan.total)+' т.':
+        plan.incomplete?'Добавьте недостающие температуры и повторите подбор.':
+          'Из этих партий нельзя получить выбранную марку в пределах выбранных критериев.');
     }catch(error){note.textContent=error.message;}
   };
   refreshScope();
+  if(diesel&&onDiesel)switchPanel('diesel');
   dialog.returnValue='cancel';
   dialog.addEventListener('close',()=>{dialog.replaceChildren();if(action)action();},{once:true});
   openDialog(dialog);

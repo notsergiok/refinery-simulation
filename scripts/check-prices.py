@@ -29,7 +29,8 @@ def check(page, url):
     assert 'млн $' in total and '₽' not in total
     click('#capital-panel summary')
     assert loc('#capital-panel li').count()>=10
-    assert 'т/ч' in loc('#capital-panel li').first.inner_text()
+    assert 'ттг' in loc('#capital-panel li').first.inner_text()
+    assert 'степень' not in loc('#capital-panel').inner_text() and 'коэффициент площадки' not in loc('#capital-panel').inner_text()
     for width in [320,390,501,640,740,900,1024,1360,1600]:
         page.set_viewport_size({'width':width,'height':830})
         excess = page.evaluate("""()=>[...document.querySelectorAll(

@@ -16,7 +16,7 @@ def check(page, url, image):
     sign_in(page)
     loc = page.locator
     expect(loc('#map-run-state')).to_have_attribute('data-state','ready',timeout=160000)
-    page.click('#inspect-study')
+    page.click('#balance-tab')
     page.click('.thermal-panel > summary')
     level=loc('[data-ledger-level]')
     for period in ['day','week','month','year']:

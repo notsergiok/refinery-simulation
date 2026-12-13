@@ -3,6 +3,7 @@ import {crudeCatalog} from './model/assays.mjs';
 import {referenceGradeIds,referenceGrade,gradeDeviations} from './reference-products.mjs';
 import {boundaryCategory} from './game-boundary-view.mjs';
 import {fuelBalance} from './fuel-balance.mjs';
+import {DAY_SECONDS} from './game-ledger.mjs';
 
 const residues=[M.atmosphericResidue,M.vacuumResidue,M.visResidue,M.bunkerFuel];
 const inventory=new Set(['crude','motor','aviation','products','intermediate','chemical','lpg','gas','hydrogen','sulfur']);
@@ -41,6 +42,19 @@ function shipments(sales){
     a.material-b.material||b.tonnes-a.tonnes);
 }
 
+function scheduledStops(world,r){
+  const plan=world.dieselPlan,stops=new Set();
+  if(!world.reference?.seasonalCapacity||!plan||!(r.end>r.start))return stops;
+  const seconds=DAY_SECONDS*30,months=[];
+  for(let i=Math.floor(r.start/seconds);i*seconds<r.end;i++)months.push(1+i%12);
+  const cold=months.some(m=>plan.months.includes(m));
+  for(const id of ['winter','arctic'])if(!cold||!plan[id+'T'])stops.add('train:blend-'+id);
+  if(stops.size===2)stops.add('train:winter');
+  const summer=world.dieselCampaign?.summerMonths;
+  if(summer&&!months.some(m=>summer.includes(m)))stops.add('train:blend-summer');
+  return stops;
+}
+
 export function siteSummary(world,r){
   const rows=new Map(r.materials.map(m=>[m.material,m]));
   const value=(m,k)=>rows.get(m)?.[k]??0;
@@ -65,17 +79,20 @@ export function siteSummary(world,r){
   }));
   const trains=new Set(world.nodes.filter(n=>n.recipe).map(n=>n.groupId));
   const groups=world.groups.filter(g=>trains.has(g.id)&&!g.qualitative&&g.type!=='design');
-  const idle=covered?groups.filter(g=>!active.has(g.id)):null;
+  const stops=scheduledStops(world,r);
+  const inactive=covered?groups.filter(g=>!active.has(g.id)):null;
+  const idle=inactive?.filter(g=>!stops.has(g.type))??null;
+  const plannedIdle=inactive?.filter(g=>stops.has(g.type))??[];
   const products=shipments(r.sales??[]);
   const named=new Set(products.filter(p=>p.id).map(p=>p.id));
   const expected=['island','grid'].includes(world.reference?.mode)?referenceGradeIds:[];
-  const missing=expected.filter(id=>!named.has(id));
+  const missing=expected.filter(id=>!named.has(id)&&!stops.has('train:blend-'+id));
   const energy=r.energy?.incomplete?null:r.energy;
   const mwh=x=>Number.isFinite(x)?x/1000:null;
   const net=energy?.netElectricityKWh;
   // Eliminate only arithmetic cancellation of near-identical grid readings.
   const netMWh=Number.isFinite(net)?(Math.abs(net)<1e-10*Math.max(1,energy.electricityKWh??0)?0:net/1000):null;
-  return {depth,crude,loss,soldResidue,growth,covered,inlets,groups:groups.length,idle,products,missing,
+  return {depth,crude,loss,soldResidue,growth,covered,inlets,groups:groups.length,idle,plannedIdle,products,missing,
     consumed:value(M.crude,'consumed'),methane:value(M.methane,'received'),hydrogen:value(M.hydrogen,'sold'),
     steamBought:steam('received'),steamSold:steam('sold'),steamMade:steam('produced'),
     boughtH2:value(M.hydrogen,'received'),madeH2:value(M.hydrogen,'produced'),
@@ -113,7 +130,7 @@ export function attachSiteSummary(parent,{el,unit,pct,compactQuantity,table,repl
     if(local){draw=null;return;}
     const a=siteSummary(world,r);
     const continuous=(r.studyBasis??world.studyBasis)==='continuous';
-    const quantity=a.idle&&a.groups?(a.groups-a.idle.length)+' / '+a.groups:'—';
+    const quantity=a.idle&&a.groups?(a.groups-a.idle.length-a.plannedIdle.length)+' / '+a.groups:'—';
     const incomplete=a.growth.length||!a.consumed||!a.products.length||a.missing.length||a.products.some(p=>p.unchecked);
     stats.replaceChildren(
       metric('Расчётная глубина',a.depth==null?'—':pct(a.depth)+' %'+(incomplete?' *':''),incomplete),
@@ -126,6 +143,7 @@ export function attachSiteSummary(parent,{el,unit,pct,compactQuantity,table,repl
       note.textContent=(continuous?'Стационарный режим без холодного пуска и заполнения резервуарных парков. ':'')+
         'Расчётная глубина за период = 100 × [1 − (проданные атмосферный остаток, гудрон, остаток висбрекинга и судовое топливо ('+
         compact(a.soldResidue)+') + отведённые и проданные потери ('+compact(a.loss)+')) / приём нефти и конденсата ('+compact(a.crude)+')]. Оценка по отгрузке без поправки на изменение запасов. Может отличаться от нормативной глубины.';
+      if(a.plannedIdle.length)note.textContent+=' Вне программы периода — '+a.plannedIdle.map(g=>g.label).join(', ')+'.';
       const warnings=[];
       if(!a.crude)warnings.push('Без поступления сырья глубина не определяется.');
       if(a.crude&&!a.consumed)warnings.push('Расход сырой нефти в процессах не зарегистрирован.');

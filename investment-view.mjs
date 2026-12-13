@@ -1,7 +1,8 @@
+import {projectStages} from './investment-phasing.mjs';
 import {periodReport} from './game-ledger.mjs';
 import {constructionRate,plantEstimate,formatUsdMillion} from './construction.mjs';
 import {investmentBase,investmentBaseYear,investmentDefaults,investmentLabels,investmentMacro,
-  investmentModes,investmentProjection,investmentRanges,investmentSettings} from './investment.mjs';
+  investmentModes,investmentPeriods,investmentProjection,investmentRanges,investmentSettings} from './investment.mjs';
 
 const currency=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
 const mass=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
@@ -17,7 +18,7 @@ const field=(key,label)=>{
   if(capitalKeys.includes(key))return '<label>'+label+'<input id="inv-'+key+'" type="text" inputmode="decimal" required></label>';
   const [min,max]=investmentRanges[key];
   return '<label>'+label+'<input id="inv-'+key+'" type="number" required min="'+min+'" max="'+max+
-    '" step="'+(key==='term'?'1':'any')+'" inputmode="'+(key==='term'?'numeric':'decimal')+'"></label>';
+    '" step="'+(investmentPeriods.has(key)?'1':'any')+'" inputmode="'+(investmentPeriods.has(key)?'numeric':'decimal')+'"></label>';
 };
 function table(head,rows){
   return '<div class="iv-scroll" tabindex="0"><table><thead><tr>'+head.map(h=>'<th scope="col">'+h+'</th>').join('')+
@@ -29,47 +30,93 @@ function macroTable(){
     investmentMacro.map(r=>[r.year,currency.format(r.brent),currency.format(r.diesel),currency.format(r.gasoline),
       pct(r.gdpGrowth),pct(r.inflation),pct(r.treasury)]));
 }
-function chart(schedule,capex){
-  const values=[-capex||0,...schedule.map(r=>r.cumulative/1e9)];
-  const max=Math.max(0,...values),min=Math.min(0,...values),span=max-min||1;
+const dateAt=m=>String(1+m%12).padStart(2,'0')+'.'+(investmentBaseYear+Math.floor(m/12));
+const dollars=n=>formatUsdMillion(n,{unit:true});
+function spendChart({phasing:{months,duration,stages},initialRub},pricing){
+  const total=initialRub/1e6/pricing.rubPerUsd;
+  const peak=Math.max(...months.map(m=>m.total));
+  const x=m=>64+476*m/duration,y=f=>112-102*f/peak;
+  const barWidth=476/duration;
+  const bars=months.map((row,i)=>{
+    let base=0;
+    const parts=stages.filter(stage=>row[stage.key]>0).map(({key})=>{
+      const bottom=y(base);
+      base+=row[key];
+      return '<rect class="iv-'+key+'" x="'+x(i)+'" y="'+y(base)+'" width="'+barWidth+'" height="'+(bottom-y(base))+'"/>';
+    });
+    const amount=total>0?dollars(row.total*total):pct(100*row.total);
+    return '<g><title>'+dateAt(i)+' · '+amount+'</title>'+parts.join('')+'</g>';
+  });
+  const grid=months.map((m,i)=>i&&i%12===0?'<path d="M'+x(i)+' 8V112" stroke="#39536d" stroke-dasharray="2 3"/>':'');
+  const label=total>0?formatUsdMillion(peak*total):pct(100*peak);
+  const legend=stages.filter(s=>s.months).map(s=>
+    '<div title="'+s.title+'"><span><i class="iv-'+s.key+'"></i>'+s.name+'</span><span>'+dateAt(s.start)+' – '+dateAt(s.start+s.months-1)+
+    '</span><span>'+pct(s.share*100)+'</span></div>');
+  return '<p class="iv-section">Эпюра затрат · '+(total>0?'млн $ в месяц':'доля сметы в месяц')+'</p>'+
+    '<svg id="inv-plot" viewBox="0 0 558 136" role="img" aria-label="Распределение сметы за '+duration+' мес.">'+
+    '<path stroke="#39536d" d="M64 10H540 M64 112H540"/>'+grid.join('')+bars.join('')+
+    '<text x="57" y="15" text-anchor="end">'+label+'</text><text x="57" y="115" text-anchor="end">0</text>'+
+    '<text x="64" y="131">'+dateAt(0)+'</text><text x="540" y="131" text-anchor="end">'+dateAt(duration-1)+'</text></svg>'+
+    '<div class="iv-legend">'+legend.join('')+'</div>';
+}
+function chart(schedule){
+  const values=[0,...schedule.map(r=>r.cumulative/1e9)];
+  const max=Math.max(...values),min=Math.min(...values),span=max-min||1;
   const x=i=>64+476*i/schedule.length,y=n=>10+98*(max-n)/span;
   const points=values.map((n,i)=>x(i)+','+y(n)).join(' ');
   const marks=[max,min].filter((n,i)=>!i||n!==max);
-  const year=investmentBaseYear;
   const tick=n=>Math.abs(n)>=10000?n.toExponential(1).replace('.',','):mass.format(n);
   return '<svg viewBox="0 0 558 134" role="img" aria-label="Дисконтированный поток нарастающим итогом, млрд рублей">'+
     '<path d="M64 '+y(0)+'H540" stroke="#526780" stroke-dasharray="4 4"/>'+
     marks.map(n=>'<text x="57" y="'+(y(n)+4)+'" text-anchor="end">'+tick(n)+'</text>').join('')+
     '<polyline fill="none" stroke="currentColor" stroke-width="2" points="'+points+'"/>'+
-    values.map((n,i)=>'<circle cx="'+x(i)+'" cy="'+y(n)+'" r="3" fill="'+(n<0?'var(--danger)':'currentColor')+
-      '"><title>'+ (year+i)+' · '+currency.format(n)+' млрд ₽</title></circle>').join('')+
-    '<text x="64" y="131">'+year+'</text><text x="540" y="131" text-anchor="end">'+(year+schedule.length)+'</text></svg>';
+    schedule.map((r,i)=>'<circle cx="'+x(i+1)+'" cy="'+y(values[i+1])+'" r="3" fill="'+(r.cumulative<0?'var(--danger)':'currentColor')+
+      '"><title>'+r.year+' · '+rub(r.cumulative)+' млрд ₽</title></circle>').join('')+
+    '<text x="64" y="131">'+investmentBaseYear+'</text><text x="540" y="131" text-anchor="end">'+schedule.at(-1).year+'</text></svg>';
 }
 function summary(result,base,pricing){
-  const {settings,schedule,npv,payback,initialRub}=result;
-  const fixed=investmentProjection(base,{...settings,mode:'flat'},pricing);
-  return '<div class="iv-kpis"><div><span>'+(initialRub===0?'PV до начальных вложений':'NPV до налогов')+
-    '</span><strong id="inv-npv" '+(npv<0?'class="iv-loss"':'')+'>'+rub(npv)+'</strong></div>'+
-    '<div><span>При ценах проекта</span><strong>'+rub(fixed.npv)+'</strong></div>'+
-    '<div><span>Диск. окупаемость</span><strong>'+(!initialRub?'Без CAPEX':payback?
-      payback+' г.':'За горизонтом')+'</strong></div></div>'+
-    '<p>Накопленный дисконтированный поток · млрд ₽</p>'+chart(schedule,initialRub/1e9);
+  const {settings,schedule,phasing,npv,pi,payback,simplePayback,initialRub}=result;
+  const fixed=settings.mode==='flat'?result:investmentProjection(base,{...settings,mode:'flat'},pricing);
+  function years(elapsed){
+    if(!initialRub)return 'Без CAPEX';
+    if(elapsed===null)return 'За горизонтом';
+    const m=Math.round(elapsed*12),y=Math.floor(m/12);
+    return [y?y+' г.':'',m%12?m%12+' мес.':''].filter(Boolean).join(' ');
+  }
+  const kpi=(label,key,value,loss=false)=>'<div><span>'+label+'</span><strong id="inv-'+key+'" '+
+    (loss?'class="iv-loss"':'')+'>'+value+'</strong></div>';
+  const launch=phasing.duration,finish=launch+settings.term*12-1;
+  return '<div class="iv-kpis">'+kpi('NPV, млрд ₽','npv',rub(npv),npv<0)+
+    kpi('Индекс PI','pi',pi===null?'—':currency.format(pi),pi!==null&&pi<1)+
+    kpi('Окупаемость','payback',years(simplePayback))+
+    kpi('Диск. окупаемость','discounted-payback',years(payback))+'</div>'+
+    '<p>Оба срока от начала ТЭО. NPV при ценах проекта · '+rub(fixed.npv)+' млрд ₽.</p>'+
+    '<div id="inv-period"><span>До пуска <b id="inv-duration">'+launch+' мес.</b></span>'+
+    '<span>Работа НПЗ <b>'+dateAt(launch)+' – '+dateAt(finish)+'</b></span></div>'+
+    spendChart(result,pricing)+'<p class="iv-section">Накопленный дисконтированный поток · млрд ₽</p>'+chart(schedule)+
+    (settings.mode==='aeo'&&schedule.at(-1).year>2050?'<p>После 2050 года сохранены последние реальные цены EIA.</p>':'');
 }
 function projectionTables(result,base,pricing){
-  const {schedule,exposure,initialRub,settings}=result;
-  const annual=capitalText('sustaining',settings,pricing);
-  const start=rub(-initialRub||0);
-  const rows=[['2026 · старт','—','—','—',capitalText('capex',settings,pricing),start,start,start]];
-  for(const r of schedule)rows.push([r.year,rub(r.revenue),rub(r.purchases),rub(r.operating),annual,
-    rub(r.flow),rub(r.discounted),rub(r.cumulative)]);
+  const {schedule,exposure,phasing,initialRub}=result;
+  const usd=rub=>rub?formatUsdMillion(rub/1e6/pricing.rubPerUsd):'—';
+  const rows=schedule.map(r=>[r.year,r.operatingMonths,rub(r.revenue),rub(r.purchases),rub(r.operating),
+    usd(r.buildRub),usd(r.renewalRub),usd(r.sustainingRub),rub(r.flow),mass.format(r.discountPower),
+    rub(r.discounted),rub(r.cumulative)]);
+  let accumulated=0;
+  const months=phasing.months.map((m,i)=>{
+    accumulated+=m.total;
+    return [dateAt(i),...projectStages.map(s=>usd(m[s.key]*initialRub)),usd(m.total*initialRub),usd(accumulated*initialRub)];
+  });
   return [
-    table(['Год','Продажи','Закупки','OPEX','Вложения, млн $','Поток','Диск. поток','Накоплено'],rows),
+    table(['Год','Работа, мес.','Продажи','Закупки','OPEX','Смета, млн $','Восст., млн $','Доп., млн $',
+      'Поток','Степень','Диск. поток','Накоплено'],rows),
     table(['Группа','Ввоз, т','Сбыт, т','Закупки','Продажи','Индекс '+schedule.at(-1).year,'Эффект +1 %'],
       Object.entries(investmentLabels).map(([key,label])=>{
         const b=base.basket[key];
         return [label,mass.format(b.received),mass.format(b.sold),rub(b.purchases),rub(b.revenue),
           pct(schedule.at(-1).indexes[key]*100),rub(exposure[key]*.01)];
       })),
+    table(['Месяц',...projectStages.map(s=>s.name),'За месяц','Накоплено'],months),
   ];
 }
 function content(){
@@ -86,13 +133,17 @@ function content(){
           <label>Динамика цен<select id="inv-mode">${options}</select></label>
           <p id="inv-estimate"></p>
           <label>Начальные вложения<select id="inv-source">
-            <option value="manual">Указать вручную</option>
             <option value="plant">По смете схемы</option>
+            <option value="manual">Указать вручную</option>
           </select></label>
           <div class="iv-inputs">
-            ${field('term','Горизонт, лет')}${field('discount','Реальная ставка, %')}
-            ${field('capex','Вложения, млн $')}${field('sustaining','Реинвест., млн $/год')}
+            ${field('term','Работа НПЗ, лет')}${field('discount','Реальная ставка, %')}
+            ${field('capex','Вложения, млн $')}${field('sustaining','Доп. вложения, млн $/год')}
           </div>
+          <p class="iv-section">Этапы проекта · месяцы</p>
+          <div class="iv-inputs">${projectStages.map(s=>field(s.key,s.name)).join('')}</div>
+          <p>После ТЭО и ПД/РД одновременно начинаются стройка и поставка ОДЦИ. Пуск после завершения обеих.</p>
+          <p>Восстановление фондов · 2 % сметы каждые 4 года работы, сверх дополнительных вложений.</p>
           <div id="inv-rates" hidden>
             <p>Реальный рост, % в год</p><div class="iv-inputs">${rates}</div>
           </div>
@@ -101,14 +152,26 @@ function content(){
           <span id="inv-status" role="status"></span>
         </section>
         <section class="iv-panel">
-          <h3>Оценка до налогов · млрд ₽</h3>
+          <h3>До налогов · реальные цены 2026 года</h3>
           <div id="inv-summary"></div>
         </section>
       </div>
       <p>Каждый год повторяет объёмы и структуру продаж за 360 суток. Начальные вложения в ценах 2026 года учитываются один раз.
         Смета обновляется вместе со схемой. В расчёт входят суммы до округления.
         Налоги, финансирование, оборотный капитал и ликвидационная стоимость исключены.</p>
-      <details open><summary>Денежные потоки · млрд ₽, вложения · млн $</summary><div id="inv-cash"></div></details>
+      <details><summary>Этапы и затраты по месяцам · млн $</summary>
+        <p>ТЭО — технико-экономическое обоснование. ПД/РД — проектная и рабочая документация.
+        ОДЦИ — оборудование длительного цикла изготовления. Срок 0 переносит долю этапа в строительство.</p>
+        <p>На ТЭО принято 1 % сметы. Из остатка 9 % идут на проектирование, 52 % на закупки и 39 % на стройку.
+        ОДЦИ занимают 40 % закупок по допущению модели. Прочие закупки учтены вместе со стройкой.
+        <a href="https://github.com/notsergiok/refinery-simulation/blob/main/docs/investment.md" rel="noopener noreferrer" target="_blank">Методика и источники ↗</a></p>
+        <div id="inv-months"></div>
+      </details>
+      <details open><summary>Денежные потоки · млрд ₽, вложения · млн $</summary>
+        <p>Потоки дисконтируются на середину каждого года, начиная со степени 0,5.
+        PI делит приведённую операционную маржу на приведённые вложения, включая восстановление и дополнительные инвестиции.</p>
+        <div id="inv-cash"></div>
+      </details>
       <details><summary>Корзина продуктов и чувствительность · млрд ₽</summary>
         <p>Закупки и продажи из годового отчёта с учётом скидок за качество. Индексы относительно 2026 года.
           Последний столбец показывает изменение текущей стоимости при увеличении всех цен группы на 1 % с 2027 года, включая закупки.</p>
@@ -175,14 +238,16 @@ export function openInvestment(study,openDialog,{world,settings,onSave}={}){
       }
       scenario=investmentProjection(base,fields,pricing);
       find('summary').innerHTML=summary(scenario,base,pricing);
-      const [cash,basket]=projectionTables(scenario,base,pricing);
+      const [cash,basket,months]=projectionTables(scenario,base,pricing);
       find('cash').innerHTML=cash;
+      find('months').innerHTML=months;
       find('basket').innerHTML=basket;
       button.disabled=false;
     }catch{
       scenario=null;
-      find('summary').textContent='Проверьте значения. Горизонт от 1 до 24 целых лет, ставка от 0 до 100 %, вложения от 0 млн $, темп роста от −50 до 50 %.';
+      find('summary').textContent='Проверьте значения. ТЭО и ПД/РД от 0 до 120 мес., стройка от 1 до 240 мес., ОДЦИ от 0 до 240 мес. Работа НПЗ от 1 до 24 полных лет. Ставка до 100 %, темп роста от −50 до 50 %.';
       find('cash').replaceChildren();
+      find('months').replaceChildren();
       find('basket').replaceChildren();
     }
   }

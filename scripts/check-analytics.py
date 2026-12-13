@@ -143,6 +143,7 @@ def check(page, user, references):
     expect(loc('#price-result')).to_have_text(result)
     click('#price-investment')
     npv = loc('#inv-npv').inner_text()
+    loc('#inv-source').select_option('manual')
     loc('#inv-capex').fill('250')
     expect(loc('#inv-npv')).not_to_have_text(npv)
     click('#investment-dialog [value=cancel]')

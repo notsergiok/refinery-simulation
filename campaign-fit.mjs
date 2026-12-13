@@ -1,3 +1,5 @@
+import {M} from './scenario-data.mjs';
+
 function norm(row){
   let sum=0;
   for(let i=0;i<row.length;i++)sum+=row[i]*row[i];
@@ -32,7 +34,14 @@ export function fitToCapacity(columns,period) {
   const rows=new Map();
   // Weight setpoint-controlled purchasing and primary throughput more strongly
   // than the phase-dependent purge measured in a short cycle.
-  const weights=columns.map(c=>c.recipe?.distillation || c.node?.process==='source' && !c.node.control ? 64 : 1);
+  const weights=columns.map(c=>{
+    const metered=c.node?.process==='source'&&!c.node.control;
+    // A crude inlet at its exact setpoint for the entire interval is observed more
+    // reliably than transitional sales or a purge after a grade change.
+    // Unconstrained observations remain soft even at full throughput.
+    if(metered&&c.m===M.crude&&Math.abs(c.amount-c.limit*period)<=1e-8*c.amount)return 1024;
+    return c.recipe?.distillation||metered?64:1;
+  });
   const ceiling=columns.map((c,i)=>c.limit==null ? Infinity : c.limit*period*weights[i]/c.amount);
   for(const [j,c] of columns.entries())for(const [key,factor] of c.terms){
     if(!rows.has(key))rows.set(key,new Float64Array(columns.length));

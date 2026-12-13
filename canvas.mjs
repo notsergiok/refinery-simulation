@@ -3,7 +3,8 @@ import { drawEquipment, equipmentArtKey } from './sprites.mjs';
 import { drawMiniature, miniatureFamily } from './map-miniatures.mjs';
 import { GROUP_TYPES } from './plant.mjs';
 import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
-import { layoutPipes } from './pipe-routing.mjs';
+import { layoutPipes, visiblePipeRoutes } from './pipe-routing.mjs';
+import { hiddenUtilities } from './map-streams.mjs';
 import { offsiteFrames } from './offsite-layout.mjs';
 import { relocationIssue } from './group-relocation.mjs';
 import { bindMapInput } from './map-input.mjs';
@@ -123,6 +124,8 @@ export function createScene(canvas,world,handlers={}) {
   }
   const sprites = new Map(), byId = new Map();
   let routes=new Map(), lastEdges=[], lastNodes=[], previousGroups=[], fitScale=1, placement=null, placementSprites=[];
+  let allRoutes=routes, hidden=null;
+  const isObjectVisible=id=>!hidden?.has(id);
   let locations=[], endpoints=[], lotBounds=[], routingMode;
   let width = 0, height = 0, ratio = 1;
   let cx=0, cy=0, scale=1, autoFit=true, mode='select', selected=null;
@@ -152,10 +155,11 @@ export function createScene(canvas,world,handlers={}) {
   }
 
   function frameAll(id=null) {
+    updateRoutes();
+    if(!isObjectVisible(id))return false;
     const group=(world.groups || []).find(g=>g.id===id);
     const node=world.nodes.find(n=>n.id===id);
     const edge=world.edges.find(e=>e.id===id);
-    updateRoutes();
     let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
     function include(left,top,right,bottom) {
       x0=Math.min(x0,left); y0=Math.min(y0,top);
@@ -166,6 +170,7 @@ export function createScene(canvas,world,handlers={}) {
       if (!id || g===group) include(g.x-g.width/2,g.y-g.height/2,g.x+g.width/2,g.y+g.height/2);
     }
     for (const n of world.nodes) {
+      if (!isObjectVisible(n.id))continue;
       if (!id || n===node || n.groupId===id || n.id===edge?.from || n.id===edge?.to) {
         include(n.x-70,n.y-89,n.x+70,n.y+50);
       }
@@ -223,22 +228,51 @@ export function createScene(canvas,world,handlers={}) {
     lotBounds=groups.flatMap(g=>[g.x,g.y,g.width,g.height]);
     byId.clear();
     for(const n of world.nodes) byId.set(n.id,n);
-    if(same)return;
+    if(same){
+      if(hidden)filterRoutes();
+      return;
+    }
     // Keep worker geometry reusable: crossing gaps and browser Path2D objects
     // belong to this canvas, not to the result shown in the layout comparison.
-    routes=precomputed ? new Map(Array.from(precomputed,([id,r])=>[id,{...r,spans:r.spans.map(s=>({...s}))}])) : layoutPipes(world);
-    markUnderpasses(routes);
-    for(const route of routes.values()) {
+    allRoutes=precomputed ? new Map(Array.from(precomputed,([id,r])=>[id,{...r,spans:r.spans.map(s=>({...s}))}])) : layoutPipes(world);
+    preparePaths(allRoutes);
+    routes=allRoutes;
+    if(hidden)filterRoutes(true);
+    sceneDirty=true;
+    return true;
+  }
+
+  function preparePaths(paths) {
+    markUnderpasses(paths);
+    for(const route of paths.values()) {
       route.path=new Path2D();
       route.points.forEach(([x,y],i)=>i ? route.path.lineTo(x,y) : route.path.moveTo(x,y));
     }
-    sceneDirty=true;
-    return true;
+  }
+
+  function filterRoutes(force=false) {
+    const next=hiddenUtilities(world);
+    if(!force && next.size===hidden.size && [...next].every(id=>hidden.has(id)))return;
+    hidden=next;
+    routes=hidden.size?visiblePipeRoutes(allRoutes,hidden):allRoutes;
+    if(routes!==allRoutes)preparePaths(routes);
+    if(hidden.has(focusId)){focusId=null;autoFit=false;}
+    if(hidden.has(selected))selected=null;
+    if(hidden.has(hover?.edge)||hidden.has(hover?.node))hover=null;
+  }
+
+  function setUtilitiesVisible(visible) {
+    if(visible===!hidden)return;
+    updateRoutes();
+    if(visible){hidden=null;routes=allRoutes;}
+    else filterRoutes(true);
+    invalidate();
   }
 
   function pick(p) {
     for (let i=world.nodes.length-1;i>=0;i--) {
       const n=world.nodes[i];
+      if (!isObjectVisible(n.id))continue;
       if (isPort(n)) {
         if (Math.abs(p.x-n.x)<30 && p.y>n.y-16 && p.y<n.y+38) return {node:n.id};
         continue;
@@ -515,7 +549,7 @@ export function createScene(canvas,world,handlers={}) {
       if(route){ctx.strokeStyle=pipeInk(edge);ctx.stroke(route.path);}
     }
     ctx.globalAlpha=.93;
-    for(const n of world.nodes)if(n.groupId===g.id) {
+    for(const n of world.nodes)if(n.groupId===g.id && isObjectVisible(n.id)) {
       const kind=equipmentArtKey(n),mini=scale<.39 && miniatureFamily(kind);
       const size=mini?miniatureSize():1;
       ctx.drawImage(tile(mini || kind,!!mini),n.x+LEFT*size,n.y+TOP*size,WIDTH*size,HEIGHT*size);
@@ -549,7 +583,7 @@ export function createScene(canvas,world,handlers={}) {
     const offGroups=new Set(groups.filter(g=>!effectiveGroupOnline(world,g)).map(g=>g.id));
     const offNodes=new Set(world.nodes.filter(n=>n.online===false || offGroups.has(n.groupId)).map(n=>n.id));
     const teaching=new Set(visibleGroups.filter(g=>g.showProcess).map(g=>g.id));
-    const calloutPipe=world.edges.find(e=>e.id===selected) || world.edges.find(e=>e.id===hover?.edge);
+    const calloutPipe=world.edges.find(e=>e.id===selected && routes.has(e.id)) || world.edges.find(e=>e.id===hover?.edge && routes.has(e.id));
     const pipes=[], units=[], gauges=[];
     const occluders=[],obstacles=[];
     const screenX=x=>(x-cx)*scale+width/2,screenY=y=>(y-cy)*scale+height/2;
@@ -576,7 +610,7 @@ export function createScene(canvas,world,handlers={}) {
     }
     ctx=art;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);worldTransform(ctx,ratio);
     for(const n of world.nodes) {
-      if(n.x-83>x1 || n.x+83<x0 || n.y-132>y1 || n.y+55<y0) continue;
+      if(!isObjectVisible(n.id) || n.x-83>x1 || n.x+83<x0 || n.y-132>y1 || n.y+55<y0) continue;
       const kind=equipmentArtKey(n),chosen=n.id===selected,idle=offNodes.has(n.id);
       const cutaway=!isPort(n) && !n.offsiteId && kind!=='offsite' &&
         (chosen || scale>=.62 || (n.groupId===selected && scale>.26));
@@ -893,7 +927,7 @@ export function createScene(canvas,world,handlers={}) {
   window.addEventListener('resize',onResize);
   updateSize();
   return {
-    draw,invalidate,setRenderBudget,
+    draw,invalidate,setRenderBudget,setUtilitiesVisible,isObjectVisible,
     getRenderStats() {return {...stats,compact:layers.compact,pixelRatio:ratio,flowPixelRatio:dynamicRatio,selectedPixelRatio:detailLayer.ratio};},
     replaceSnapshot(nextWorld) {
       // A forecast can replace all model objects while the operator is panning

@@ -29,7 +29,13 @@ export function mountGameAdvisor(container,world,options={}){
   bar.append(refresh,status);
   const output=element('div');output.dataset.advisorResults='';
   const note=element('p');note.className='advisor-note';
-  box.append(element('style',css),head,bar,output,note);container.replaceChildren(box);
+  const intro=element('p','Здесь видны недостающие связи и варианты переработки доступного сырья. Проверьте предложение перед строительством.');
+  if(options.onDiesel){
+    const diesel=element('button','Задать выпуск зимнего и арктического ДТ');
+    diesel.type='button';diesel.onclick=options.onDiesel;
+    intro.append(element('br'),diesel);
+  }
+  box.append(element('style',css),head,intro,bar,output,note);container.replaceChildren(box);
   let pending=null;
   function routeIsValid(a){
     return connectionOptions(world,a.from,a.to,a.routeKind).includes(a.material);

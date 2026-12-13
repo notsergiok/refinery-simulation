@@ -73,11 +73,19 @@ def run(page, url):
     page.wait_for_function("() => document.querySelector('#workspace-menu').textContent.includes('НПЗ на реке')")
     assert page.locator('#pause').get_attribute('aria-pressed')=='false'
     click('#build-toggle')
-    click('[data-build="avt"]')
+    item = page.locator('[data-build="avt"]')
+    assert '2500ттг' in ''.join(item.inner_text().split())
+    assert item.locator('.capacity-day').evaluate('(e)=>parseFloat(getComputedStyle(e).fontSize)<parseFloat(getComputedStyle(e.parentNode).fontSize)')
+    item.click()
     click('#place-config')
     day = page.locator('#capacity-value')
     year = page.locator('#capacity-year')
     assert day.input_value() == '7500' and year.input_value() == '2500'
+    assert all('ттг' in text and 'т/сут' not in text for text in page.locator('#capacity-preset option').all_text_contents()[:-1])
+    assert page.locator('.capacity-fields input').first.get_attribute('id') == 'capacity-year'
+    assert page.evaluate('''() => parseFloat(getComputedStyle(document.querySelector('#capacity-value')).fontSize) <
+      parseFloat(getComputedStyle(document.querySelector('#capacity-year')).fontSize)''')
+    assert 'Коэффициент страны' not in label('#capacity-dialog') and 'Показатель степени' not in label('#capacity-dialog')
     page.locator('#capacity-preset').select_option(index=2)
     assert day.input_value() == '15000' and year.input_value() == '5000'
     day.fill('0')
@@ -86,16 +94,16 @@ def run(page, url):
     assert year.input_value().replace(',', '.') == '4000.5'
     year.fill('10000')
     assert day.input_value() == '30000'
-    assert 'т/сут' in label('#capacity-summary') and 'тыс. т/год' in label('#capacity-summary')
+    assert 'т/сут' in label('#capacity-summary') and 'ттг' in label('#capacity-summary')
     assert page.locator('#capacity-equipment tbody tr').count()>4 and page.locator('#capacity-confirm').is_enabled()
     click('#capacity-confirm')
     click('#place-nearby')
     click('#finish-connections')
     passport = ''.join(label('.size-passport summary').split())
-    assert '30000т/сут' in passport and '10000тыс.т/год' in passport
+    assert '30000т/сут' in passport and '10000ттг' in passport
     page.locator('.size-passport summary').click()
     assert page.locator('.size-passport tbody tr').count()>4
-    assert 'т/сут' in label('.size-passport tbody') and 'тыс. т/год' in label('.size-passport tbody')
+    assert 'т/сут' in label('.size-passport tbody') and 'ттг' in label('.size-passport tbody')
     click('[data-period-report]')
     assert page.locator('[data-ledger-level]').input_value()=='installation'
     click('#scheme-tab')

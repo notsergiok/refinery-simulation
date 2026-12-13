@@ -36,7 +36,7 @@ import { createInspectorPreview } from './inspector-preview.mjs';
 import { renderConnections, autoRouteMessage } from './connections-view.mjs';
 import { updateThermalState, thermalReadout, thermalLegendHTML } from './thermal.mjs';
 import { M } from './scenario-data.mjs';
-import {formatCapacity,formatDaily} from './capacity-units.mjs';
+import {formatCapacity,formatDaily,formatAnnual,capacityMarkup} from './capacity-units.mjs';
 import {syncDrawing} from './group-relocation.mjs';
 
 import { operatingControls, operatingReadout, sourceControl, bindSourceControl, qualityPanel, qualityReadout } from './game-inspection.mjs';
@@ -50,6 +50,9 @@ import { equipmentPassport,configureSizeDialog } from './build-sizing-view.mjs';
 import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
 import { setHeaderPriority } from './engine.mjs';
 import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, referenceSites, referenceFor, withReference, isArchivedReference, latestReference, withUpgrade } from './site-directory.mjs';
+import {copyDesign} from './annual-study.mjs';
+import {mountDiesel} from './diesel-view.mjs';
+import {installSeasonalReserve} from './reference-season.mjs';
 import {createReferenceWorld} from './reference-refinery.mjs';
 import {copyReferenceSettings} from './reference-upgrade.mjs';
 import {enter,exitProfile} from './account-access.mjs';
@@ -128,7 +131,11 @@ async function restore(site){
   return decoded;
 }
 function initialWorld(site){
-  if(referenceFor(site.template))return createReferenceWorld(site.template);
+  if(referenceFor(site.template)){
+    const reference=createReferenceWorld(site.template);
+    if(installSeasonalReserve(reference))reference.dieselPlan={winterT:2400000,arcticT:1100000,months:[1,2,3,10,11,12]};
+    return reference;
+  }
   if(site.template==='empty'){
     const empty=createEmptyWorld();
     empty.cash=1e9;
@@ -209,7 +216,11 @@ function invalidateMap(){requestFrame();}
 let programPage, disposeSankey, drawnAnnual, visiblePrices;
 let wizard=null, inspectorOpen=false, periodView=null;
 const study=createStudyView({
-  report:publish=>{publish(periodView);if(initialized)updatePlanning();},save,icon,paintIcons,
+  report:publish=>{
+    publish(periodView);
+    if(initialized)updatePlanning();
+    $('diesel-program')?.dispatchEvent(new Event('studyupdated'));
+  },save,icon,paintIcons,
   changed(){
     if(!initialized)return;
     preview.invalidate();invalidateMap();updateReadouts();
@@ -262,6 +273,16 @@ const scene=createScene($('plant'),study.view,{onNode:clickNode,onGroup:clickGro
   onZoom(scale){setText($('zoom-value'),Math.round(scale*100)+'%');}
 });
 scene.select(selected);
+const utilityButton=$('utility-toggle');
+utilityButton.onclick=()=>{
+  const visible=utilityButton.getAttribute('aria-pressed')!=='true';
+  utilityButton.setAttribute('aria-pressed',String(visible));
+  utilityButton.title=visible?'Скрыть вспомогательные потоки':'Показать вспомогательные потоки';
+  scene.setUtilitiesVisible(visible);
+  if(!scene.isObjectVisible(selected))pick(null);
+  invalidateMap();
+  toast(visible?'Показаны все потоки':'Вспомогательные потоки скрыты');
+};
 const arrangement=createLayoutControls(()=>world,(routes,keepCamera=false)=>{
   resetCommission();
   syncDrawing(world,study.view);
@@ -339,7 +360,7 @@ function setTool(next,moveId=null,requestedCapacity){
   $('place-config').hidden=!design;
   if(design){
     const tph=buildCapacity??design.defaultTph;
-    $('place-config').textContent='Мощность · '+formatDaily(tph);
+    $('place-config').innerHTML='Мощность · '+capacityMarkup(tph);
     $('place-config').title=formatCapacity(tph);
   }
   const text=$('hint-text');
@@ -572,6 +593,8 @@ function renderGroup(group) {
   const specification=GROUP_TYPES[group.type];
   const model=PROCESS_TYPES[group.type];
   return '<div class="identity"><div class="object-icon">'+icon('map')+'</div><div><h3>'+escapeText(group.label)+'</h3><div class="item-code">'+escapeText(group.id)+' · '+label+'</div></div></div>'+
+    (['diesel','train:winter','train:blend-summer','train:blend-winter','train:blend-arctic'].includes(group.type)?
+      '<div class="group-actions"><button data-diesel-program>Программа ДТ · сезон и выпуск</button></div>':'')+
     intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group,members)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button><button data-move>Переместить</button>'+connectionControls(group)+
     (group.qualitative?'':'<button data-period-report>Баланс установки</button>')+
     '<button data-remove-installation>Демонтировать установку</button></div>'+
@@ -641,6 +664,7 @@ function attachAdvisor(panel,group=null) {
     host.before(check);
   }
   mountGameAdvisor(host,world,{
+    onDiesel:()=>openBlends('diesel'),
     groupId:group?.id??null,
     measurements:()=>study.view,
     onBuild:chooseBuild,onHookup:hookup,onRepair:id=>repairOutlets(id),
@@ -665,7 +689,7 @@ let outletPlan=planOutletRepair(world);
 function updateDesignControls(){
   const sources=crudeSources(world);
   const target=sum(sources.map(n=>n.nominalRate*n.setting*3600));
-  $('intake-limit').textContent=formatDaily(target);
+  $('intake-limit').textContent=formatAnnual(target);
   $('open-intake').title='Настроить приём нефти · '+formatCapacity(target);
   $('open-intake').hidden=!sources.length;
   const repair=$('repair-outlets');
@@ -700,7 +724,7 @@ $('open-intake').onclick=()=>{
   if(!intake)return;
   if(construction)build(false);
   inspectPicked(intake.groupId??intake.id);
-  $('intake-day')?.focus();
+  $('intake-year')?.focus();
 };
 function renderAside(){
   boundariesNav();
@@ -731,6 +755,8 @@ function renderAside(){
     });
   }else if(g){
     $('aside-tag').textContent=g.offsiteId?'ОЗХ':'УСТАНОВКА';panel.innerHTML=renderGroup(g);
+    const programme=panel.querySelector('[data-diesel-program]');
+    if(programme)programme.onclick=()=>openBlends('diesel');
     panel.querySelector('[data-focus]').onclick=()=>scene.focus(g.id);
     panel.querySelector('[data-move]').onclick=()=>{
       scene.fit();setTool('move',g.id);
@@ -1227,10 +1253,34 @@ $('open-streams').onclick=()=>{
     }
   });
 };
-$('open-blends').onclick=()=>{
+$('open-blends').onclick=()=>openBlends();
+$('production').addEventListener('click',e=>{if(e.target.closest('[data-diesel-program]'))openBlends('diesel');});
+function openBlends(tab){
   pauseStudy();
   openBlendPlanner($('blend-dialog'),study.view,{
-    openDialog,groupId:selectedUnit(),annual:study.annual,
+    openDialog,groupId:selectedUnit(),annual:study.annual,diesel:tab==='diesel',
+    onDiesel:host=>mountDiesel(host,world,{
+      annual:()=>study.annual,
+      progress:()=>study.error||Math.floor(study.progress*100),
+      onBuild(){
+        $('blend-dialog').close();
+        setView('scheme');
+        chooseBuild('diesel');
+      },
+      onApply(plan,reserve){
+        const design=reserve?copyDesign(world):world;
+        if(reserve){
+          if(!installSeasonalReserve(design))throw Error('Проверьте состав схемы для расширения мощностей.');
+          delete design.productionUndo;
+          clearProductionTargets(design);
+        }
+        if(plan)design.dieselPlan=plan;
+        else delete design.dieselPlan;
+        if(reserve)replaceDesign(design,selected);
+        else {changedScene();renderAside();updateReadouts();}
+        save();
+      }
+    }),
     onStrategy:(id,strategy)=>guard(()=>{
       changeParkStrategy(world,objectById(id),strategy);
       renderAside();toast('Стратегия отгрузки ДТ изменена');
@@ -1240,7 +1290,7 @@ $('open-blends').onclick=()=>{
       toast(ratio==null?'Автоматическое дозирование бензина':'Дозирование бензина изменено');
     })
   });
-};
+}
 $('open-investment').onclick=()=>{
   pauseStudy();
   openInvestment(study,openDialog,{world,settings:world.investment,onSave:settings=>{world.investment=settings;return save();}});
@@ -1307,9 +1357,6 @@ function updatePlanning(){
 }
 $('scheme-tab').onclick=()=>setView('scheme');
 $('balance-tab').onclick=()=>{setView('balance');periodView.selectHorizon(study.horizon);};
-$('inspect-study').onclick=()=>{
-  setView('balance');periodView.selectHorizon(study.horizon);
-};
 $('pause').onclick=()=>{
   if(view!=='scheme')setView('scheme');
   settleClock();study.toggle();resetSamples();resetFps();

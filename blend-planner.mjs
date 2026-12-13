@@ -5,7 +5,7 @@ export {setBlendRatio} from './engine.mjs';
 import {M, MATERIALS} from './scenario-data.mjs';
 import {inventoryQuality,isNodeOnline} from './engine.mjs';
 import {gasolineRons} from './model/fuel-classes.mjs';
-import {assessSpecification,screeningLimits} from './model/product-standards.mjs';
+import {assessSpecification,productStandards,screeningLimits} from './model/product-standards.mjs';
 import {mixStreams,makeStream} from './model/quality.mjs';
 
 const pools={
@@ -16,14 +16,23 @@ const pools={
 // aromatics or oxygen in a preblended stream require laboratory analysis.
 const boosters=new Set(['mtbe','toluene','xylenes']);
 const boosterShare=.10;
+const coldKeys=['cfppC','cloudC'];
+const waxIndex=t=>Math.exp(t/20);
 const grades=[
   ['diesel-C','ДТ летнее К5 · сорт C','diesel'],
+  ['diesel-class-2','ДТ-З-К5 · зимнее, класс 2','diesel'],
+  ['diesel-class-4','ДТ-А-К5 · арктическое, класс 4','diesel'],
   ...gasolineRons.map(ron=>['ai-'+ron,'Бензин АИ-'+ron+'-К5','gasoline'])
 ];
-export const blendGrades=grades.map(([id,label,family])=>({
-  id,label,family,components:pools[family],limits:screeningLimits(id),
-  index:family==='diesel'?'cetane':'ron',indexName:family==='diesel'?'ЦЧ':'ИОЧ'
-}));
+export const blendGrades=grades.map(([id,label,family])=>{
+  const limits=screeningLimits(id),cold=id.startsWith('diesel-class-');
+  if(cold){
+    const {criteria}=productStandards.find(p=>p.id===id);
+    for(const key of coldKeys)limits[key]=criteria[key];
+  }
+  return {id,label,family,cold,components:pools[family],limits,
+    index:family==='diesel'?'cetane':'ron',indexName:family==='diesel'?'ЦЧ':'ИОЧ'};
+});
 const getGrade=id=>{
   const grade=blendGrades.find(g=>g.id===id);
   if(!grade)throw new RangeError('Неизвестный продукт смешения');
@@ -45,8 +54,13 @@ export function blendTanks(world,id){
       // silently substitute that assay for an unidentified historical lot.
       const assay=n.quality?.[m]&&inventoryQuality(n,m);
       if(!measured(assay,index))continue;
+      const quality={densityKgM3:assay.densityKgM3,sulfurWtPct:assay.sulfurWtPct,[index]:assay[index]};
+      if(Number.isFinite(assay.olefinsVolPct))quality.olefinsVolPct=assay.olefinsVolPct;
+      // A tank snapshot is shared between the three diesel grades. Copy
+      // recorded temperatures even when the dialog opens on summer fuel.
+      if(index==='cetane')for(const key of coldKeys)if(Number.isFinite(assay[key]))quality[key]=assay[key];
       lots.push({material:key,label:MATERIALS[m],groupId:n.groupId,nodeId:n.id,nodeKey:n.key,
-        tank:n.label,available:mass,quality:{densityKgM3:assay.densityKgM3,sulfurWtPct:assay.sulfurWtPct,[index]:assay[index],...(Number.isFinite(assay.olefinsVolPct)&&{olefinsVolPct:assay.olefinsVolPct})}});
+        tank:n.label,available:mass,quality});
     }
   }
   return lots;
@@ -62,6 +76,11 @@ function validate(grade,lots){
     }
     if(!Number.isFinite(l.available)||l.available<0)throw new RangeError('Проверьте запас каждой партии');
     if(!measured(l.quality,grade.index))throw new RangeError('Проверьте серу, плотность и '+grade.indexName+' каждой партии');
+    if(grade.cold)for(const key of coldKeys){
+      const t=l.quality[key];
+      if(t!=null&&(!Number.isFinite(t)||t<=-273.15||!Number.isFinite(waxIndex(t))))
+        throw new RangeError('Проверьте ПТФ и температуру помутнения в °C.');
+    }
   }
 }
 const sum=xs=>xs.reduce((a,b)=>a+b,0);
@@ -81,7 +100,16 @@ export function blendPlan(id,lots,amounts){
     sulfurWtPct:p.quality.sulfurWtPct,densityKgM3:p.quality.densityKgM3,[grade.index]:p.quality[grade.index]
   })));
   const sample={sulfurWtPct:pool.sulfurWtPct,densityKgM3:pool.densityKgM3,[grade.index]:pool[grade.index]};
-  const {rows}=assessSpecification(id,sample),checks=rows.filter(r=>r.value!=null);
+  // The cold-flow approximation also used in reference-products.mjs.
+  // Never infer a temperature from density, sulfur or the material name.
+  if(grade.cold){
+    const volume=sum(used.map(p=>p.taken/p.quality.densityKgM3));
+    for(const key of coldKeys)if(used.every(p=>p.quality[key]!=null)){
+      sample[key]=20*Math.log(sum(used.map(p=>p.taken/p.quality.densityKgM3/volume*waxIndex(p.quality[key]))));
+    }
+  }
+  const {rows}=assessSpecification(id,sample);
+  const checks=rows.filter(r=>r.value!=null||grade.cold&&coldKeys.includes(r.key));
   const share=sum(used.filter(p=>boosters.has(p.material)).map(p=>p.taken))/total;
   if(share)checks.push({key:'booster',value:100*share,limits:{max:100*boosterShare},
     status:share<=boosterShare+1e-10?'within':'outside'});
@@ -155,10 +183,20 @@ export function optimizeBlend(id,lots){
     assay.map(q=>min/q.densityKgM3-1),assay.map(q=>1-max/q.densityKgM3)
   ];
   if(lots.some(l=>boosters.has(l.material)))rows.push(lots.map(l=>(boosters.has(l.material)?1:0)-boosterShare));
-  const amounts=maxBatch(rows,lots.map(l=>l.available));
+  // A missing measurement bars just that lot, even if the rest of the
+  // inventory is usable. Preserve its full remaining stock in the result.
+  const supply=lots.map(l=>l.available);
+  if(grade.cold)for(const key of coldKeys){
+    const limit=waxIndex(limits[key].max);
+    rows.push(assay.map((q,i)=>{
+      if(q[key]==null){supply[i]=0;return 0;}
+      return (waxIndex(q[key])-limit)/q.densityKgM3;
+    }));
+  }
+  const amounts=maxBatch(rows,supply);
   const result=blendPlan(id,lots,amounts);
   if(result.total&&!result.passed)throw new RangeError('Погрешность на границе допуска. Проверьте пропорции вручную.');
-  return result;
+  return {...result,incomplete:lots.filter((l,i)=>l.available>0&&!supply[i]).length};
 }
 
 export function blendRatio(plan,groupId){

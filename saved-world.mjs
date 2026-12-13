@@ -1,5 +1,6 @@
 import {MATERIALS, upgradeCardGroup, validReceiptMapping, transportable} from './engine.mjs';
 
+import {dieselPlan} from './diesel-season.mjs';
 import {validEtherShare} from './scenario-recipes.mjs';
 import {setProjectPrices} from './project-prices.mjs';
 import {checkProductionTargets} from './production-controls.mjs';
@@ -29,6 +30,7 @@ export function readSavedWorld(record, scenario){
   const stock = a => Array.isArray(a) && a.length === count && a.every(nonnegative);
   const w = record.world;
   if(!w || !Array.isArray(w.nodes) || !Array.isArray(w.groups) || !Array.isArray(w.edges))return null;
+  if(w.dieselPlan!==undefined){try{w.dieselPlan=dieselPlan(w.dieselPlan);}catch{delete w.dieselPlan;}}
   const fx=w.capitalFx;
   if(fx&&(!Number.isFinite(fx.rate)||fx.rate<=0||!Number.isInteger(fx.days)||fx.days<1||fx.days>366||
     typeof fx.automatic!=='boolean'||!['bundled','cbr'].includes(fx.source)||

@@ -60,6 +60,19 @@ def run(page, url):
     press('#open-investment')
     loc('#inv-npv').wait_for()
     previous = loc('#inv-npv').inner_text()
+    expect(loc('#inv-source')).to_have_value('plant')
+    expect(loc('#inv-term')).to_have_value('20')
+    expect(loc('#inv-duration')).to_have_text('60 мес.')
+    expect(loc('#inv-pi')).to_be_visible()
+    expect(loc('#inv-payback')).to_be_visible()
+    assert loc('#inv-months tbody tr').count()==60
+    assert loc('#inv-cash tbody tr').count()==25
+    loc('#inv-delivery').fill('42')
+    expect(loc('#inv-duration')).to_have_text('66 мес.')
+    assert loc('#inv-months tbody tr').count()==66
+    assert loc('#inv-cash tbody tr').count()==26
+    assert loc('#inv-npv').inner_text()!=previous
+    loc('#inv-source').select_option('manual')
     loc('#inv-capex').fill('250')
     assert loc('#inv-npv').inner_text()!=previous
     press('#inv-save')
@@ -69,6 +82,8 @@ def run(page, url):
     sign_in(page)
     press('#open-investment')
     loc('#inv-npv').wait_for(timeout=180000)
+    expect(loc('#inv-source')).to_have_value('manual')
+    expect(loc('#inv-delivery')).to_have_value('42')
     assert float(loc('#inv-capex').input_value())==250
     press('#investment-dialog [value=cancel]')
     assert choices()==initial
@@ -115,7 +130,7 @@ def run(page, url):
     state('complete')
     assert count('routes')==0 and count('builds')==0
     press('#hookup-cancel')
-    press('#inspect-study')
+    press('#balance-tab')
     expect(loc('[data-ledger-check]')).to_have_attribute('data-state','closed')
     expect(loc('[data-heat-check]')).to_have_attribute('data-state','closed')
     assert not errors,errors

@@ -2,6 +2,7 @@
 // together, including return lines. The same solution drives the daily
 // journal, playback, prices and equipment meters. No startup stock or
 // transient is implied by these operating-day averages.
+import {referenceSeasons} from './reference-season.mjs';
 import {continuousNetwork} from './production-network.mjs';
 import {advanceLedgerTime,DAY_SECONDS,recordProcessing,recordTransaction,bindPipeHistory} from './game-ledger.mjs';
 import {postMoney} from './game-money.mjs';
@@ -12,12 +13,30 @@ import {quoteSale} from './game-market.mjs';
 
 const hours=24;
 export function continuousStudy(world){
+  const seasons=referenceSeasons(world);
+  let cold=seasons?.cold(1);
+  const solve=initial=>seasons?seasons.apply(cold,()=>continuousProgramme(world,initial)):continuousProgramme(world,initial);
+  let integrate=solve(true);
+  return ()=>{
+    const month=1+Math.floor(world.time/(30*DAY_SECONDS));
+    if(seasons&&seasons.cold(month)!==cold){
+      cold=!cold;
+      integrate=solve(false);
+    }
+    return advanceLedgerTime(world,DAY_SECONDS,integrate);
+  };
+}
+
+function continuousProgramme(world,initial){
   const {programme,net,samples,x,meters,processes}=continuousNetwork(world);
   const lines=[],stages=[],boundary=[];
   // The design is copied before solving. Establish steady hold-up before
   // taking the opening inventory, so both journal snapshots and the map
   // see the same in-service lines and the same material in transit.
   function hold(n,m,rate,q){
+    // A steady campaign changes duty, without rewriting the opening
+    // inventory, physical tonnes in the pipes or accumulated counters.
+    if(!initial){n.quality[m]=q;return;}
     const mass=rate*n.residence*(n.recipe ? .5 : 1);
     const assays=n.quality??={};
     if(n.stock[m]>0)assays[m]=mixedAssay(assays[m],n.stock[m],q,mass);
@@ -25,16 +44,18 @@ export function continuousStudy(world){
     n.stock[m]+=mass;
   }
   for(const n of world.nodes){
-    n.stock.fill(0);
-    n.finished?.fill(0);
-    n.quality={};
+    if(initial){
+      n.stock.fill(0);
+      n.finished?.fill(0);
+      n.quality={};
+      n.processedTonnes=n.reactionExtent=0;
+      n.boundaryByMaterial?.fill(0);
+    }
     n.rate=n.dischargeRate=n.travelRate=0;
-    n.processedTonnes=n.reactionExtent=0;
-    n.boundaryByMaterial?.fill(0);
   }
   for(const e of world.edges)if(!e.schematic){
     e.rate=0;
-    for(const cell of e.cells)cell.fill(0);
+    if(initial)for(const cell of e.cells)cell.fill(0);
     for(const k of ['flow','travelRate','injectionRates','deliveryRates'])e[k]?.fill(0);
   }
   for(const line of net.lines){
@@ -50,7 +71,7 @@ export function continuousStudy(world){
     edge.injectionRates[slot]=edge.deliveryRates[slot]=rate;
     edge.cellQuality??=edge.cells.map(()=>({}));
     for(let j=0;j<edge.cells.length;j++){
-      edge.cells[j][m]=rate*edge.transit/edge.cells.length;
+      if(initial)edge.cells[j][m]=rate*edge.transit/edge.cells.length;
       edge.flow[j]+=rate;
       edge.travelRate[j]+=rate;
       edge.cellQuality[j][m]=out;
@@ -110,6 +131,14 @@ export function continuousStudy(world){
       world.generatedKWh+=(energy?.generatedKWh??0)*t;
       world.consumedKWh+=(energy?.electricityKWh??0)*t;
       recordProcessing(world,operation,t,energy,assays);
+      const month=world.dieselCampaign?.months[Math.floor(world.time/(30*DAY_SECONDS))];
+      if(month&&recipe.train?.id==='winter'){
+        month.feedT+=t;
+        month.hydrogenT+=t*recipe.inputs.find(([m])=>m===M.hydrogen)[1];
+      }
+      if(month&&['summer','winter','arctic'].includes(recipe.train?.grade)){
+        month[recipe.train.grade+'T']+=t*recipe.outputs.find(([m])=>m===M.finishedDiesel)[1];
+      }
     }
     for(const {n,m,t,field,kind,q,quote,cost} of boundary){
       world[field]+=t;
@@ -126,5 +155,5 @@ export function continuousStudy(world){
     world.time+=h;
     return {projectedSeconds:h};
   }
-  return ()=>advanceLedgerTime(world,DAY_SECONDS,integrate);
+  return integrate;
 }

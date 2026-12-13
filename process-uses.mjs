@@ -2,7 +2,7 @@ import {substituteFeeds} from './feed-services.mjs';
 import {GROUP_TYPES, effectiveGroupOnline} from './engine.mjs';
 import {planProcessRoutes} from './process-routing.mjs';
 import {constructionDuties,immediateRoute,newProcesses} from './game-advisor-design.mjs';
-import {formatDaily} from './capacity-units.mjs';
+import {formatAnnual} from './capacity-units.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {BUILTIN_BUILD_CLASSES, PROCESS_TYPES} from './process-catalog.mjs';
 import {escapeText} from './inspector-notes.mjs';
@@ -73,7 +73,7 @@ export function renderProcessUses(group,nodes,world){
     const {type,capacityTph}=proposal.action;
     const target='data-build-process="'+escapeText(type)+'" data-capacity-tph="'+capacityTph+'" title="'+escapeText(proposal.reason)+'"';
     const extra=proposal.missing?' · нужны дополнительные поставки':'';
-    append(proposal.sourceMaterial,type,button(target,proposal.title,'Построить · '+formatDaily(capacityTph)+extra));
+    append(proposal.sourceMaterial,type,button(target,proposal.title,'Построить · '+formatAnnual(capacityTph)+extra));
   }
   const rows=[...byMaterial].map(([m,choices])=>'<details class="recipe"><summary>'+escapeText(MATERIALS[m])+
     '</summary><div class="apparatus-list">'+[...choices.values()].join('')+'</div></details>');

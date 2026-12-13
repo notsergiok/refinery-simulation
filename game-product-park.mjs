@@ -12,12 +12,16 @@ function qualityKnown(q){
   return Number.isFinite(q?.sulfurWtPct)&&q.sulfurWtPct>=0&&Number.isFinite(q.cetane)&&q.cetane>=0&&Number.isFinite(q.densityKgM3)&&q.densityKgM3>0;
 }
 export function isRoadDiesel(q){
+  if(q?.productGrade&&(q.material==='diesel'||q.material==='finishedDiesel'))return quoteSale(q.material,q).eligible;
   const rho=DIESEL_SPEC.densityKgM3;
   return qualityKnown(q)&&q.sulfurWtPct<=DIESEL_SPEC.sulfurWtPct.max+1e-8&&q.cetane>=DIESEL_SPEC.cetane.min-1e-8
     &&q.densityKgM3>=rho.min-1e-8&&q.densityKgM3<=rho.max+1e-8;
 }
 function dose(clean,lower,capA,capB){
   if(!(capA>0&&capB>0&&qualityKnown(clean)&&isRoadDiesel(clean)&&qualityKnown(lower)))return {a:0,b:0};
+  // The two-tank dosing rule controls sulfur, density and cetane only.
+  // Keep a cold order separate until a blend meets its cold specification.
+  if([clean,lower].some(q=>q.productGrade==='arctic'||q.productGrade==='winter'))return {a:0,b:0};
   const bounds=[];
   const maxS=DIESEL_SPEC.sulfurWtPct.max,minCn=DIESEL_SPEC.cetane.min;
   // Sulfur mixes by mass. The cetane surrogate mixes by reference liquid volume.

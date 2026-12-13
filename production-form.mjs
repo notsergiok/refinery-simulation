@@ -49,6 +49,7 @@ export function programForm(world,units,settings={}){
     (world.nodes.some(n=>n.type==='blend'&&n.key==='mixer')?'<label class="pg-tick"><input id="pg-blend" type="checkbox" '+(settings.applyBlends?'checked':'')+'>Фиксировать рецепт бензина</label>'+
       '<p id="pg-risk" class="pg-hint" '+(settings.applyBlends?'':'hidden')+'>Жёсткое соотношение компонентов может вызвать переполнение парка и сократить выпуск.</p>':'')+
     hint('Пустые поля оставляют действующие пределы оборудования и линий. Цены берутся из проекта.')+
+    '<button type="button" class="pg-link" data-diesel-program>Программа ДТ · сезон и выпуск</button>'+
     feed(world,settings.alt)+boundary(world,'purchases',settings)+boundary(world,'sales',settings)+
     (units.length?'<details><summary>Установки <span>загрузка, %</span></summary>'+units.map(u=>{
       const select=u.mode==='fixed'?hint(modeNames.fixed):'<select aria-label="Режим '+esc(u.label+' · '+u.id)+'">'+option('','По настройке цели','')+

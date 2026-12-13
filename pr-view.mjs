@@ -6,10 +6,22 @@ export function createPrView({run,cancel,undo,focus}){
   const details=get('details'),list=details.querySelector('ul');
   const minimize=get('minimize'),reopen=get('reopen'),stop=get('cancel'),back=get('undo');
 
+  let timer;
+  function dismissLater(){
+    clearTimeout(timer);
+    if(panel.hidden||minimize.hidden||details.open||panel.contains(document.activeElement))return;
+    timer=setTimeout(()=>compact(true),8000);
+  }
+  panel.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')clearTimeout(timer);});
+  panel.addEventListener('pointerleave',dismissLater);
+  panel.addEventListener('focusin',()=>clearTimeout(timer));
+  panel.addEventListener('focusout',()=>queueMicrotask(dismissLater));
+  details.ontoggle=dismissLater;
   function compact(value){
+    clearTimeout(timer);
+    panel.hidden=value||panel.dataset.state==='idle';
     report.hidden=value;
     reopen.hidden=!value;
-    panel.classList.toggle('pr-compact',value);
     panel.querySelector('.pr-report-actions').hidden=!value&&stop.hidden&&back.hidden;
     panel.scrollTop=0;
     report.scrollTop=0;
@@ -50,6 +62,7 @@ export function createPrView({run,cancel,undo,focus}){
     result({state='success',title,summary='',details:rows=[],canUndo=false}){
       show(state,title,summary,canUndo);
       details.hidden=!rows.length;
+      dismissLater();
       for(const row of rows){
         const li=document.createElement('li');
         if(typeof row==='string')li.textContent=row;

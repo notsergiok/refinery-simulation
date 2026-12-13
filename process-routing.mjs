@@ -50,7 +50,8 @@ function makeNetwork(world,includeInventory=true) {
     // or start a new recycle solely to fill the design margin.
     const size=groups.get(n.groupId)?.sizing;
     const operating=size?.designTph>0?size.designTph/size.capacityTph:Infinity;
-    const duty=n.nominalRate*Math.min(n.setting,contactLimit??n.setting,operating);
+    const duty=n.baseDuty!=null?Math.min(n.baseDuty,n.nominalRate*n.setting):
+      n.nominalRate*Math.min(n.setting,contactLimit??n.setting,operating);
     return Math.min(duty,meter.get(n.groupId)??Infinity);
   };
   const upstream=new Map(),downstream=new Map(),used=new Set(),existing=[],returns=new Set();
@@ -271,7 +272,7 @@ function routeState(net,planned,diverted){
       (standby?2:0)+(priority==='branch'?1:0);
     const input=r.inputMaterial??m;
     return {src:key(from.id,m),dst:key(to.id,input),from,to,m,input,edge,soft,tier,standby,
-      limit:(edge?.throughput ?? r.rate)/count};
+      limit:Math.min(edge?.baseDuty??Infinity,edge?.throughput??r.rate)/count};
   });
   // A through-header cannot consume its nominal capacity as fresh feed.
   // Reserve only duties of plausible downstream users. An explicit line to

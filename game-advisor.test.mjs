@@ -174,7 +174,7 @@ test('two parallel crude consumers share one sized supply offer',()=>{
   assert.equal(rows.length,1);
   assert.equal(rows[0].action.capacityTph,625);
   assert.match(rows[0].reason,/т\/сут/);
-  assert.match(rows[0].reason,/тыс\. т\/год/);
+  assert.match(rows[0].reason,/5\s000 ттг · 15\s000 т\/сут/);
   for(const g of w.groups)assert.ok(rows[0].reason.includes(g.id));
   buildGroup(w,'import:crude',-1800,0,{capacityTph:625});
   const lines=gameAdvice(w).rows.filter(r=>r.action.kind==='connect'&&r.action.material===M.crude);

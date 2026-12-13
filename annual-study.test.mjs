@@ -145,6 +145,17 @@ test('the 5 Mt/year demo closes its annual refinery balance with two operating a
     }
   }
   const report=reconcileMonths(result),hours=YEAR_SECONDS/3600;
+  const rows=compact.dieselCampaign.months;
+  assert.equal(rows.length,12);
+  for(const row of rows){
+    const grade=row.month===1?'arcticT':[2,3,11,12].includes(row.month)?'winterT':'summerT';
+    const output=periodReport(result,'month',row.month-1).materials.find(m=>m.material===M.diesel);
+    near(row[grade],output.produced,.001);
+    assert(row[grade]>0);
+    assert.equal(row.feedT>0,grade!=='summerT');
+    assert.equal(row.hydrogenT>0,grade!=='summerT');
+    assert(report.sales.some(l=>l.quality?.productGrade===grade.slice(0,-1)));
+  }
   // The nameplate year is 8,000 hours. Twelve uninterrupted 30-day months
   // contain 8,640 hours, so this scenario can process 5.4 Mt of crude.
   near(result.inputByMaterial[M.crude],nameplate*hours,1);

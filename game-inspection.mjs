@@ -56,11 +56,15 @@ function products(calc,node){
     if(!h.targetAchieved||h.note)details.push('<p class="target-warning">'+escapeText(h.note||'Цель по сере недостижима при заданных условиях.')+'</p>');
   }
   if(h||d)details.push(kv('H₂ на тонну основного сырья',val((h??d).hydrogenKgPerT,'кг/т')));
+  if(d?.grade){
+    const q=calc.outputQuality[M.diesel];
+    details.push(kv('Оценка ПТФ',val(q.cfppC,'°C')),kv('Помутнение',val(q.cloudC,'°C')));
+  }
   if(d)details.push('<p class="target-note">'+escapeText(d.description)+'</p>');
   for(const [i,k] of best){
     const q=calc.outputQuality?.[i];
     if(k<=0)continue;
-    details.push(kv(MATERIALS[i],num.format(100*k/calc.primaryTph)+' % · '+formatDaily(node.rate*k*3600)));
+    details.push(kv(d?.grade&&i===M.diesel?referenceGrade(d.grade).label:MATERIALS[i],num.format(100*k/calc.primaryTph)+' % · '+formatDaily(node.rate*k*3600)));
     if(q?.cetane!=null||q?.ron!=null){
       details.push('<div class="output-spec">'+
         (q.cetane!=null?'ЦЧ '+num.format(q.cetane):'ИОЧ '+num.format(q.ron))+' · S '+val(q.sulfurWtPct*10000,'мг/кг')+
@@ -71,7 +75,8 @@ function products(calc,node){
 }
 function trainReadout(world,node){
   const train=node.recipe.train;
-  const rows=['<article class="process-target"><h4>Стационарный режим</h4>',
+  const seasonal=world.dieselPlan&&['winter','blend-summer','blend-winter','blend-arctic'].includes(train.id);
+  const rows=['<article class="process-target"><h4>'+(seasonal?'Сезонная программа ДТ':'Стационарный режим')+'</h4>',
     kv('Загрузка',val(100*node.rate/node.nominalRate,'%'))];
   const gen=train.generator,rate=node.rate*3600;
   rows.push(kv(gen?'Электрогенерация':'Потребление электроэнергии',val(rate*(gen?.electricity??train.electric)/1000,'МВт')),
@@ -97,8 +102,9 @@ export function operatingReadout(world,group,nodes) {
     if(!spec)continue;
     const calc=getOperatingCase(world,node);
     const point=spec.modes?.[group.operatingMode??'normal'];
-    rows.push('<article class="process-target" data-process="'+escapeText(spec.id)+'"><h4>'+escapeText(operatingTarget(spec,group.operatingMode??'normal').label)+'</h4>');
-    if(point) {
+    const heading=calc?.dewaxing?.bypass?'Летний обход · реактор отключён':operatingTarget(spec,group.operatingMode??'normal').label;
+    rows.push('<article class="process-target" data-process="'+escapeText(spec.id)+'"><h4>'+escapeText(heading)+'</h4>');
+    if(point&&!calc?.dewaxing?.bypass) {
       rows.push(kv(node.label, val(point.temperatureC,'°C')+' · '+val(point.pressureBar,'бар абс.')));
       if(Number.isFinite(point.minLoad) && Number.isFinite(point.maxLoad) && node.nominalRate>0) {
         const actual=num.format(100*node.rate/node.nominalRate);

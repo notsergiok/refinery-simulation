@@ -35,9 +35,9 @@ export function createStudyView({changed,report,save,icon,paintIcons}){
       button.setAttribute('aria-pressed',String(button.dataset.horizon===horizon));
     }
     const status=$('map-run-state');
-    status.textContent=error?'Ошибка расчёта':progress<1?'Расчёт года'+(progress?' · '+Math.floor(progress*100)+' %':'…'):forecast?.studyBasis==='continuous'?'Стационарный режим':forecast?.forecastApproximation?'Оценка режима':'Расчёт готов';
+    status.textContent=error?'Ошибка расчёта':progress<1?'Расчёт года'+(progress?' · '+Math.floor(progress*100)+' %':'…'):forecast?.studyBasis==='continuous'?(forecast.dieselPlan?'Сезонный режим':'Стационарный режим'):forecast?.forecastApproximation?'Оценка режима':'Расчёт готов';
     status.dataset.state=error?'error':progress===1?'ready':'pending';
-    status.title=error||(forecast?.studyBasis==='continuous'?'360 рабочих суток при постоянной нагрузке. Без пусковых переходов и изменения запаса в парках.':forecast?.forecastApproximation?'Переходный режим не стабилизировался. После измерения циклов использована приближённая стационарная оценка.':'Прогноз при заданных настройках и исходных запасах');
+    status.title=error||(forecast?.dieselPlan?'360 рабочих суток с сезонной программой ДТ.':forecast?.studyBasis==='continuous'?'360 рабочих суток при постоянной нагрузке. Без пусковых переходов и изменения запаса в парках.':forecast?.forecastApproximation?'Переходный режим не стабилизировался. После измерения циклов использована приближённая стационарная оценка.':'Прогноз при заданных настройках и исходных запасах');
     $('pause').disabled=!!error;
   }
   function transport(){

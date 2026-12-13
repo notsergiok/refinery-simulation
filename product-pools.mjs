@@ -140,7 +140,7 @@ export function planProductPools(lots,prices,options={}){
   const seen=new Set();
   for(const lot of lots){
     const pool=family.get(lot.material);
-    if(!pool||options[pool]===false)continue;
+    if(!pool||options[pool]===false||pool==='diesel'&&lot.quality?.productGrade)continue;
     if(lot.id==null||seen.has(lot.id))throw new RangeError('Нужен уникальный идентификатор партии отгрузки');
     seen.add(lot.id);
     const p=parcel(lot,pool,prices);

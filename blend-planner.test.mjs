@@ -54,6 +54,62 @@ test('Three-lot optimum can require two individually off-spec feeds and no singl
   near(joint.total,20);
 });
 
+function coldLot(cfppC,cloudC,density=830,mass=100){
+  const lot=diesel(mass,6,54,density);
+  Object.assign(lot.quality,{cfppC,cloudC});
+  return lot;
+}
+test('Winter and arctic cuts use their own specifications and nonlinear volume indices',()=>{
+  const winter='diesel-class-2',arctic='diesel-class-4';
+  const lots=[coldLot(-55,-43,815),coldLot(-18,-12,839)];
+  const mixed=blendPlan(winter,lots,[40,50]);
+  for(const key of ['cfppC','cloudC']){
+    const a=40/815,b=50/839;
+    near(mixed.sample[key],20*Math.log((a*Math.exp(lots[0].quality[key]/20)+b*Math.exp(lots[1].quality[key]/20))/(a+b)));
+  }
+  for(const [id,cfpp,cloud,cn] of [[winter,-32,-22,48],[arctic,-44,-34,47]]){
+    const exact=coldLot(cfpp,cloud,840);
+    exact.quality.cetane=cn;
+    assert.ok(blendPlan(id,[exact],[100]).passed);
+    for(const [key,delta] of [['cetane',-.01],['densityKgM3',.01],['cfppC',.01],['cloudC',.01],['sulfurWtPct',.0005]]){
+      const bad=structuredClone(exact);
+      bad.quality[key]+=delta;
+      assert.equal(optimizeBlend(id,[bad]).total,0);
+    }
+    for(const [key,warm,limit] of [['cfppC',coldLot(-10,-40,837,500),cfpp],['cloudC',coldLot(-52,-5,837,500),cloud]]){
+      const pair=[lots[0],warm],plan=optimizeBlend(id,pair);
+      assert.ok(plan.passed);
+      near(plan.portions[0].taken,100);
+      assert.ok(plan.portions[1].taken>0);
+      near(plan.sample[key],limit);
+      assert.ok(!blendPlan(id,pair,[100,plan.portions[1].taken+.01]).passed);
+    }
+  }
+});
+
+test('Cold grades never qualify a missing analysis, or charge it against measured tank stock',()=>{
+  const id='diesel-class-2',blank=diesel(25,4,52,826);
+  const source=coldLot(-50,-40);
+  const node={equipmentType:'productTank',id:'N1',groupId:'P',process:'transfer',outputs:[M.diesel],stock:{[M.diesel]:100},quality:{[M.diesel]:source.quality}};
+  const world={groups:[{id:'P'}],nodes:[node]};
+  const [measured]=blendTanks(world,'diesel-C');
+  assert.equal(measured.quality.cfppC,-50);
+  assert.equal(measured.quality.cloudC,-40);
+  assert.ok(blendPlan('diesel-C',[blank],[25]).passed);
+  const trial=blendPlan(id,[measured,blank],[100,.001]);
+  assert.ok(!trial.passed);
+  assert.deepEqual(trial.checks.filter(r=>r.status==='missing').map(r=>r.key),['cfppC','cloudC']);
+  const auto=optimizeBlend(id,[measured,blank]);
+  near(auto.total,100);
+  near(auto.left,25);
+  assert.equal(auto.incomplete,1);
+  assert.equal(auto.passed,true);
+  assert.equal(optimizeBlend(id,[blank]).total,0);
+  for(const t of [-273.15,NaN,Infinity])assert.throws(()=>optimizeBlend(id,[coldLot(-50,t)]),/ПТФ/);
+  measured.quality.cfppC=-10;
+  assert.equal(node.quality[M.diesel].cfppC,-50);
+});
+
 test('Gasoline grades, booster ceiling and correct assignment to the physical two-port blender',()=>{
   const lots=[{...petrol('reformate',3,100,798),groupId:'B',nodeKey:'ref'},
     {...petrol('isomerate',3,86,686),groupId:'B',nodeKey:'iso'}];

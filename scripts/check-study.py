@@ -35,7 +35,7 @@ def check(page, url, full_replay):
         assert abs(number(read('#total-receipt')) - 15000*days) < 1
         assert number(read('#total-sales')) > 14000*days
         print(key, read('#total-receipt'), read('#total-sales'), read('#total-net'), flush=True)
-        click('#inspect-study')
+        click('#balance-tab')
         assert page.locator(f'[data-ledger-horizon="{key}"]').get_attribute('aria-pressed') == 'true'
         for level in ['plant', 'installation', 'process']:
             page.locator('[data-ledger-level]').select_option(level)
@@ -80,12 +80,12 @@ def check(page, url, full_replay):
     page.locator('#intake-year').fill('4 000')
     assert page.locator('#intake-day').input_value() == '12000'
     click('#intake-form button')
-    assert number(read('#intake-limit')) == 12000 and 'т/сут' in read('#intake-limit')
+    assert number(read('#intake-limit')) == 4000 and 'ттг' in read('#intake-limit')
     ready()
     assert abs(number(read('#total-receipt'))-12000) < 1, read('#total-receipt')
     print('Resized', read('#intake-limit'), read('#total-receipt'), 'per day', read('#map-run-state'), flush=True)
     page.reload()
-    page.wait_for_function(r"document.querySelector('#intake-limit').textContent.replace(/\D/g,'') === '12000'")
+    page.wait_for_function(r"document.querySelector('#intake-limit').textContent.replace(/\D/g,'') === '4000'")
     click('#open-intake')
     assert page.locator('#intake-year').input_value() == '4000'
     assert page.locator('#time-duration').input_value() == '60'

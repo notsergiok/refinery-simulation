@@ -8,6 +8,8 @@
 
 ## Материальный баланс исходных схем
 
+Значения таблицы относятся к исходной непрерывной программе. Для новых площадок с выпуском зимнего и арктического ДТ с октября по март см. [сезонную программу, потребление водорода и сверку выпусков](reference-season.md).
+
 Приведены округлённые результаты воспроизводимого расчёта за 360 суток. Для каждого из двух заводов заданы два отдельных узла приёма и две линии ЭЛОУ, АТ и ВТ. Паспорт приёма 1 875 т/ч на 8 000 рабочих часов даёт 15 млн т/год на линию. В течение модельного года средний расход составляет 1 736,11 т/ч на линию.
 
 | Показатель за год | Автономный | Внешние ресурсы |
@@ -66,7 +68,7 @@ Urals использует [сводную пробу](urals-assay.md). Для E
 ## Воспроизведение проверок
 
 ```sh
-node --test reference-refinery.test.mjs reference-products.test.mjs
+node --test reference-refinery.test.mjs reference-products.test.mjs reference-season.test.mjs
 npm run build
 python3 scripts/check-reference-sites.py --executable /usr/bin/chromium
 python3 scripts/check-reference-tools.py dist/index.html --executable /usr/bin/chromium

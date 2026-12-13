@@ -1,3 +1,4 @@
+import {annualReferenceProgramme} from './reference-season.mjs';
 // Stationary refinery program. All columns are nonnegative rates in tonnes
 // per operating hour. A separate equality at each physical material port
 // prevents an unconnected tank or an unsold coproduct disappearing.
@@ -182,7 +183,7 @@ function compile(net,samples,options,road){
   for(const op of operations){
     const run=samples.runs.get(op),{owner}=op;
     const cap=run?Math.min(...op.nodes.map(n=>nCapacity(n)*Math.min(n.setting,run.hydrotreating?.maxLoadFraction??1))):0;
-    const cost=operatingPrice(owner.recipe,run?.energy,world.prices);
+    const cost=run?.operatingCost??operatingPrice(owner.recipe,run?.energy,world.prices);
     const j=column(-cost,cap);
     let iso=null;
     if(run&&op.mixer&&!op.fixed){
@@ -262,7 +263,11 @@ function report(problem,result,passes,converged){
   const controls={nodes:[],edges:[],blends:[]};
   let operating=0;
   function control(n,tph,force){
-    const setting=Math.max(0,Math.min(n.setting,tph/nCapacity(n)));
+    // A year-average hydrogen, water, air or methane setting must not throttle the
+    // winter peak. Keep the installed ceiling unless explicitly constrained.
+    const service=!force&&n.process==='source'&&(samples.seasonalSources.has(n)||
+      n.baseDuty!=null&&net.world.reference?.seasonalCapacity);
+    const setting=service?n.setting:Math.max(0,Math.min(n.setting,tph/nCapacity(n)));
     controls.nodes.push({id:n.id,setting,force,rateTph:tph});
   }
   for(const {n,entries} of meters){
@@ -322,7 +327,7 @@ function report(problem,result,passes,converged){
 function evaluateProgram(net,bounds,road,solver=solve,measure){
   let previous;
   for(let pass=1;pass<=7;pass++){
-    const samples=evaluateAssays(net,previous);
+    const samples=evaluateAssays(net,previous,bounds.hours);
     const problem=compile(net,samples,bounds,road);
     const result=solver(problem);
     if(result.status!=='optimal')return {status:result.status==='infeasible'?'infeasible':'error',
@@ -334,7 +339,7 @@ function evaluateProgram(net,bounds,road,solver=solve,measure){
       ratios.set(op,Math.max(.05,Math.min(12,result.solution[iso]/result.solution[j])));
     previous={flows,samples:samples.samples,ratios};
     if(stable||pass===7){
-      if(!stable)problem.samples=evaluateAssays(net,previous);
+      if(!stable)problem.samples=evaluateAssays(net,previous,bounds.hours);
       if(measure)measure(problem,result.solution);
       return report(problem,result,pass,!!stable);
     }
@@ -360,6 +365,7 @@ export function calibrateNetwork(world,options,solver){
 
 export function optimizeNetwork(world,options={}){
   try{
+    world=annualReferenceProgramme(world);
     const bounds=settings(world,options);
     const net=physicalNetwork(world);
     const base=evaluateProgram(net,bounds,false);

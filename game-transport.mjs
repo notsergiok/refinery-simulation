@@ -2,6 +2,7 @@
 // An empty map entry denotes the material's reference assay in a legacy save.
 // Equal parcels share immutable state; mixing does not alter the donor.
 import {M} from './scenario-data.mjs';
+import {coldMixture} from './diesel-season.mjs';
 import {blendCuts,densityProfile,makeStream} from './model/quality.mjs';
 
 const keys=Object.fromEntries(Object.entries(M).map(([key,index])=>[index,key]));
@@ -26,10 +27,12 @@ export function supplyQuality(node) {
 
 export function sameAssay(a,b,tol=1e-10) {
   if(a===b)return true;
-  if(!a||!b || a.material!==b.material)return false;
+  if(!a||!b || a.material!==b.material||a.productGrade!==b.productGrade)return false;
   const close=(x,y)=>x===y || (x!=null && y!=null && Math.abs(x-y)<=tol*Math.max(1e-3,Math.abs(x),Math.abs(y)));
   for(const key of ['sulfurWtPct','densityKgM3','ron','cetane','olefinsVolPct','temperatureC','pressureBar'])
     if(!close(a[key],b[key]))return false;
+  if(a.coldTrace||b.coldTrace)return false;
+  if((a.cfppC!=null||b.cfppC!=null)&&(!close(a.cfppC,b.cfppC)||!close(a.cloudC,b.cloudC)))return false;
   for(const key of ['tbpFractions','tbpSulfurWtPct','tbpDensityKgM3']) {
     const x=a[key],y=b[key];
     if(x===y || x==null&&y==null)continue;
@@ -68,7 +71,7 @@ export function mixedAssay(a,ma,b,mb) {
     pressureBar:Math.min(a.pressureBar,b.pressureBar),densityKgM3:1/mix(1/a.densityKgM3,1/b.densityKgM3),
     sulfurWtPct:mix(a.sulfurWtPct,b.sulfurWtPct),ron:volume(a.ron,b.ron),cetane:volume(a.cetane,b.cetane),
     ...(a.olefinsVolPct!=null&&b.olefinsVolPct!=null?{olefinsVolPct:volume(a.olefinsVolPct,b.olefinsVolPct)}:{}),
-    ...blendCuts([a,b],[ma,mb])};
+    ...coldMixture(a,b,v),...blendCuts([a,b],[ma,mb])};
 }
 
 export function rawQuality(node,i) {return node.quality?.[i]??passport(i);}

@@ -9,6 +9,7 @@ import {calculateGameProcess,gameProcessSpec} from './game-process.mjs';
 import {receivedMaterial} from './feed-services.mjs';
 import {inventoryQuality,mixedAssay,rekeyAssay,supplyQuality,passport} from './game-transport.mjs';
 import {createProductParkControls,planDieselDose,isRoadDiesel} from './game-product-park.mjs';
+import {annualDewax,campaignShares} from './production-diesel.mjs';
 import {validBlendRatio} from './game-transport-process.mjs';
 
 const key=(node,m)=>node.id+'|'+m;
@@ -84,12 +85,37 @@ export function physicalNetwork(world){
   return {world,groups,nodes,operations,products,pipes,lines,inlets,outlets,parks,selectors};
 }
 
+function annualDieselSchedule(net,flows,hours,warnings){
+  const sections=net.world.studyBasis==='continuous'?[]:net.operations.filter(op=>op.spec?.id==='game:dewax');
+  const seasonalSources=new Set();
+  if(!sections.length)return {seasonalSources};
+  const incoming=(n,m)=>net.inlets.get(key(n,m))??[];
+  const rates=sections.map(({mode,owner})=>({mode,feedTph:flows?
+    incoming(owner,M.sweetDiesel).reduce((s,l)=>s+flows[l.index],0):owner.nominalRate*3600*owner.setting}));
+  const shares=campaignShares(rates,hours,net.world.dieselPlan,warnings);
+  // Trace only active hydrogen supply paths. An isolated supplier must not
+  // inherit an unrelated reactor's seasonal capacity reservation.
+  const visited=new Set();
+  function trace(n){
+    if(visited.has(n))return;
+    visited.add(n);
+    for(const l of incoming(n,M.hydrogen))if(flows[l.index]>1e-10&&l.m===M.hydrogen){
+      if(l.from.process==='source')seasonalSources.add(l.from);
+      else if(!l.from.recipe)trace(l.from);
+    }
+  }
+  if(flows&&Object.values(shares).filter(f=>f>1e-10).length>1)
+    for(const {owner} of sections)trace(owner);
+  return {shares,seasonalSources};
+}
+
 // Solve quality recursively between converged junctions. A feedback stream
 // needs the preceding iteration's value to cut the loop during this pass.
-export function evaluateAssays(net,previous){
+export function evaluateAssays(net,previous,hours=8640){
   const flows=previous?.flows;
   const samples=new Map(),runs=new Map(),evaluating=new Set(),visiting=new Set();
   const parkSamples=new Map(),lineQuality=[],warnings=[];
+  const {shares,seasonalSources}=annualDieselSchedule(net,flows,hours,warnings);
   function feed(node,m,filter){
     const incoming=(net.inlets.get(key(node,m))??[]).filter(l=>filter?filter(l):true);
     if(!incoming.length)return inventoryQuality(node,m);
@@ -131,7 +157,8 @@ export function evaluateAssays(net,previous){
     const ratio=op.mixer?(op.fixed??previous?.ratios.get(op)):null;
     let result=null;
     try{
-      if(spec)result=calculateGameProcess(owner.type,owner.key,qualities,mode,ratio?
+      if(shares&&spec?.id==='game:dewax')result=annualDewax(qualities,mode,shares,net.world.prices);
+      else if(spec)result=calculateGameProcess(owner.type,owner.key,qualities,mode,ratio?
         {inputRatios:{[M.reformate]:1,[M.isomerate]:ratio}}:{etherShare:owner.etherShare});
       else if(owner.recipe.train)result=evaluateTrain(owner.recipe,qualities);
       else result={...owner.recipe,outputQuality:{},energy:null};
@@ -156,5 +183,5 @@ export function evaluateAssays(net,previous){
     for(const line of net.inlets.get(key(nodes.diesel,material))??[])received(line);
   }
   if(net.world.studyBasis==='continuous')for(const line of net.lines)received(line);
-  return {runs,saleAssays,parkSamples,samples,lineQuality,warnings};
+  return {runs,saleAssays,parkSamples,samples,lineQuality,warnings,seasonalSources};
 }

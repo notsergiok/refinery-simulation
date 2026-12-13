@@ -21,7 +21,31 @@ def check(page,url):
     expect(dialog).to_be_visible()
     expect(page.locator('#blend-grade')).to_have_value('diesel-C')
     assert page.locator('#blend-grade option').evaluate_all(
-        '(rows)=>rows.map(r=>r.value)') == ['diesel-C','ai-92','ai-95','ai-100']
+        '(rows)=>rows.map(r=>r.value)') == ['diesel-C','diesel-class-2','diesel-class-4','ai-92','ai-95','ai-100']
+    page.select_option('#blend-grade','diesel-class-2')
+    draws=dialog.locator('[data-value=taken]')
+    for i in range(draws.count()):
+        draws.nth(i).fill('0')
+    click('#blend-add')
+    trial=dialog.locator('.bp-row').last
+    trial.locator('[data-value=s]').fill('8')
+    trial.locator('[data-value=d]').fill('830')
+    expect(dialog.locator('[data-quality=cfppC]')).to_have_attribute('data-status','missing')
+    trial.locator('[data-value=cfppC]').fill('−38,5')
+    trial.locator('[data-value=cloudC]').fill('-30')
+    expect(dialog.locator('.bp-verdict')).to_have_attribute('data-state','pass')
+    page.select_option('#blend-grade','diesel-class-4')
+    expect(dialog.locator('[data-quality=cfppC]')).to_have_attribute('data-status','outside')
+    trial.locator('[data-value=cfppC]').fill('-44')
+    trial.locator('[data-value=cloudC]').fill('-34')
+    expect(dialog.locator('.bp-verdict')).to_have_attribute('data-state','pass')
+    for width in [320,390,700,1024,1400]:
+        page.set_viewport_size({'width':width,'height':820})
+        assert dialog.evaluate('e=>e.scrollWidth-e.clientWidth')<=1,width
+        assert page.locator('#blend-rows').evaluate('e=>e.scrollWidth-e.clientWidth')<=1,width
+    click('[data-remove-trial]')
+    page.select_option('#blend-grade','diesel-C')
+    click('#blend-all')
     click('#bp-many')
     expect(page.locator('#mg-source')).to_have_value('feed')
     expect(page.locator('#mg-result')).to_contain_text('Распределение компонентов')

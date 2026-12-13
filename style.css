@@ -148,16 +148,19 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width:
 .pr-report-actions { display:flex; flex:none; gap:6px; align-items:center; justify-content:flex-end; padding:0 13px 12px }
 .pr-report-actions button { font-size:11px; gap:4px }
 .pr-report-actions i { width:14px; height:14px }
-#pr-status.pr-compact { width:auto; max-width:calc(100% - 24px) }
-.pr-compact .pr-report-actions { padding:3px }
 #pr-status:not([hidden]) ~ #map-hint { z-index:3 }
-#pr-reopen { background:transparent; border-color:transparent; color:var(--tone) }
+#pr-reopen { width:32px; height:36px; padding:0; color:var(--accent); background:#132638; border-color:#36556c }
+#utility-toggle { font:600 11px var(--sans); border-top:1px solid #32465e; color:var(--muted) }
+#utility-toggle[aria-pressed=true] { color:var(--accent); background:#153441 }
+#utility-toggle[aria-pressed=false] { text-decoration:line-through }
+@media (max-width:740px) { #map-hint:not([hidden]) { left:52px; top:82px } }
+@media (max-width:390px) { .map-zoom { gap:4px } #pr-run { min-width:64px; padding-inline:6px } }
 @media (max-width:740px) {
   #pr-status { right:8px; bottom:56px; width:min(340px,100% - 60px); max-height:min(430px,100% - 124px) }
   #fps-readout:not([hidden]) ~ #pr-status { bottom:82px; max-height:min(430px,100% - 150px) }
 }
 @media (max-height:740px) {
-  #pr-status:not([hidden]):not(.pr-compact) ~ #empty-site { display:none }
+  #pr-status:not([hidden]) ~ #empty-site { display:none }
 }
 @media (max-height:480px) {
   #pr-status { display:block; overflow:auto; overscroll-behavior:contain; max-height:calc(100% - 92px); bottom:52px }
@@ -167,6 +170,17 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width:
 }
 @media (max-height:480px) and (min-width:540px) {
   #pr-status, #fps-readout:not([hidden]) ~ #pr-status { right:266px; width:min(340px,100% - 320px); bottom:8px; max-height:calc(100% - 16px) }
+}
+
+/* Landscape phones can leave less than 130 px for the actual map. */
+@media (max-height:390px) and (min-width:480px) and (max-width:740px) {
+  .map-panel #study-summary { padding-block:3px; row-gap:3px }
+  .map-tools { display:grid; grid-template-columns:repeat(2,29px) }
+  #layout-requirement { display:none }
+  #empty-site { left:84px; top:50%; transform:translateY(-50%); width:auto; padding:0; border:none }
+  #empty-site h2,#empty-site p { display:none }
+  #map-hint:not([hidden]) { left:84px; top:8px; max-height:calc(100% - 16px); max-width:calc(100% - 354px); overflow:auto }
+  #pr-status,#fps-readout:not([hidden]) ~ #pr-status { right:264px; width:min(340px,100% - 348px); bottom:8px; max-height:calc(100% - 16px) }
 }
 
 /* The inspector keeps its own scroll position next to the live diagram. */
@@ -270,7 +284,16 @@ input[type="range"] { margin: 8px 0 0; width: 100%; height: 15px }
 .build-search { margin: 0 0 6px; background: var(--field) }
 .build-feed-title { margin: 11px 0 6px; color: var(--violet); font-size: 11px; font-weight: 630 }
 .palette-item > span { min-width: 0; overflow-wrap: anywhere }
-.palette-item .build-code { display: block; color: var(--muted); font-size: 9px }
+.palette-item .build-code { margin-left: 6px; color: var(--muted); font-size: 9px }
+.capacity-rating { font-variant-numeric:tabular-nums }
+.capacity-rating .capacity-day { font-size:.86em; color:var(--muted); font-weight:400; white-space:nowrap }
+.capacity-day::before { content:"· "; }
+.palette-item .capacity-rating { display:block; margin-top:3px; color:var(--accent); font-size:11.5px }
+.palette-item .capacity-day { margin-left:0; font-family:inherit }
+.equipment-ratings .capacity-day,#place-config .capacity-day { display:block }
+.equipment-ratings .capacity-day::before,#place-config .capacity-day::before { content:none }
+#place-config .capacity-day { color:inherit; opacity:.83; font-weight:500 }
+#place-config,#build-capacity { max-width:100%; flex-wrap:wrap; gap:1px 6px }
 .terminal-price,.connection-estimate { margin: 5px 0; line-height: 1.4 }
 .technical-notes article { margin-top: 12px }
 .technical-notes h3 { font-size: 14px; color: var(--ink) }
@@ -417,7 +440,7 @@ select,#installation-select {
 .equipment-ratings th,.equipment-ratings td{padding:5px;border-bottom:1px solid var(--line-soft);text-align:right;font-variant-numeric:tabular-nums}
 .equipment-ratings th:first-child{text-align:left;font-weight:450}.equipment-ratings thead th{color:var(--muted)}
 .build-design{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:8px;padding:8px;border:1px solid var(--line);border-radius:6px}
-.build-design span{flex-basis:100%}.build-design small{color:var(--muted)}
+.build-design>span{flex-basis:100%}.build-design small{color:var(--muted)}
 .header-branch{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;margin:5px 0;font-size:12px}
 .model-report-button{margin:8px 0}
 .equipment-ratings th small{display:block;color:var(--muted);font-size:10px;font-weight:400}
@@ -450,18 +473,22 @@ select,#installation-select {
 .study-values span { font:500 11px var(--sans); color:var(--muted); white-space:nowrap }
 .study-values strong { font:600 clamp(14px,1.14vw,18px) var(--mono); color:var(--ink); white-space:nowrap; line-height:1.2; letter-spacing:-.025em }
 #total-receipt { color:#5be8fb } #total-sales { color:var(--good) } #total-net { color:#c2b1ff } #total-net.negative { color:var(--danger) }
-#inspect-study i { width:14px; height:14px }
-#inspect-study { color:var(--accent); background:transparent; border-color:#24475a }
 .year-track { padding:6px 14px; gap:15px; background:#141a31; color:#d0c6ff; font:12px var(--mono) }
 .year-track input { flex:1; min-width:50px; accent-color:var(--violet) }
 #clock { width:110px; white-space:nowrap }
 #end-playback { height:25px; min-height:0; min-width:25px; padding:0; font-size:17px; color:var(--muted) }
 .intake-form { margin:12px 0; padding:12px; display:grid; gap:10px; border:1px solid #274858; background:#0b202e; border-radius:8px }
 .intake-form h3 { font-size:14px; color:#dcfbff }
-.intake-form div { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+.intake-form div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
 .intake-form label { display:grid; gap:5px; color:#b4cde0; font-size:12px; min-width:0 }
 .intake-form input,.capacity-fields input { width:100%; min-width:0; padding:8px; background:#07131f; border:1px solid #35546a; border-radius:5px; font:600 15px var(--mono); color:var(--accent) }
 .intake-form small { font-size:11px; color:#a1b6c8 }
+.capacity-fields,.intake-form div { align-items:end }
+.capacity-fields .daily-field,.intake-form .daily-field { color:var(--muted); font-size:11px }
+.capacity-fields .daily-field input,.intake-form .daily-field input { font-size:13px; font-weight:400; color:var(--body); background:var(--field) }
+.capacity-fields input,.intake-form input { height:36px }
+#capacity-dialog #capacity-preset { color:var(--accent); font:600 14px var(--mono) }
+#capacity-dialog .capacity-rating { font-weight:600; color:var(--ink) }
 .outlet-reason { display:grid; gap:6px; margin:10px 0; border-left:2px solid #ffa37d; padding:7px 10px; background:#42243161; color:#ffceb6; font-size:12px }
 @container (max-width:1130px) {
   .study-values div:nth-child(3) { display:none }
@@ -483,7 +510,6 @@ select,#installation-select {
   .study-values { grid-column:span 2; justify-content:space-between }
   .study-values span { font-size:10px }
   .study-values strong { font-size:clamp(10px,3.2vw,14px) }
-  #inspect-study { grid-row:1; grid-column:2; min-height:28px; font-size:11px; padding-inline:6px }
   #open-intake strong { font-size:10px }
   #repair-outlets span { display:none }
   #repair-outlets { width:28px; padding:3px }
@@ -532,7 +558,6 @@ select,#installation-select {
     .study-values { grid-column:span 2; min-width:0 }
     .study-values span { font-size:10px }
     .study-values strong { font-size:clamp(10px,3vw,13px) }
-    #inspect-study { grid-row:1; grid-column:2; font-size:11px; padding:3px 6px }
     .map-nav { gap:4px; padding:4px }
     .map-location { flex:1 }
     #installation-select { width:90px }

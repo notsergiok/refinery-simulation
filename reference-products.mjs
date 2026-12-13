@@ -180,8 +180,8 @@ export function gradeDeviations(grade,q){
 // One variable per component and grade. A single resource row limits all
 // recipes together. First fit the target slate. If a missing component
 // prevents one grade, re-solve for the feasible subset with no share quota.
-function allocate(material,available,withShares=true){
-  const names=families[material].filter(name=>available[name]>0);
+function allocate(material,available,withShares=true,seasonal){
+  const names=families[material].filter(name=>available[name]>0||seasonal&&name==='diesel');
   const scale=names.reduce((s,k)=>s+available[k],0);
   if(!scale)return [];
   const targets=grades.filter(g=>g.material===material),lots=names.map(name=>componentAssays[name]);
@@ -190,7 +190,24 @@ function allocate(material,available,withShares=true){
   const objective=columns.map(({g,i})=>1+g*.0001+(names[i]==='sweetGasOil'?.00001:0));
   const constraints=[];
   const row=(fn,op,rhs)=>constraints.push({terms:columns.map((c,k)=>[k,fn(c)]),op,rhs});
-  for(const [i,name] of names.entries())row(c=>+(c.i===i),'<=',available[name]/scale);
+  if(seasonal){
+    // Cold diesel is made from the same hydrotreated pool as summer fuel.
+    // One tonne of dewaxed diesel needs 1/0.937 t of that pool. Keep the
+    // installed component ports and solve for the largest feasible fraction
+    // of the order, then favour the smallest reactor duty.
+    const name=c=>names[c.i];
+    const produced=c=>name(c)==='diesel'?1/.937:0;
+    row(c=>Number(name(c)==='sweetDiesel')+produced(c),'=',available.sweetDiesel/scale);
+    row(c=>Number(name(c)==='hydroDiesel'),'=',available.hydroDiesel/scale);
+    if(seasonal.reactorLimit)row(produced,'<=',seasonal.reactorLimit/scale);
+    row(c=>Number(c.g===0&&name(c)==='diesel'||c.g===2&&name(c)==='hydroDiesel'),'=',0);
+    const total=seasonal.winter+seasonal.arctic;
+    if(total>0){
+      row(c=>c.g===1?seasonal.arctic/total:c.g===2?-seasonal.winter/total:0,'=',0);
+      row(c=>Number(c.g!==0),'<=',Math.min(1,total/scale));
+    }else row(c=>Number(c.g!==0),'=',0);
+    for(const [i,c] of columns.entries())objective[i]=Number(c.g!==0)-.00001*produced(c);
+  }else for(const [i,name] of names.entries())row(c=>+(c.i===i),'<=',available[name]/scale);
   if(material==='bunkerFuel')row(()=>1,'<=',(180-1e-10)/scale);
   for(const [g,target] of targets.entries()){
     const limit=fn=>row(c=>c.g===g?fn(c.q,names[c.i]):0,'<=',0);
@@ -200,6 +217,10 @@ function allocate(material,available,withShares=true){
     }
     // Each rail grade uses at least two distinct components.
     for(const name of names)limit((q,k)=>Number(k===name)-.95);
+    if(seasonal&&target.id==='winter'){
+      limit((q,k)=>.05-Number(k==='hydroDiesel'));
+      limit((q,k)=>.01-Number(k==='sweetDiesel'));
+    }
     if(target.ron){
       limit((q,k)=>Number(k==='mtbe')-.10);
       if(target.ron===100)limit((q,k)=>.05-Number(k==='mtbe'));
@@ -230,6 +251,7 @@ function allocate(material,available,withShares=true){
   if(plan.status!=='optimal')throw new Error('Невозможно распределить компоненты '+material+' · '+plan.status);
   if(withShares&&plan.value<1e-9)return allocate(material,available,false);
   const left={...available},products=[];
+  if(seasonal)left.diesel=Infinity;
   for(const [g,{id,label}] of targets.entries()){
     const inputs={};
     for(const [i,name] of names.entries()){
@@ -245,6 +267,24 @@ function allocate(material,available,withShares=true){
     products.push({id,label,inputs,material,quality});
   }
   return products;
+}
+
+export function seasonalDieselProducts(available,orders){
+  const stock={...available,diesel:0};
+  // Ignore sub-tonne traces rather than introduce numerically singular
+  // component balances for the entire 30 Mt plant. Keep the shortfall in
+  // the displayed order. All unused feeds still go to the summer pool.
+  const safe={...orders};
+  // Even at full conversion an extreme request may give a trace share
+  // below LP precision. Exclude it before solving the quality constraints.
+  const total=safe.winter+safe.arctic;
+  const upper=total>0?Math.min(1,(stock.sweetDiesel+stock.hydroDiesel)/total):1;
+  for(const grade of ['winter','arctic'])if(safe[grade]*upper<.001)safe[grade]=0;
+  const products=allocate('finishedDiesel',stock,false,safe);
+  const tiny=products.filter(p=>p.id!=='summer'&&p.inputs.diesel<.001);
+  if(!tiny.length)return products;
+  for(const {id} of tiny)safe[id]=0;
+  return allocate('finishedDiesel',stock,false,safe);
 }
 
 export function referenceProducts(available){

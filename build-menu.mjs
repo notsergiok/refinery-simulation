@@ -9,7 +9,7 @@ import {escapeText} from './inspector-notes.mjs';
 
 import {sizingOptions,quoteProcessSize} from './game-sizing.mjs';
 import {headerOptions} from './plant-headers.mjs';
-import {formatCapacity} from './capacity-units.mjs';
+import {capacityMarkup} from './capacity-units.mjs';
 const sections={primary:'Первичная переработка',secondary:'Вторичная переработка',blending:'Смешение'};
 const categories={process:'Установки',storage:'Парки',offsite:'ОЗХ',lines:'Линии'};
 const money=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
@@ -24,12 +24,14 @@ function price(type,capacityTph){
   const estimate=constructionQuote(type,capacityTph);
   return estimate?formatUsdMillion(estimate.usdMillion,{unit:true}):'Без оценки';
 }
-function row(type,label,cost,tool,world,code=''){
+function row(type,label,cost,tool,world,code='',buildCapacity){
   const cash=availableFunds(world);
   const size=Number.isFinite(cash)&&sizingOptions(type);
   const threshold=size?quoteProcessSize(type,size.minTph,world).cost:cost;
+  const capacity=tool===type&&buildCapacity!=null?buildCapacity:GROUP_TYPES[type]?.nominalRate*3600;
+  const rating=capacity>0?capacityMarkup(capacity):'';
   return '<button class="palette-item'+(tool===type?' active':'')+'" data-build="'+escapeText(type)+'" data-price="'+threshold+'"'+(cash<threshold?' disabled':'')+'>'+
-    '<span>'+escapeText(label)+(code?'<small class="build-code">'+escapeText(code)+'</small>':'')+'</span><small>'+price(type)+'</small></button>';
+    '<span>'+escapeText(label)+(code?'<small class="build-code">'+escapeText(code)+'</small>':'')+rating+'</span><small>'+price(type,capacity)+'</small></button>';
 }
 
 export function createBuildMenu(){
@@ -86,7 +88,7 @@ export function createBuildMenu(){
       '<p class="quiet">Каждая подводящая и отводящая ветвь подключается своей линией.</p></section>':'';
     const sizing=sizingOptions(tool),quote=sizing?quoteProcessSize(tool,buildCapacity,world):null;
     const design=quote?'<div class="build-design"><span>'+escapeText(GROUP_TYPES[tool].label)+'</span><button id="build-capacity">Мощность · '+
-      formatCapacity(quote.capacityTph)+'</button><small>'+price(tool,quote.capacityTph)+'</small></div>':'';
+      capacityMarkup(quote.capacityTph)+'</button><small>'+price(tool,quote.capacityTph)+'</small></div>':'';
     const lines='<div class="line-tools">'+Object.entries(pipeNames).map(([kind,label])=>'<button data-line="'+kind+'" class="'+(tool==='connect'&&pipeKind===kind?'active':'')+'">'+escapeText(label)+'</button>').join('')+'</div><p class="quiet">Выберите на карте аппарат-отправитель и аппарат-получатель.</p>';
     const searchable=category!=='lines' && !(category==='offsite' && service==='boundaries');
     panel.innerHTML=design+'<div class="build-global"><button id="connect-site">Соединить площадку</button></div><div class="build-categories">'+tabs+'</div>'+filters+
@@ -109,7 +111,7 @@ export function createBuildMenu(){
       const q=searchable?normalize(search.trim()):'';
       const found=entries.filter(o=>normalize([o.label,o.code,o.feed].filter(Boolean).join(' ')).includes(q));
       if(!found.length){items.innerHTML='<p class="quiet">В этом разделе подходящих объектов нет.</p>';return;}
-      const linesFor=rows=>rows.map(o=>row(o.type,o.label,o.cost,tool,world,o.code)).join('');
+      const linesFor=rows=>rows.map(o=>row(o.type,o.label,o.cost,tool,world,o.code,buildCapacity)).join('');
       if(category==='process' && section==='secondary' && !feed){
         const groups=PROCESS_FEED_CLASSES.map(name=>[name, found.filter(o=>o.feed===name)]).filter(([,rows])=>rows.length);
         items.innerHTML=groups.map(([name,rows])=>'<h4 class="build-feed-title">'+escapeText(name)+'</h4>'+linesFor(rows)).join('');

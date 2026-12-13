@@ -51,6 +51,33 @@ def check(page, url):
         click('#scheme-tab')
         return shipped['Изомеризат']
 
+    def check_map_tools():
+        issues = loc('#plant').evaluate("""canvas=>{
+          const map=canvas.getBoundingClientRect();
+          const controls=document.querySelectorAll('.map-zoom button,.map-tools button,.layout-buttons button,#pr-minimize,#pr-undo');
+          return [...controls].filter(el=>{
+            const r=el.getBoundingClientRect();
+            if(!r.width)return false;
+            if(r.left<map.left || r.right>map.right || r.top<map.top || r.bottom>map.bottom)return true;
+            return !el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+          }).map(el=>el.id);
+        }""")
+        assert not issues, (page.viewport_size, issues)
+
+    # Keep the map camera and period totals intact when hiding service lines.
+    expect(loc('#map-run-state')).to_have_attribute('data-state', 'ready', timeout=240000)
+    page.set_viewport_size({'width': 320, 'height': 568})
+    check_map_tools()
+    click('#fit')
+    utilities = loc('#utility-toggle')
+    sales = loc('#total-sales').inner_text()
+    zoom = loc('#zoom-value').inner_text()
+    for shown in ('false', 'true'):
+        click('#utility-toggle')
+        expect(utilities).to_have_attribute('aria-pressed', shown)
+        expect(loc('#zoom-value')).to_have_text(zoom)
+        expect(loc('#total-sales')).to_have_text(sales)
+    page.set_viewport_size({'width': 1440, 'height': 900})
     ui.workspace('empty')
     expect(button).to_have_text('П.Р.')
     expect(button).to_have_attribute('title', 'Пусть работает!')
@@ -65,7 +92,9 @@ def check(page, url):
             b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
         }"""), width
 
+    page.set_viewport_size({'width': 320, 'height': 568})
     run('info')
+    check_map_tools()
     assert not current()['groups']
     expect(loc('#pr-undo')).not_to_be_visible()
     page.set_viewport_size({'width': 390, 'height': 844})
@@ -91,10 +120,21 @@ def check(page, url):
 
     run()
     expect(loc('#pr-undo')).to_be_visible()
+    # Let the report time out with no pointer or keyboard focus inside it.
+    page.mouse.move(1, 1)
+    expect(status).to_be_hidden(timeout=20000)
+    for w, h in ((320, 568), (540, 320), (568, 320), (390, 844)):
+        page.set_viewport_size({'width': w, 'height': h})
+        check_map_tools()
+    click('#pr-reopen')
+    expect(loc('#pr-undo')).to_be_visible()
+    check_map_tools()
     click('#pr-details summary')
     expect(loc('#pr-details [data-pr-focus]').first).to_be_visible()
     assert not any(text in status.inner_text() for text in ('NaN', 'undefined', '[object Object]'))
     click('#pr-minimize')
+    expect(status).to_be_hidden()
+    expect(loc('#pr-reopen')).to_be_visible()
     expect(loc('#pr-report')).to_be_hidden()
     click('#pr-reopen')
     expect(loc('#pr-report')).to_be_visible()
@@ -111,6 +151,8 @@ def check(page, url):
     print('Constructed', len(groups), 'groups and', len(pipes), 'inter-unit flows', flush=True)
 
     click('#pr-undo')
+    expect(status).to_be_hidden()
+    expect(loc('#pr-reopen')).to_be_hidden()
     expect(loc('#installation-select option')).to_have_count(2)
     assert current() == initial, 'Undo must restore the original unit, connections, inventory, IDs and cost'
     run()
