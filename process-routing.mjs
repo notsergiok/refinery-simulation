@@ -409,7 +409,7 @@ export function planProcessRoutes(world,groupOrId=null,{includeInventory=true,di
       if(toRole!=='header' || !(inputs.get(m)||[]).some(p=>net.role.get(p.node.groupId)==='process'))continue;
     }
     if(net.used.has(pairKey(from.id,to.id,m)))continue;
-    const cost=lineCost(from,to);
+    const cost=lineCost(from,to,world);
     candidates.push({from,to,material:m,inputMaterial:b.m,kind:MATERIAL_PHASES[m],fromRole,toRole,cost,src:key(from.id,m),dst:key(to.id,b.m)});
   }
   // A fed storage park is the logical offtake for an established processing
@@ -533,7 +533,7 @@ export function planBackupFeeds(world,groupOrId){
       if(net.used.has(pairKey(from.id,to.id,offered)) || !lanes.compatible(from,to,offered) || reachesMaterial(state.graph,to.groupId,from.groupId,offered,m))continue;
       const rate=Math.min(cap,state.free.get(src)??0);
       if(rate<=EPS)continue;
-      routes.push({from,to,material:offered,inputMaterial:m,rate,kind:MATERIAL_PHASES[offered],cost:lineCost(from,to),origin:net.sourceRole(from,offered),dst});
+      routes.push({from,to,material:offered,inputMaterial:m,rate,kind:MATERIAL_PHASES[offered],cost:lineCost(from,to,world),origin:net.sourceRole(from,offered),dst});
     }
   }
   return routes.sort((a,b)=>a.dst.localeCompare(b.dst) || Number(a.inputMaterial!==a.material)-Number(b.inputMaterial!==b.material) || (a.origin==='import')-(b.origin==='import') || b.rate-a.rate || a.cost-b.cost);

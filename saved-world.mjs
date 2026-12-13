@@ -29,6 +29,10 @@ export function readSavedWorld(record, scenario){
   const stock = a => Array.isArray(a) && a.length === count && a.every(nonnegative);
   const w = record.world;
   if(!w || !Array.isArray(w.nodes) || !Array.isArray(w.groups) || !Array.isArray(w.edges))return null;
+  const fx=w.capitalFx;
+  if(fx&&(!Number.isFinite(fx.rate)||fx.rate<=0||!Number.isInteger(fx.days)||fx.days<1||fx.days>366||
+    typeof fx.automatic!=='boolean'||!['bundled','cbr'].includes(fx.source)||
+    typeof fx.asOf!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(fx.asOf)))delete w.capitalFx;
   if(w.prices!==undefined){try{setProjectPrices(w,w.prices);}catch{return null;}}
   if(!counters.every(k=>k==='cash' && w.engineeringMode===true ? Number.isFinite(w[k]) : nonnegative(w[k])))return null;
   const ledgers = [w.inputByMaterial,w.offsiteByMaterial,w.soldByMaterial];

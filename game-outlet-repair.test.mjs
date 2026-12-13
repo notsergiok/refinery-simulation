@@ -107,11 +107,13 @@ test('equipment and feed outages are diagnosed separately; a narrow pipe to a sp
 
 test('preview, insufficient budget and repeated application preserve state; design credit carries the full bill',()=>{
   const {w,g}=supplied('card:1.04');
-  const cost=planOutletRepair(w,g).cost;
-  w.cash=cost-1;
+  const credits=planOutletRepair(w,g).cost;
+  w.cash=credits-1;
   const before=structuredClone(w);
   assert.equal(applyOutletRepair(w,g).status,'budget');assert.deepEqual(w,before);
-  w.engineeringMode=true;w.cash=0;
+  w.engineeringMode=true;w.cash=0;w.capitalFx={rate:95};
+  const cost=planOutletRepair(w,g).cost;
+  assert.notEqual(cost,credits);
   const applied=applyOutletRepair(w,g);
   assert.equal(w.cash,-cost);assert.equal(applied.cost,cost);
   const after=structuredClone(w);

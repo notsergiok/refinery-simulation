@@ -149,3 +149,17 @@
 @media(max-width:550px) {
   .pr-editor { height:calc(100vh - 212px); height:calc(100dvh - 212px) }
 }
+
+#capital-panel { font-size:12px; font-variant-numeric:tabular-nums }
+#capital-panel .cap-total { margin-top:9px; color:var(--accent); font-size:23px; font-weight:600 }
+#capital-panel .cap-row,#capital-panel li div { display:flex; align-items:baseline; justify-content:space-between; gap:7px }
+#capital-panel .cap-row { margin-top:9px; align-items:center; flex-wrap:wrap }
+#capital-panel b { color:var(--ink); white-space:nowrap; font-weight:600 }
+#capital-panel label { display:flex; align-items:center; gap:5px; cursor:pointer }
+#capital-panel input { width:15px; height:15px; margin:0; accent-color:var(--accent) }
+#capital-panel button { min-height:28px; padding:5px 8px; font-size:11px }
+#capital-panel details { border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding:12px 0; margin:12px 0 }
+#capital-panel summary,#capital-panel a { cursor:pointer; color:var(--accent) }
+#capital-panel ul { list-style:none; padding:0; margin:6px 0 12px }
+#capital-panel li { border-top:1px solid var(--line); padding:8px 0; overflow-wrap:anywhere }
+#capital-panel small { display:block; font-size:11px; line-height:1.4; color:var(--muted); margin-top:3px }

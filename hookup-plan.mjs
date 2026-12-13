@@ -1,6 +1,7 @@
 // Commissioning is an engineering study on a disposable flowsheet. The user
 // approves concrete line IDs, source grades, duties, endpoints and buildings.
 // No tank stock is counted as a permanent source in this study.
+import {constructionCost} from './construction.mjs';
 import {permitsSupply} from './routing-policy.mjs';
 import {buildGroup,connect,connectionOptions,createEmptyWorld,effectiveGroupOnline,getOperatingCase,lineCost,
   GROUP_TYPES,portMaterials,serviceBlockers} from './engine.mjs';
@@ -33,7 +34,7 @@ function studyCopy(world){
   // Application and engine caches are keyed by object identity. Ports, edge
   // priorities, diesel lane reservations, costs and IDs must all be private.
   // Operation sizing only reads existing inventory and assay arrays.
-  const site=Object.assign(createEmptyWorld(),{nextId:world.nextId,engineeringMode:true,reference:world.reference,
+  const site=Object.assign(createEmptyWorld(),{nextId:world.nextId,engineeringMode:world.engineeringMode,capitalFx:world.capitalFx,cash:1e16,reference:world.reference,
     groups:world.groups.map(g=>({...g})),
     // Rebuilding the scratch graph reserves reactor holdup by adjusting
     // individual inlet limits. A shallow node copy still shares those pairs.
@@ -165,7 +166,7 @@ function registerBuild(site,plan,type,material,point,reason,size){
   const g=buildGroup(site,type,point.x,point.y,size?{capacityTph:size.capacityTph}:{});
   const spec=GROUP_TYPES[type];
   const item={type,material,groupId:g.id,label:g.label,...point,reason,
-    capacityTph:size?.capacityTph??spec.nominalRate*HOUR,cost:size?.cost??spec.cost};
+    capacityTph:size?.capacityTph??spec.nominalRate*HOUR,cost:size?.cost??constructionCost(site,type)};
   plan.cost+=item.cost;
   plan.steps.push({build:plan.builds.length});
   plan.builds.push(item);
@@ -228,7 +229,7 @@ function offerCoTreatment(site,plan,state){
       e.label=MATERIALS[M.distillate];
       const reason='Часть сырья из промежуточного парка пойдёт на совместную гидроочистку 2.05. Подача на '+old.groupId+' снизится. Проверьте загрузку обеих установок в балансе.';
       registerRoute(site,plan,{from:from.id,to:to.id,edgeId:e.id,material:M.distillate,transport:e.kind,rateTph:rate*HOUR,
-        throughput:rate,priority:e.priority,cost:lineCost(from,to),label:e.label,reason});
+        throughput:rate,priority:e.priority,cost:lineCost(from,to,site),label:e.label,reason});
       plan.warnings.push(note(to.groupId,'split-feed',reason,to.id,M.distillate));
       return true;
     }
@@ -250,7 +251,7 @@ function feed(site,plan){
     const next=requests(site,plan,state).entries().next();
     if(next.done)return state;
     const [m,r]=next.value,type='import:'+gameMaterialKey(m),spec=GROUP_TYPES[type];
-    const size=quoteProcessSize(type,Math.min(1e6,Math.max(.001,r.rate)));
+    const size=quoteProcessSize(type,Math.min(1e6,Math.max(.001,r.rate)),site);
     const point=terminalPosition(site,r.node,spec,-1);
     const reason=r.startup?'Пусковая подпитка замкнутого контура для ':'Отсутствует подача в ';
     const item=registerBuild(site,plan,type,m,point,reason+[...r.targets].join(', ')+'.',size);
@@ -356,7 +357,7 @@ export function planHookup(world,groupId=null,{imports=true,dispatch=true,allowe
     const target=site.nodes.find(n=>n.id===nodeId);
     if(groupId||!target||site.groups.some(g=>g.type===type)||!type.startsWith('card:')||
       !feedRegister[material]?.producers.some(p=>p.type===type))throw new Error('Обновите варианты производства.');
-    const size=quoteProcessSize(type,capacityTph);
+    const size=quoteProcessSize(type,capacityTph,site);
     const point=terminalPosition(site,target,size,-1);
     options.producer={type,capacityTph,nodeId,material};
     registerBuild(site,plan,type,material,point,'Производство на НПЗ · '+MATERIALS[material]+'. Мощность по сырью · '+size.basisLabel+'.',size);

@@ -46,6 +46,55 @@ test('a closed plant report feeds the cash flow exactly once, with discounts and
   assert.deepEqual(source,original);
 });
 
+test('USD capital costs use unrounded amounts and convert to rubles without revaluing the product basket',()=>{
+  const base=investmentBase(report());
+  const input={mode:'flat',term:2,discount:0,capexUsdMillion:12.34567,sustainingUsdMillion:.01329};
+  const rate=89.27153;
+  const result=investmentProjection(base,input,{rubPerUsd:rate});
+  near(result.initialRub,12.34567*rate*1e6);
+  near(result.annualRub,.01329*rate*1e6);
+  near(result.npv,40*billion-(12.34567+2*.01329)*rate*1e6);
+  const repriced=investmentProjection(base,JSON.parse(JSON.stringify(result.settings)),{rubPerUsd:100});
+  near(repriced.npv,40*billion-(12.34567+2*.01329)*100*1e6);
+  near(repriced.schedule[0].revenue,result.schedule[0].revenue);
+  near(repriced.schedule[0].purchases,result.schedule[0].purchases);
+  near(repriced.schedule[0].operating,result.schedule[0].operating);
+});
+
+test('the current plant estimate replaces manual capital once and leaves saved manual assumptions available',()=>{
+  const base=investmentBase(report());
+  const input={mode:'flat',term:1,discount:0,capexUsdMillion:9.75,usePlantEstimate:true};
+  const pricing={rubPerUsd:85,plantUsdMillion:128.913};
+  const first=investmentProjection(base,input,pricing);
+  near(first.npv,20*billion-128.913*85*1e6);
+  assert.equal(first.payback,1);
+  const settings=investmentSettings(first.settings);
+  const next=investmentProjection(base,settings,{...pricing,plantUsdMillion:1000});
+  near(next.npv,20*billion-1000*85*1e6);
+  assert.equal(next.payback,null);
+  const manual=investmentProjection(base,{...settings,usePlantEstimate:false},pricing);
+  near(manual.npv,20*billion-9.75*85*1e6);
+});
+
+test('legacy billion-ruble fields stay fixed independently when the other field changes to dollars',()=>{
+  const base=investmentBase(report()),legacy={mode:'flat',term:1,discount:0,capex:10,sustaining:2};
+  for(const rubPerUsd of [75,110]){
+    const pricing={rubPerUsd,plantUsdMillion:999};
+    near(investmentProjection(base,legacy,pricing).npv,8*billion);
+    const mixed=investmentProjection(base,{...legacy,sustainingUsdMillion:4.552},pricing);
+    near(mixed.npv,10*billion-4.552*1e6*rubPerUsd);
+    near(mixed.settings.capex,10);
+    near(mixed.settings.sustaining,0);
+    near(mixed.settings.sustainingUsdMillion,4.552);
+  }
+  assert.throws(()=>investmentProjection(base,{capexUsdMillion:1}));
+  assert.throws(()=>investmentProjection(base,{usePlantEstimate:true},{rubPerUsd:75}));
+  assert.throws(()=>investmentProjection(base,{sustainingUsdMillion:1},{rubPerUsd:0}));
+  assert.throws(()=>investmentSettings({usePlantEstimate:'true'}));
+  assert.throws(()=>investmentSettings({capexUsdMillion:-1}));
+  assert.throws(()=>investmentSettings({sustainingUsdMillion:NaN}));
+});
+
 test('project rubles follow distinct price ratios, never absolute USD or CPI levels',()=>{
   const base=investmentBase(report());
   const {schedule}=investmentProjection(base,{mode:'aeo',term:24,discount:0});

@@ -1,5 +1,6 @@
 // A job owns its scratch designs. Never transfer the running plant, the
 // operating ledger or the controller of a half-built alternative to the UI.
+import {constructionRate,formatConstruction} from './construction.mjs';
 import {buildGroup,effectiveGroupOnline,GROUP_TYPES,portMaterials} from './engine.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {intakeMaterial} from './feed-services.mjs';
@@ -101,7 +102,7 @@ function result(candidate,reason){
   if(reason)details.push(reason);
   if(approximate)details.push('Переходный режим не стабилизировался. Годовая оценка приближённая.');
   details.push('Материальный и тепловой балансы за 360 суток сходятся. Работа установок проверена по расходу сырья за последний месяц.');
-  if(cost>0)details.push('Строительство по ценам модели · '+number.format(cost)+' ₽');
+  if(cost>0)details.push('Строительство по ценам модели · '+formatConstruction(cost,constructionRate(design)));
   const groups=new Map(design.groups.map(g=>[g.id,g]));
   const issues=[...(repair.issues??[]),...(repair.warnings??[])];
   for(const i of issues){

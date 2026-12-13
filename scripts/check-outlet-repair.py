@@ -52,7 +52,7 @@ def check(page, url):
     select('Товарный парк')
     diagnosis = page.locator('.outlet-reason').inner_text()
     assert all(product in diagnosis for product in PRODUCTS), diagnosis
-    assert '₽' in page.locator('.outlet-reason [data-repair]').inner_text()
+    assert 'млн $' in page.locator('.outlet-reason [data-repair]').inner_text()
     repair.click()
     repair.wait_for(state='hidden')
     stations = set(picker.locator('option').all_text_contents()) - without_rail

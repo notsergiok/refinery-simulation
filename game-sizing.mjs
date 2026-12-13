@@ -1,3 +1,4 @@
+import {constructionQuote,constructionRate} from './construction.mjs';
 import {formatDaily} from './capacity-units.mjs';
 import {GROUP_TYPES} from './plant.mjs';
 import {processes,sizeEquipment} from './model/catalog.mjs';
@@ -104,23 +105,20 @@ function standardLayout(type){
   if(!standard.has(type))standard.set(type,layout(type,sizingOptions(type).defaultTph));
   return standard.get(type);
 }
-function quote(type,capacityTph){
+function quote(type,capacityTph,world){
   const options=sizingOptions(type);
   if(!options)return null;
   const q=capacityTph===undefined?options.defaultTph:capacityTph;
   if(!Number.isFinite(q)||q<options.minTph||q>options.maxTph)throw new RangeError('Проектная подача должна составлять от '+formatDaily(options.minTph)+' до '+formatDaily(options.maxTph)+'.');
   const base=GROUP_TYPES[type],ref=standardLayout(type),d=q===options.defaultTph?ref:layout(type,q);
-  // Count each installed position once. A duplicated half-size train does
-  // not cost the same as a single train at double diameter. Calibrate the
-  // scenario estimate to the previous price at the reference specification.
-  const capital=d.equipment.reduce((sum,e,i)=>sum+e.count/ref.equipment[i].count*
-    (e.capacityPerUnitTph/ref.equipment[i].capacityPerUnitTph)**.65,0)/d.equipment.length;
-  const cost=Math.round(base.cost*(.8*capital+.2*(q/options.defaultTph)**.65));
-  const info={capacityTph:q,installedTph:clean(d.installedTph),trainCount:d.trainCount,cost,width:base.width,height:base.height,
+  const {usdMillion,exponent}=constructionQuote(type,q);
+  const costRub=Math.round(usdMillion*1e6*constructionRate(world));
+  const cost=world?.engineeringMode?costRub:Math.round(base.cost*(q/options.defaultTph)**exponent);
+  const info={capacityTph:q,installedTph:clean(d.installedTph),trainCount:d.trainCount,cost,costRub,usdMillion,width:base.width,height:base.height,
     equipment:d.equipment.map(e=>({...e,dimension:{...e.dimension}})),basisLabel:options.basisLabel,primary:options.primary,description};
   return {info,design:d};
 }
-export const quoteProcessSize=(type,capacityTph)=>quote(type,capacityTph)?.info??null;
+export const quoteProcessSize=(type,capacityTph,world)=>quote(type,capacityTph,world)?.info??null;
 const historical=new Map();
 export function installedProcessSize(group){
   if(group?.sizing)return group.sizing;
@@ -144,8 +142,8 @@ export function connectionDesignRate(a,b,materials,accepted=materials){
 
 // Return a new graph descriptor; never alter the template or previously built
 // stock compartments. Every material port keeps its original stable key.
-export function sizedGroupSpec(type,capacityTph){
-  const selection=quote(type,capacityTph);
+export function sizedGroupSpec(type,capacityTph,world){
+  const selection=quote(type,capacityTph,world);
   if(!selection)throw new RangeError('Для этого объекта не задаётся проектная мощность процесса.');
   const {info,design}=selection,base=GROUP_TYPES[type],nominal=base.nominalRate*3600;
   const hardware=new Map(info.equipment.map(e=>[e.key,e]));

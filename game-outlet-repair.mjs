@@ -1,6 +1,7 @@
 // Recover stranded product using physical boundary tanks and handling stations.
 // All internal duties are t/s. The preview and application use the same building
 // and connection operations, including grade segregation and site-based prices.
+import {constructionCost} from './construction.mjs';
 import {permitsSale} from './routing-policy.mjs';
 import {GROUP_TYPES,buildGroup,connect,connectionOptions,createEmptyWorld,
   effectiveGroupOnline,lineCost,portMaterials} from './engine.mjs';
@@ -83,7 +84,7 @@ function constructionSite(world){
   // No inventories or receipts are changed during construction. Large
   // period archives need not be cloned for a quote. Mutable lane and money
   // records on this disposable site are independent of the user's study.
-  return {...createEmptyWorld(),cash:1e14,nextId:world.nextId,engineeringMode:true,
+  return {...createEmptyWorld(),nextId:world.nextId,engineeringMode:world.engineeringMode,capitalFx:world.capitalFx,cash:1e16,
     groups:world.groups.map(g=>({...g})),nodes:world.nodes.map(n=>({...n})),edges:[...world.edges],
     serviceDependencies:[...(world.serviceDependencies??[])]};
 }
@@ -172,14 +173,14 @@ function inspect(world,selected,study){
     const throughput=Math.min(r.capacity,Math.max(rate,r.free));
     const edge=connect(site,from.id,to.id,kind,[m],{throughput,priority:'surplus',spillAbove});
     const a={kind:'connect',from:from.id,to:to.id,transport:kind,material:m,rateTph:rate*3600,
-      throughput,priority:'surplus',spillAbove,edgeId:edge.id,cost:lineCost(from,to),label:MATERIALS[m]+' → '+to.label};
+      throughput,priority:'surplus',spillAbove,edgeId:edge.id,cost:lineCost(from,to,site),label:MATERIALS[m]+' → '+to.label};
     result.actions.push(a);result.routes.push(a);result.cost+=a.cost;r.free-=rate;
   }
   function addTerminal(from,m){
     const type='dispatch:'+names[m],spec=GROUP_TYPES[type];
     const {x,y}=terminalPosition(site,from,spec),g=buildGroup(site,type,x,y);
     const units=site.nodes.slice(-spec.units.length),node=units.find(n=>portMaterials(n,'inputs').includes(m));
-    const a={kind:'build',type,x,y,groupId:g.id,material:m,cost:spec.cost,label:spec.label,service:spec.reference,
+    const a={kind:'build',type,x,y,groupId:g.id,material:m,cost:constructionCost(site,type),label:spec.label,service:spec.reference,
       bufferTonnes:node.capacity,capacityTph:spec.nominalRate*3600};
     result.actions.push(a);result.builds.push(a);result.cost+=a.cost;
     const r={node,free:spec.nominalRate,capacity:spec.nominalRate};
@@ -275,7 +276,7 @@ function inspect(world,selected,study){
     const from=byId.get(node.id);
     let gap=rate;
     const options=(receivers.get(m)??[]).filter(r=>r.node.id!==node.id&&(!node.groupId||r.node.groupId!==node.groupId));
-    options.sort((a,b)=>lineCost(from,a.node)-lineCost(from,b.node)||a.node.id.localeCompare(b.node.id));
+    options.sort((a,b)=>lineCost(from,a.node,site)-lineCost(from,b.node,site)||a.node.id.localeCompare(b.node.id));
     for(const r of options){
       if(r.free<=EPS||!connectionOptions(site,from.id,r.node.id,MATERIAL_PHASES[m]).includes(m))continue;
       const q=Math.min(gap,r.free);addRoute(from,r,m,q,spillAbove);gap-=q;

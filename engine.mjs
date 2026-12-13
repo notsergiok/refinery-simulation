@@ -1,3 +1,4 @@
+import {constructionCost,pipeCost,siteDistance} from './construction.mjs';
 import {bindHydrogenReturns,chargeStartup} from './startup-feed.mjs';
 import {intakeMaterial,receivedMaterial} from './feed-services.mjs';
 import {makeSharedReceivers,allocateReceipts,updateHeaderPriority} from './plant-headers.mjs';
@@ -123,7 +124,7 @@ export function addNode(world, type, x, y) {
   if (!Object.prototype.hasOwnProperty.call(TYPES, type)) throw new Error('Неизвестная установка.');
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Укажите место на схеме.');
   const desc = TYPES[type];
-  purchase(world, desc.cost);
+  purchase(world,constructionCost(world,type,desc.rate*3600,desc.cost));
   const process = {source:'source', column:'column', cracker:'visbreak', tank:'transfer', market:'sale'}[type];
   const node = makeNode(world, type, null, {...desc, key:type, equipmentType:type, process}, x, y, desc.rate);
   topology.delete(world);
@@ -171,7 +172,7 @@ function checkGroupSpec(spec) {
 export function buildGroup(world, type, x, y, options = {}) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Укажите место на схеме.');
   const blueprint = isBlueprintType(type) && !GROUP_TYPES[type];
-  const spec = options.capacityTph!==undefined ? sizedGroupSpec(type,options.capacityTph) : blueprint ? designGroupSpec(type) : GROUP_TYPES[type];
+  const spec = options.capacityTph!==undefined ? sizedGroupSpec(type,options.capacityTph,world) : blueprint ? designGroupSpec(type) : GROUP_TYPES[type];
   if (!spec || !Number.isFinite(spec.width)) throw new Error('Неизвестный технологический блок.');
   if (world.groups.some(g => Math.abs(g.x - x) * 2 < g.width + spec.width &&
       Math.abs(g.y - y) * 2 < g.height + spec.height))
@@ -182,7 +183,7 @@ export function buildGroup(world, type, x, y, options = {}) {
     return group;
   }
   checkGroupSpec(spec);
-  purchase(world, spec.cost);
+  purchase(world,constructionCost(world,type,spec.sizing?.capacityTph,spec.cost));
   return instantiateGroup(world,type,x,y,spec);
 }
 
@@ -191,7 +192,8 @@ export function buildGroup(world, type, x, y, options = {}) {
 // exposed media travel with the project, including across worker boundaries.
 export function installTrain(world,type,x,y,spec){
   checkGroupSpec(spec);
-  purchase(world,spec.cost);
+  const recipe=spec.units.find(n=>n.recipe?.train)?.recipe;
+  purchase(world,constructionCost(world,type,spec.sizing?.capacityTph,spec.cost,recipe));
   const g=instantiateGroup(world,type,x,y,spec);
   for(const node of world.nodes)if(node.groupId===g.id){
     node.externalMedia=spec.externalMedia[node.key]??{inputs:[],outputs:[]};
@@ -412,12 +414,10 @@ function makePipe(world, a, b, kind, groupId, spec = {}) {
   return edge;
 }
 
-function siteDistance(a,b) {
-  return Math.hypot((a.siteX ?? a.x)-(b.siteX ?? b.x),(a.siteY ?? a.y)-(b.siteY ?? b.y));
-}
 
-export function lineCost(from, to) {
-  return Math.round(10000 + siteDistance(from,to)*90);
+
+export function lineCost(from, to, world) {
+  return pipeCost(from,to,world);
 }
 
 export function connect(world, from, to, kind = 'all', materials, options = {}) {
@@ -435,7 +435,7 @@ export function connect(world, from, to, kind = 'all', materials, options = {}) 
     throw new Error('Пропускная способность линии должна быть положительной.');
   if(options.spillAbove!=null && (!Number.isFinite(options.spillAbove) || options.spillAbove<0 || options.spillAbove>1))
     throw new Error('Порог отбора должен быть в пределах от 0 до 1.');
-  purchase(world, lineCost(a,b));
+  purchase(world, lineCost(a,b,world));
   const edge = makePipe(world,a,b,kind,a.groupId === b.groupId ? a.groupId : null,{materials:selected,spillAbove:options.spillAbove,throughput:options.throughput,priority:options.priority});
   if(options.receiptPriority)edge.headerInletPriority=options.receiptPriority;
   if(a.groupId!==b.groupId && selected.some(dieselService))dieselDispatchLanes(world).reserve();
@@ -578,7 +578,7 @@ export function resizeCrudeIntake(world,id,capacityTph) {
     // Older sites may have a stand-alone custody meter without a tank group.
     const meter=world.nodes.find(n=>n.id===id && !n.groupId && n.process==='source' && n.outputs[0]===M.crude);
     if(!meter)throw new Error('Узел приёма нефти не найден.');
-    const {sizing}=sizedGroupSpec('source',capacityTph);
+    const {sizing}=sizedGroupSpec('source',capacityTph,world);
     meter.nominalRate=sizing.installedTph/3600;
     meter.setting=capacityTph/sizing.installedTph;
     meter.capacity=Math.max(meter.capacity,meter.nominalRate);
@@ -586,12 +586,16 @@ export function resizeCrudeIntake(world,id,capacityTph) {
     return;
   }
   if(!['source','import:crude'].includes(group.type))throw new Error('Узел приёма нефти не найден.');
-  const spec=sizedGroupSpec(group.type,capacityTph);
+  const spec=sizedGroupSpec(group.type,capacityTph,world);
   const units=world.nodes.filter(n=>n.groupId===id);
   const source=units.find(n=>n.process==='source' && n.outputs.includes(M.crude));
   if(!source)throw new Error('На объекте отсутствует узел учёта нефти.');
-  const previous=group.intakeInvestment??group.sizing?.cost??GROUP_TYPES[group.type].cost;
+  // Value both capacities in today's currency. Changing the rate alone
+  // cannot trigger a second charge for an existing installation.
+  const peak=group.intakePeakTph??group.sizing?.capacityTph??GROUP_TYPES[group.type].nominalRate*3600;
+  const previous=constructionCost(world,group.type,peak,group.intakeInvestment??group.sizing?.cost);
   if(spec.cost>previous)purchase(world,spec.cost-previous);
+  group.intakePeakTph=Math.max(peak,capacityTph);
   group.intakeInvestment=Math.max(previous,spec.cost);
   group.sizing=spec.sizing;
   for(const node of units) {

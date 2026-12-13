@@ -1,3 +1,4 @@
+import {renderCapital} from './capital-view.mjs';
 // A draft belongs to one editable design. Changing tabs and receiving a completed
 // forecast must not erase a pending edit or apply it to another project.
 import {normalizePrices,priceRows,repriceReport} from './project-prices.mjs';
@@ -101,6 +102,7 @@ function chart(year){
 }
 function sidebar(){
   return '<section class="pr-card"><h3>Операционный результат</h3><div id="price-impact"></div></section>'+
+    '<section class="pr-card" id="capital-panel"></section>'+
     '<section class="pr-card"><div class="pr-outlook"><h3>Прогноз EIA</h3>'+
       '<select aria-label="Год прогноза EIA" id="price-year">'+years.map(r=>'<option>'+r.year+'</option>').join('')+'</select></div>'+
       '<p>Индексы цен · 2026 = 100</p><div id="price-chart"></div>'+
@@ -168,7 +170,7 @@ function rowHTML(row,raw,qty){
       '" title="Вернуть базовое значение"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4v5h5M3 9a7 7 0 1 1 1 5"/></svg></button></td></tr>';
 }
 
-export function renderPrices(host,world,forecast,{onApply,onInvestment}){
+export function renderPrices(host,world,forecast,{onApply,onInvestment,onCapital}){
   let state=states.get(world);
   if(!state){
     state={kind:'all',scope:'all',query:'',year:2035,edits:new Map(),scroll:0,sideScroll:0};
@@ -187,6 +189,7 @@ export function renderPrices(host,world,forecast,{onApply,onInvestment}){
   const draft={...saved},errors=new Set(),fields=new Map();
   const searchTerms=new Map(rows.map(r=>[r.id,tidy([r.id,r.label,r.unit,r.note,directions[r.kind]].join(' '))]));
   host.innerHTML=content();
+  renderCapital(host.querySelector('#capital-panel'),world,onCapital);
   const find=selector=>host.querySelector(selector);
   const el=id=>find('#price-'+id);
   const table=find('tbody'),viewport=find('.pr-scroll'),sidebar=find('.pr-analysis');

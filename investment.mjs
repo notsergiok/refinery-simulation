@@ -1,4 +1,4 @@
-// A fixed-throughput, pre-tax scenario. All money fields are project RUB.
+// A fixed-throughput, pre-tax scenario. Cash flows are in project RUB.
 // EIA dollar levels appear only in dimensionless relative price calculations.
 import {M} from './scenario-data.mjs';
 import {aeoYears} from './investment-outlook.mjs';
@@ -24,6 +24,18 @@ export function investmentSettings(input={}){
     if(!Number.isFinite(n)||n<min||n>max||key==='term'&&!Number.isInteger(n))
       throw new Error('Проверьте диапазон и формат введённых параметров.');
     output[key]=n;
+  }
+  // An existing RUB assumption stays denominated in RUB until that specific
+  // field is edited. Do not migrate by reading rounded values from the UI.
+  for(const key of ['capex','sustaining']){
+    const usd=key+'UsdMillion';
+    if(!Object.hasOwn(input,usd))continue;
+    output[usd]=validAmount(input[usd]);
+    output[key]=0;
+  }
+  if(Object.hasOwn(input,'usePlantEstimate')){
+    if(typeof input.usePlantEstimate!=='boolean')throw new Error('Выберите источник начальных вложений.');
+    if(input.usePlantEstimate)output.usePlantEstimate=true;
   }
   return output;
 }
@@ -73,14 +85,24 @@ function priceIndex(key,settings,period){
     return investmentMacro[period][key]/initial[key];
   return 1;
 }
-export function investmentProjection(base,input){
+export function investmentProjection(base,input,{rubPerUsd,plantUsdMillion}={}){
   const settings=investmentSettings(input);
-  const {term,capex,sustaining,discount}=settings;
+  const {term,discount}=settings;
+  // The plant estimate replaces the manual initial outlay. The historical
+  // construction ledger never enters a 360-day operating cash flow.
+  function rubles(key){
+    const usd=key==='capex'&&settings.usePlantEstimate?
+      validAmount(plantUsdMillion):settings[key+'UsdMillion'];
+    if(usd===undefined)return settings[key]*1e9;
+    if(!(rubPerUsd>0&&Number.isFinite(rubPerUsd)))throw new Error('Проверьте курс доллара.');
+    return validAmount(usd*1e6*rubPerUsd);
+  }
+  const initialRub=rubles('capex'),annualRub=rubles('sustaining');
   const schedule=[];
   const exposure=byDriver(()=>0);
   // Capital is paid at t=0. A calendar year is a discounting step, each
   // carrying the same measured plant quantities from the closed study year.
-  let npv=-capex*1e9;
+  let npv=-initialRub;
   for(let period=1;period<=term;period++){
     const factor=(1+discount/100)**-period;
     const indexes=byDriver(key=>priceIndex(key,settings,period));
@@ -92,13 +114,13 @@ export function investmentProjection(base,input){
       exposure[key]+=(row.revenue-row.purchases)*indexes[key]*factor;
     }
     const operating=base.operating*priceIndex('operating',settings,period);
-    const flow=revenue-purchases-operating-sustaining*1e9;
+    const flow=revenue-purchases-operating-annualRub;
     const discounted=flow*factor;
     npv+=discounted;
     schedule.push({year:investmentBaseYear+period,indexes,revenue,purchases,operating,flow,discounted,cumulative:npv});
   }
   // Require a nonnegative balance for all remaining year ends after payback.
   let payback=null;
-  if(capex>0)for(let i=schedule.length-1;i>=0&&schedule[i].cumulative>=0;i--)payback=i+1;
-  return {settings,schedule,npv,payback,exposure};
+  if(initialRub>0)for(let i=schedule.length-1;i>=0&&schedule[i].cumulative>=0;i--)payback=i+1;
+  return {settings,schedule,npv,payback,exposure,initialRub,annualRub};
 }

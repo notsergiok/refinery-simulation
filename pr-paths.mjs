@@ -3,7 +3,7 @@
 import {GROUP_TYPES,buildGroup,createEmptyWorld,portMaterials} from './engine.mjs';
 import {M} from './scenario-data.mjs';
 import {processes} from './model/catalog.mjs';
-import {quoteProcessSize} from './game-sizing.mjs';
+import {constructionQuote} from './construction.mjs';
 import {intakeMaterial,substituteFeeds,receivedMaterial} from './feed-services.mjs';
 import {currentPortDuties,planProcessRoutes,availableRouteGroups} from './process-routing.mjs';
 import {permitsSupply} from './routing-policy.mjs';
@@ -197,7 +197,7 @@ function equipment(goals,offers){
   for(const item of result){
     item.requiredTph=item.rates.get(item.material);
     delete item.rates;
-    cost+=quoteProcessSize(item.type,item.capacityTph).cost;
+    cost+=constructionQuote(item.type,item.capacityTph).usdMillion;
   }
   return {result,missing,cost};
 }

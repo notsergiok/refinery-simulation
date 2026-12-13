@@ -1,21 +1,21 @@
+import {constructionRate,formatConstruction} from './construction.mjs';
 import {planHookup,applyHookup,productionAlternatives} from './hookup-plan.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {formatDaily} from './capacity-units.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 
-const money=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
 const count=(n,key)=>'<strong data-hookup-count="'+key+'">'+n+'</strong>';
-function line(item,groups){
+function line(item,groups,rate){
   const alt=item.material!==item.inputMaterial && item.inputMaterial!=null;
   const endpoint=side=>'<span>'+esc(item[side+'Label'])+'<small>'+esc([item[side+'Group'],item[side],groups.get(item[side+'Group'])?.shortLabel].filter(Boolean).join(' · '))+'</small></span>';
-  return '<li class="hook-line"><div><b>'+esc(MATERIALS[item.material])+'</b><em>'+formatDaily(item.rateTph)+'</em></div>'+
+  return '<li class="hook-line"><div><b>'+esc(MATERIALS[item.material])+'</b><em>'+formatDaily(item.rateTph)+' · '+formatConstruction(item.cost,rate)+'</em></div>'+
     '<div class="hook-path">'+endpoint('from')+'<i aria-hidden="true">→</i>'+endpoint('to')+'</div>'+
     (alt?'<p>Позиция приёма · '+esc(MATERIALS[item.inputMaterial])+'</p>':'')+
     (item.reason?'<p>'+esc(item.reason)+'</p>':'')+'</li>';
 }
-function facility(b){
+function facility(b,rate){
   return '<li class="hook-build"><div><b>'+esc(b.label)+'</b><em>'+esc(b.groupId)+'</em></div>'+
-    (b.capacityTph>0?'<strong>'+formatDaily(b.capacityTph)+'</strong>':'')+
+    '<strong>'+(b.capacityTph>0?formatDaily(b.capacityTph)+' · ':'')+formatConstruction(b.cost,rate)+'</strong>'+
     (b.reason?'<p>'+esc(b.reason)+'</p>':'')+'</li>';
 }
 function block(title,items,fn,expanded=false){
@@ -39,7 +39,7 @@ const states={
   complete:'Новых подключений не требуется',
   ready:'План обвязки готов'
 };
-function renderPlan(plan,groups){
+function renderPlan(plan,groups,rate){
   const available=plan.diagnostics.filter(d=>d.code==='supplied');
   const missing=plan.diagnostics.filter(d=>!['supplied','partial'].includes(d.code));
   const partial=plan.diagnostics.filter(d=>d.code==='partial');
@@ -48,12 +48,12 @@ function renderPlan(plan,groups){
   const prior=groups.get(plan.groupId)?.label??'Вся площадка';
   const title=plan.issues.length&&plan.status==='ready'?'Часть ограничений останется':states[plan.status];
   const describe=d=>diagnostic(d,groups);
-  const routes=block('Линии и направления',plan.routes,r=>line(r,groups),true);
-  const builds=block('Новые объекты',plan.builds,facility,true);
+  const routes=block('Линии и направления',plan.routes,r=>line(r,groups,rate),true);
+  const builds=block('Новые объекты',plan.builds,b=>facility(b,rate),true);
   const help=plan.status==='empty'?'Начните с установки или приёмного узла.':'Проверка связей не гарантирует фактическую загрузку. После расчёта сверьте расходы и запасы в балансе.';
   return '<div class="hook-summary"><div><small>'+esc(prior)+'</small><b>'+esc(title)+'</b></div>'+
     '<span>Объекты'+count(plan.builds.length,'builds')+'</span><span>Линии'+count(plan.routes.length,'routes')+'</span>'+
-    '<span>Оценка затрат<strong>'+money.format(plan.cost)+' ₽</strong></span></div>'+
+    '<span>Оценка затрат<strong>'+formatConstruction(plan.cost,rate)+'</strong></span></div>'+
     '<div class="hook-columns"><section><h3>Диагностика схемы</h3>'+
     (missing.some(d=>d.code==='missing')&&!plan.options.producer?
       '<details class="hook-section hook-production"><summary>Проверить собственное производство</summary><div></div></details>':'')+
@@ -107,7 +107,7 @@ export function openHookup(dialog,world,groupId,{openDialog,onApplied,onBuild,on
     options.hidden=proposed;
     supply.hidden=proposed||!imports.checked||!supply.querySelector('input');
     manual.hidden=proposed||!scope.value||groups.get(scope.value)?.qualitative===true;
-    body.innerHTML=renderPlan(p,groups);
+    body.innerHTML=renderPlan(p,groups,constructionRate(world));
     body.scrollTop=0;
     body.dataset.status=p.status;
     apply.disabled=p.status!=='ready'||!p.steps.length;
@@ -131,7 +131,7 @@ export function openHookup(dialog,world,groupId,{openDialog,onApplied,onBuild,on
           output.innerHTML='<p>Варианты рассчитаны для всего НПЗ. Откройте план, чтобы сверить все новые объекты и линии до подтверждения.</p>'+
             variants.map((v,i)=>'<article><b>'+esc(v.title)+'</b><p>'+esc(v.reason)+'</p>'+
               v.supply.map(r=>'<p>'+esc(MATERIALS[r.material])+' → '+esc(r.toGroup)+' · '+formatDaily(r.rateTph)+'</p>').join('')+
-              '<button data-production="'+i+'">Показать план · '+money.format(v.plan.cost)+' ₽</button></article>').join('');
+              '<button data-production="'+i+'">Показать план · '+formatConstruction(v.plan.cost,constructionRate(world))+'</button></article>').join('');
           output.onclick=e=>{
             const btn=e.target.closest('button');
             if(btn)showPlan(variants[Number(btn.dataset.production)].plan);

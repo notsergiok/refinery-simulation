@@ -1,3 +1,4 @@
+import {constructionCost} from './construction.mjs';
 // One-click commissioning works on a scratch site. Keep ordinary process
 // routing, startup and outlet diagnostics shared with the manual wizard.
 import {buildGroup,connect,connectionOptions,GROUP_TYPES} from './engine.mjs';
@@ -23,7 +24,8 @@ function install(world,type,anchor,rate){
   // Fixed catalogue terminals have no process sizing control. Parallel
   // identical loading lanes / vessels share one footprint and one outage.
   const count=Math.max(1,Math.ceil(rate/(spec.nominalRate*3600)-1e-8));
-  if(count*spec.cost>availableFunds(world))throw Error('Не хватает средств на строительство ОЗХ.');
+  const cost=constructionCost(world,type);
+  if(count*cost>availableFunds(world))throw Error('Не хватает средств на строительство ОЗХ.');
   const group=buildGroup(world,type,point.x,point.y);
   if(count===1)return group;
   for(const n of world.nodes)if(n.groupId===group.id){
@@ -35,9 +37,10 @@ function install(world,type,anchor,rate){
     e.throughput*=count;
     e.cellCapacity*=count;
   }
+  group.capitalLanes=count;
   group.label+=' ×'+count;
-  postMoney(world,'construction',spec.cost*(count-1));
-  postMoney(world,'cash',-spec.cost*(count-1));
+  postMoney(world,'construction',cost*(count-1));
+  postMoney(world,'cash',-cost*(count-1));
   return group;
 }
 

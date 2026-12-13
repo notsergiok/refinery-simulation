@@ -1,3 +1,5 @@
+import {syncCapitalRate} from './capital-view.mjs';
+import {constructionCost,formatConstruction,constructionRate} from './construction.mjs';
 import './browser-compat.mjs';
 import {clearProductionTargets,setEtherShare} from './production-controls.mjs';
 import {createProductionPage} from './production-view.mjs';
@@ -146,7 +148,7 @@ function unmodifiedExample(site,record){
   // doesn't affect a new run, which always starts with a fresh ledger.
   const expected=browserDesign(initialWorld(site));
   updateThermalState(expected);
-  const signature=({periodLedger,investment,programSettings,...design})=>JSON.stringify(design);
+  const signature=({periodLedger,investment,programSettings,capitalFx,...design})=>JSON.stringify(design);
   return signature(expected)===signature(record.world);
 }
 async function loadSite(id){
@@ -570,7 +572,7 @@ function renderGroup(group) {
   const specification=GROUP_TYPES[group.type];
   const model=PROCESS_TYPES[group.type];
   return '<div class="identity"><div class="object-icon">'+icon('map')+'</div><div><h3>'+escapeText(group.label)+'</h3><div class="item-code">'+escapeText(group.id)+' · '+label+'</div></div></div>'+
-    intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button><button data-move>Переместить</button>'+connectionControls(group)+
+    intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group,members)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button><button data-move>Переместить</button>'+connectionControls(group)+
     (group.qualitative?'':'<button data-period-report>Баланс установки</button>')+
     '<button data-remove-installation>Демонтировать установку</button></div>'+
     (!group.qualitative?renderProcessUses(group,members,world):'')+offsiteDetails(offsite)+serviceLinks(group)+
@@ -614,7 +616,7 @@ function chooseBuild(type,capacityTph) {
   const spec=GROUP_TYPES[type] || (isBlueprintType(type)?designGroupSpec(type):null);
   if(!spec)return;
   const design=sizingOptions(type);
-  const minimum=design?quoteProcessSize(type,design.minTph).cost:spec.cost;
+  const minimum=design?quoteProcessSize(type,design.minTph,world).cost:GROUP_TYPES[type]?constructionCost(world,type):0;
   if(availableFunds(world)<minimum){toast('Недостаточно средств на строительство');return;}
   buildMenu.selectProcess(type);build(true);setTool(type,null,capacityTph);
 }
@@ -668,7 +670,7 @@ function updateDesignControls(){
   $('open-intake').hidden=!sources.length;
   const repair=$('repair-outlets');
   repair.hidden=outletPlan.status!=='ready';
-  repair.title='Подключить свободные терминалы и достроить недостающие · '+amount(outletPlan.cost,'₽');
+  repair.title='Подключить свободные терминалы и достроить недостающие · '+formatConstruction(outletPlan.cost,constructionRate(world));
   repair.querySelector('span').textContent='Добавить отгрузку · '+outletPlan.issues.length;
 }
 function outletStatus(group){
@@ -680,7 +682,7 @@ function outletStatus(group){
   }
   return '<div class="outlet-reason"><strong>Ограничения отгрузки</strong>'+
     plan.issues.map(i=>'<div>'+escapeText(MATERIALS[i.material])+' · '+escapeText(i.reason)+' · '+formatDaily(i.rateTph)+'</div>').join('')+
-    '<button data-repair>Добавить отгрузку · '+amount(plan.cost,'₽')+'</button></div>';
+    '<button data-repair>Добавить отгрузку · '+formatConstruction(plan.cost,constructionRate(world))+'</button></div>';
 }
 function repairOutlets(group=null){
   guard(()=>{
@@ -724,7 +726,7 @@ function renderAside(){
     buildMenu.render(panel,world,tool,{
       setTool,pipeNames,pipeKind,buildCapacity,onSize:()=>$('place-config').click(),
       setLine(kind){pipeKind=kind;setTool('connect');},
-      connectSite(){guard(()=>{const result=applyProcessRoutes(world,null);toast(autoRouteMessage(result));});},
+      connectSite(){guard(()=>{const result=applyProcessRoutes(world,null);toast(autoRouteMessage(result,world));});},
       removeId:selected && objectById(selected)?selected:null,onRemove:requestRemoval
     });
   }else if(g){
@@ -787,11 +789,11 @@ function renderAside(){
   if(auto){
     const plan=planProcessRoutes(world,selectedGroup);
     const note=document.createElement('p');note.className='quiet connection-estimate';
-    note.textContent=autoRouteMessage(plan);
+    note.textContent=autoRouteMessage(plan,world);
     auto.parentElement.after(note);
     auto.onclick=()=>guard(()=>{
       const result=applyProcessRoutes(world,selectedGroup);
-      renderAside();toast(autoRouteMessage(result));
+      renderAside();toast(autoRouteMessage(result,world));
     });
   }
   for(const button of panel.querySelectorAll('[data-object]'))button.onclick=()=>focusObject(button.dataset.object);
@@ -907,7 +909,7 @@ const openCapacity=configureSizeDialog($('capacity-dialog'),openDialog,(type,cap
   if(type!==tool)return;
   buildCapacity=capacity;setTool(type);
 });
-$('place-config').onclick=()=>openCapacity(tool,buildCapacity,availableFunds(world),GROUP_TYPES[tool].label);
+$('place-config').onclick=()=>openCapacity(tool,buildCapacity,availableFunds(world),GROUP_TYPES[tool].label,world);
 $('place-nearby').onclick=()=>{
   if(!isPlacement(tool))return;
   const spec=GROUP_TYPES[tool] || designGroupSpec(tool);
@@ -977,6 +979,7 @@ async function openSite(id,{preserveCurrent=true}={}){
   invalidateProgram();
   periodView?.destroy();periodView=null;
   world=nextWorld;
+  syncCapitalRate(world,commitCapital,true);
   study.restart(world,record?.timing??null,unmodifiedExample(site,record));
   outletPlan=planOutletRepair(world);
   updateDesignControls();
@@ -1182,7 +1185,7 @@ function undoCommission(){
   if(!prUndo||commissioning)return;
   const previous=prUndo;
   // Economic preferences can be saved from other views without a map edit.
-  for(const key of ['investment','programSettings']) {
+  for(const key of ['investment','programSettings','capitalFx']) {
     if(key in world)previous.world[key]=world[key];
     else delete previous.world[key];
   }
@@ -1240,7 +1243,7 @@ $('open-blends').onclick=()=>{
 };
 $('open-investment').onclick=()=>{
   pauseStudy();
-  openInvestment(study,openDialog,{settings:world.investment,onSave:settings=>{world.investment=settings;return save();}});
+  openInvestment(study,openDialog,{world,settings:world.investment,onSave:settings=>{world.investment=settings;return save();}});
 };
 $('open-advisor').onclick=()=>{
   build(true);
@@ -1248,6 +1251,19 @@ $('open-advisor').onclick=()=>{
   if(details){details.open=true;details.scrollIntoView({block:'nearest'});}
 };
 for(const name of ['production','prices','sankey'])$(name+'-tab').onclick=()=>setView(name);
+function commitCapital(site,quote){
+  if(site!==world||commissioning||switching)return;
+  const changed=constructionRate(site)!==quote.rate;
+  if(quote.automatic)site.capitalFx=quote;
+  else delete site.capitalFx;
+  if(changed){
+    $('investment-dialog').dispatchEvent(new Event('capitalrate'));
+    outletPlan=planOutletRepair(world);
+    updateDesignControls();
+    renderAside();
+  }
+  save();
+}
 function updatePlanning(){
   if(!['production','prices','sankey'].includes(view))return;
   const forecast=study.annual,host=$(view);
@@ -1259,6 +1275,7 @@ function updatePlanning(){
         setProjectPrices(world,prices);
         changedScene();renderAside();return save();
       },
+      onCapital:commitCapital,
       onInvestment:()=>$('open-investment').click()
     });
     return;
@@ -1470,6 +1487,10 @@ function frame(now){
 }
 renderAside();updateDesignControls();updateSiteControls();paintIcons();scene.fit();resetFps();
 initialized=true;lastClock=performance.now();
+syncCapitalRate(world,commitCapital,true);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)syncCapitalRate(world,commitCapital);
+});
 if(first.notice){toast(first.notice);save();}
 else if(!saved)markForSave();
 requestFrame();

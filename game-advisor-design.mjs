@@ -1,6 +1,7 @@
 // Construction is sized against continuous duties at real external ports.
 // Finite tank stocks may justify a transfer but cannot feed a new train
 // throughout the year. A planned connection takes priority over a purchase.
+import {constructionCost} from './construction.mjs';
 import {permitsSupply} from './routing-policy.mjs';
 import {GROUP_TYPES,buildGroup,createEmptyWorld,inventoryQuality,portMaterials} from './engine.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
@@ -37,7 +38,7 @@ export function immediateRoute(duties,r){
 function feedTerminal(world,m,rate,targets){
   const material=gameMaterialKey(m),type='import:'+material,spec=GROUP_TYPES[type];
   if(!spec||!permitsSupply(world,m))return null;
-  const size=quoteProcessSize(type,Math.max(.001,rate)),cost=size?.cost??spec.cost;
+  const size=quoteProcessSize(type,Math.max(.001,rate),world),cost=size?.cost??constructionCost(world,type);
   if(cost>availableFunds(world))return null;
   const capacity=size?.capacityTph??spec.nominalRate*HOUR;
   return {title:'Подвести сырьё · '+MATERIALS[m],origin:'Внешняя поставка',material,cost,
@@ -47,7 +48,7 @@ function feedTerminal(world,m,rate,targets){
 
 export function initialChoices(world){
   const type='card:1.01',spec=processes[type],capacityTph=spec.nominalTph;
-  const {cost}=quoteProcessSize(type,capacityTph);
+  const {cost}=quoteProcessSize(type,capacityTph,world);
   const start={title:spec.label,origin:'Первичная переработка',cost,action:{kind:'build',type,capacityTph},
     reason:'Подготовка нефти · '+formatCapacity(capacityTph)+'. Подведите '+Object.keys(spec.inputs).map(m=>MATERIALS[M[m]]).join(', ')+'.'};
   return [cost<=availableFunds(world)?start:null,...Object.entries(spec.inputs).map(([m,c])=>feedTerminal(world,M[m],capacityTph*c,spec.label))];
@@ -87,7 +88,7 @@ export function missingFeeds(world,group,duties){
 // Trial placement uses fresh arrays and cash ledger. It never mutates an
 // installed unit, spends funds, adds pipes or consumes real project IDs.
 function trialRoutes(world,type,capacityTph){
-  const trial=Object.assign(createEmptyWorld(),{engineeringMode:true,nextId:world.nextId,reference:world.reference,
+  const trial=Object.assign(createEmptyWorld(),{engineeringMode:world.engineeringMode,capitalFx:world.capitalFx,cash:1e16,nextId:world.nextId,reference:world.reference,
     groups:[...world.groups],nodes:[...world.nodes],edges:[...world.edges],serviceDependencies:world.serviceDependencies});
   const x=world.groups.reduce((prev,g)=>Math.max(prev,g.x+g.width/2),0)+GROUP_TYPES[type].width/2+100;
   const added=buildGroup(trial,type,x,0,{capacityTph});
@@ -103,15 +104,15 @@ function feedQualities(world,routes){
   }
   return Object.fromEntries(Object.entries(samples).map(([m,list])=>[m,list.length===1?list[0]:mixStreams(list)]));
 }
-function sizeFor(spec,available){
+function sizeFor(world,spec,available){
   let capacity=Math.min(available,spec.nominalTph);
   if(capacity<.001)return null;
-  let size=quoteProcessSize(spec.id,capacity);
+  let size=quoteProcessSize(spec.id,capacity,world);
   // Avoid commissioning below the minimum load of the selected hardware.
   if(capacity+EPS<size.installedTph*spec.modes.normal.minLoad){
     capacity=size.installedTph/2;
     if(capacity>available || capacity<.001)return null;
-    size=quoteProcessSize(spec.id,capacity);
+    size=quoteProcessSize(spec.id,capacity,world);
   }
   return capacity+EPS>=size.installedTph*spec.modes.normal.minLoad?size:null;
 }
@@ -120,7 +121,7 @@ function candidate(world,group,spec,ports,targets){
   const sources=ports.filter(p=>intakeMaterial({type},p.material,inputKeys)===primary);
   if(!sources.some(p=>scope(p.node,group)))return null;
   const primarySupply=sum(sources.map(p=>p.reclaimable))*HOUR/spec.inputs[spec.primary];
-  let size=sizeFor(spec,primarySupply);
+  let size=sizeFor(world,spec,primarySupply);
   if(targets&&size){
     // Size an on-site supplier to the missing duty, allowing for the minimum
     // process load. Several coproduct needs can be met by the same charge.
@@ -129,8 +130,8 @@ function candidate(world,group,spec,ports,targets){
     const request=Math.max(...Array.from(byGrade,([m,q])=>q/spec.outputs[gameMaterialKey(m)]));
     if(request>0&&request<size.capacityTph){
       const q=Math.max(.001,request);
-      const minimum=quoteProcessSize(type,q).installedTph*spec.modes.normal.minLoad;
-      size=sizeFor(spec,Math.min(size.capacityTph,Math.max(q,minimum)));
+      const minimum=quoteProcessSize(type,q,world).installedTph*spec.modes.normal.minLoad;
+      size=sizeFor(world,spec,Math.min(size.capacityTph,Math.max(q,minimum)));
     }
   }
   if(!size||size.cost>availableFunds(world))return null;
@@ -158,10 +159,10 @@ function candidate(world,group,spec,ports,targets){
     if(shortfall<=EPS)continue;
     // A scarce co-product in a blend is not an available feed. A make-up
     // chemical may be proposed only if an actual terminal can cover it.
-    const terminal=GROUP_TYPES['import:'+gameMaterialKey(m)];
+    const terminalType='import:'+gameMaterialKey(m),terminal=GROUP_TYPES[terminalType];
     if(!permitsSupply(world,m)||m===primary||!makeup.has(gameMaterialKey(m))||!terminal||shortfall>terminal.nominalRate*HOUR+EPS)return null;
     missing.push(MATERIALS[m]+' · '+formatDaily(shortfall));
-    extraCost+=terminal.cost;
+    extraCost+=constructionCost(world,terminalType);
   }
   if(cost+extraCost>availableFunds(world))return null;
   const reserve=Math.round(DISPATCH_RESERVE_SHARE*100);

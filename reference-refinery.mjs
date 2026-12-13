@@ -1,3 +1,4 @@
+import {constructionCost} from './construction.mjs';
 import {createEmptyWorld,buildGroup,connect,setSourceQuality,installTrain} from './engine.mjs';
 import {M,MATERIALS,MATERIAL_PHASES,OPERATING_HOURS} from './scenario-data.mjs';
 import {crudeAssays} from './model/assays.mjs';
@@ -43,7 +44,7 @@ const apparatus={
   hydrocrack:['Компримирование и смешение','Каскад гидрокрекинга','Газосепарация и ректификация'],
   water:['Отстойник','Флотация и фильтрация','Возврат в оборотную сеть']
 };
-function specFor(s){
+function specFor(s,world){
   const inputs=Object.entries(s.inputs).sort((a,b)=>s.grade?b[1]-a[1]:0);
   const basis=inputs[0][1],nominalRate=rate(basis)*1.08;
   const pairs=rows=>rows.map(([key,value])=>[M[key],value/basis]);
@@ -72,7 +73,7 @@ function specFor(s){
   const link=(from,to,m,k)=>({from,to,kind:MATERIAL_PHASES[m],materials:[m],throughput:k*nominalRate*1.2});
   const units=[inlet,rx,outlet],capacityTph=nominalRate*3600;
   const trainCount=Math.max(1,Math.ceil(capacityTph/(s.shape==='mixer'?230:520)));
-  const cost=trainCount*1300000;
+  const cost=constructionCost(world,'train:'+s.id,capacityTph,undefined,recipe);
   const equipment=units.map(n=>({key:n.key,label:n.label,type:n.equipmentType,count:trainCount,parallel:trainCount,
     serial:1,sectionFeed:inputs[0][0],capacityPerUnitTph:n.nominalRate*3600/trainCount,
     source:'Сценарное число параллельных ниток по загрузке секции',method:'parallel'}));
@@ -129,7 +130,7 @@ export function createReferenceWorld(mode,{layout=true}={}){
     supply(out,'crude',15000);
   }
   for(const step of plan.steps){
-    const spec=specFor(step),g=installTrain(world,'train:'+step.id,...point(step.col,step.row),spec);
+    const spec=specFor(step,world),g=installTrain(world,'train:'+step.id,...point(step.col,step.row),spec);
     const {feed,unit,out}=nodes(g);
     if(zones[step.id])g.offsiteZone=zones[step.id];
     for(const [m,kt] of Object.entries(step.inputs)){

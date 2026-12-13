@@ -1,4 +1,5 @@
 import {periodReport} from './game-ledger.mjs';
+import {constructionRate,plantEstimate,formatUsdMillion} from './construction.mjs';
 import {investmentBase,investmentBaseYear,investmentDefaults,investmentLabels,investmentMacro,
   investmentModes,investmentProjection,investmentRanges,investmentSettings} from './investment.mjs';
 
@@ -6,7 +7,14 @@ const currency=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFra
 const mass=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
 const rub=n=>currency.format(n/1e9);
 const pct=n=>currency.format(n)+' %';
+const capitalKeys=['capex','sustaining'];
+function capitalText(key,settings,pricing){
+  const usd=key==='capex'&&settings.usePlantEstimate?pricing.plantUsdMillion:
+    settings[key+'UsdMillion']??settings[key]*1000/pricing.rubPerUsd;
+  return formatUsdMillion(usd,{unit:false});
+}
 const field=(key,label)=>{
+  if(capitalKeys.includes(key))return '<label>'+label+'<input id="inv-'+key+'" type="text" inputmode="decimal" required></label>';
   const [min,max]=investmentRanges[key];
   return '<label>'+label+'<input id="inv-'+key+'" type="number" required min="'+min+'" max="'+max+
     '" step="'+(key==='term'?'1':'any')+'" inputmode="'+(key==='term'?'numeric':'decimal')+'"></label>';
@@ -37,24 +45,25 @@ function chart(schedule,capex){
       '"><title>'+ (year+i)+' · '+currency.format(n)+' млрд ₽</title></circle>').join('')+
     '<text x="64" y="131">'+year+'</text><text x="540" y="131" text-anchor="end">'+(year+schedule.length)+'</text></svg>';
 }
-function summary(result,base){
-  const {settings,schedule,npv,payback}=result;
-  const fixed=investmentProjection(base,{...settings,mode:'flat'});
-  return '<div class="iv-kpis"><div><span>'+(settings.capex===0?'PV до начальных вложений':'NPV до налогов')+
+function summary(result,base,pricing){
+  const {settings,schedule,npv,payback,initialRub}=result;
+  const fixed=investmentProjection(base,{...settings,mode:'flat'},pricing);
+  return '<div class="iv-kpis"><div><span>'+(initialRub===0?'PV до начальных вложений':'NPV до налогов')+
     '</span><strong id="inv-npv" '+(npv<0?'class="iv-loss"':'')+'>'+rub(npv)+'</strong></div>'+
     '<div><span>При ценах проекта</span><strong>'+rub(fixed.npv)+'</strong></div>'+
-    '<div><span>Диск. окупаемость</span><strong>'+(!settings.capex?'Без CAPEX':payback?
+    '<div><span>Диск. окупаемость</span><strong>'+(!initialRub?'Без CAPEX':payback?
       payback+' г.':'За горизонтом')+'</strong></div></div>'+
-    '<p>Накопленный дисконтированный поток · млрд ₽</p>'+chart(schedule,settings.capex);
+    '<p>Накопленный дисконтированный поток · млрд ₽</p>'+chart(schedule,initialRub/1e9);
 }
-function projectionTables(result,base){
-  const {settings,schedule,exposure}=result;
-  const rows=[['2026 · старт','—','—','—','—',currency.format(-settings.capex||0),
-    currency.format(-settings.capex||0),currency.format(-settings.capex||0)]];
-  for(const r of schedule)rows.push([r.year,rub(r.revenue),rub(r.purchases),rub(r.operating),currency.format(settings.sustaining),
+function projectionTables(result,base,pricing){
+  const {schedule,exposure,initialRub,settings}=result;
+  const annual=capitalText('sustaining',settings,pricing);
+  const start=rub(-initialRub||0);
+  const rows=[['2026 · старт','—','—','—',capitalText('capex',settings,pricing),start,start,start]];
+  for(const r of schedule)rows.push([r.year,rub(r.revenue),rub(r.purchases),rub(r.operating),annual,
     rub(r.flow),rub(r.discounted),rub(r.cumulative)]);
   return [
-    table(['Год','Продажи','Закупки','OPEX','Реинвест.','Поток','Диск. поток','Накоплено'],rows),
+    table(['Год','Продажи','Закупки','OPEX','Вложения, млн $','Поток','Диск. поток','Накоплено'],rows),
     table(['Группа','Ввоз, т','Сбыт, т','Закупки','Продажи','Индекс '+schedule.at(-1).year,'Эффект +1 %'],
       Object.entries(investmentLabels).map(([key,label])=>{
         const b=base.basket[key];
@@ -75,9 +84,14 @@ function content(){
       <div class="iv-grid">
         <section id="inv-controls">
           <label>Динамика цен<select id="inv-mode">${options}</select></label>
+          <p id="inv-estimate"></p>
+          <label>Начальные вложения<select id="inv-source">
+            <option value="manual">Указать вручную</option>
+            <option value="plant">По смете схемы</option>
+          </select></label>
           <div class="iv-inputs">
             ${field('term','Горизонт, лет')}${field('discount','Реальная ставка, %')}
-            ${field('capex','Вложения, млрд ₽')}${field('sustaining','Реинвест., млрд ₽/год')}
+            ${field('capex','Вложения, млн $')}${field('sustaining','Реинвест., млн $/год')}
           </div>
           <div id="inv-rates" hidden>
             <p>Реальный рост, % в год</p><div class="iv-inputs">${rates}</div>
@@ -91,9 +105,10 @@ function content(){
           <div id="inv-summary"></div>
         </section>
       </div>
-      <p>Каждый год повторяет объёмы и структуру продаж за 360 суток. Суммы в постоянных рублях проекта.
-        Вложения на конец 2026 года задаются вручную. Налоги, финансирование, оборотный капитал и ликвидационная стоимость исключены.</p>
-      <details open><summary>Денежные потоки · млрд ₽</summary><div id="inv-cash"></div></details>
+      <p>Каждый год повторяет объёмы и структуру продаж за 360 суток. Начальные вложения в ценах 2026 года учитываются один раз.
+        Смета обновляется вместе со схемой. В расчёт входят суммы до округления.
+        Налоги, финансирование, оборотный капитал и ликвидационная стоимость исключены.</p>
+      <details open><summary>Денежные потоки · млрд ₽, вложения · млн $</summary><div id="inv-cash"></div></details>
       <details><summary>Корзина продуктов и чувствительность · млрд ₽</summary>
         <p>Закупки и продажи из годового отчёта с учётом скидок за качество. Индексы относительно 2026 года.
           Последний столбец показывает изменение текущей стоимости при увеличении всех цен группы на 1 % с 2027 года, включая закупки.</p>
@@ -110,12 +125,33 @@ function content(){
       ${macroTable()}
     </details>`;
 }
-export function openInvestment(study,openDialog,{settings,onSave}={}){
+export function openInvestment(study,openDialog,{world,settings,onSave}={}){
   const dialog=document.getElementById('investment-dialog');
   dialog.innerHTML=content();
   const find=key=>dialog.querySelector('#inv-'+key);
   const output=find('basis'),button=find('save'),status=find('status');
-  let base,scenario,timer;
+  let base,scenario,timer,pricing;
+  const capital={};
+  function displayAmount(key){
+    const input=find(key);
+    input.readOnly=key==='capex'&&capital.usePlantEstimate;
+    input.value=capitalText(key,capital,pricing);
+    input.setCustomValidity('');
+  }
+  function bindAmount(key,stored){
+    const input=find(key),usd=key+'UsdMillion';
+    capital[key]=stored[key];
+    if(Object.hasOwn(stored,usd))capital[usd]=stored[usd];
+    displayAmount(key);
+    input.oninput=()=>{
+      const text=input.value.trim().replace(',','.');
+      const value=/^(?:\d+\.?\d*|\.\d+)$/.test(text)?Number(text):NaN;
+      const valid=Number.isFinite(value*1e6*pricing.rubPerUsd);
+      input.setCustomValidity(valid?'':'Введите неотрицательное число.');
+      if(valid)capital[usd]=value;
+    };
+    input.onblur=()=>{if(input.validity.valid)displayAmount(key);};
+  }
   function calculate(){
     const mode=find('mode').value;
     find('rates').hidden=mode!=='custom';
@@ -126,36 +162,68 @@ export function openInvestment(study,openDialog,{settings,onSave}={}){
     button.disabled=true;
     status.textContent='';
     try{
-      const fields={mode};
+      const fields={mode,...capital};
       for(const key of Object.keys(investmentRanges)){
         const field=find(key);
+        if(capitalKeys.includes(key)){
+          if(!field.validity.valid)throw new Error('Проверьте вложения.');
+          continue;
+        }
         // An invalid draft escalation must not prevent switching to fixed prices.
         if(mode!=='custom'&&field.closest('#inv-rates')&&!field.validity.valid)field.value='0';
         fields[key]=field.valueAsNumber;
       }
-      scenario=investmentProjection(base,fields);
-      find('summary').innerHTML=summary(scenario,base);
-      const [cash,basket]=projectionTables(scenario,base);
+      scenario=investmentProjection(base,fields,pricing);
+      find('summary').innerHTML=summary(scenario,base,pricing);
+      const [cash,basket]=projectionTables(scenario,base,pricing);
       find('cash').innerHTML=cash;
       find('basket').innerHTML=basket;
       button.disabled=false;
     }catch{
       scenario=null;
-      find('summary').textContent='Проверьте значения. Горизонт от 1 до 24 целых лет, ставка от 0 до 100 %, затраты от 0 до 1 000 000 млрд ₽, темп роста от −50 до 50 %.';
+      find('summary').textContent='Проверьте значения. Горизонт от 1 до 24 целых лет, ставка от 0 до 100 %, вложения от 0 млн $, темп роста от −50 до 50 %.';
       find('cash').replaceChildren();
       find('basket').replaceChildren();
     }
   }
-  function prepare(world){
-    const report=periodReport(world,'year',0);
+  function prepare(forecast){
+    const site=world??forecast;
+    const estimate=plantEstimate(site);
+    pricing={rubPerUsd:constructionRate(site),plantUsdMillion:estimate.total};
+    const report=periodReport(forecast,'year',0);
     base=investmentBase(report);
     output.textContent='База 2026 · отгружено '+mass.format(base.sold)+' т · изменение запасов '+mass.format(base.inventoryChange)+' т.'+
-      (world.forecastApproximation?' Режим не стабилизировался, прогноз приближённый.':'')+
+      (forecast.forecastApproximation?' Режим не стабилизировался, прогноз приближённый.':'')+
       (base.sold<=0?' У площадки нет отгрузки.':'');
     let stored;
     try{stored=investmentSettings(settings);}
     catch{stored=investmentDefaults;output.textContent+=' Некорректные параметры сброшены.';}
-    for(const [key,value] of Object.entries(stored))find(key).value=String(value);
+    find('mode').value=stored.mode;
+    for(const key of Object.keys(investmentRanges))if(!capitalKeys.includes(key))find(key).value=String(stored[key]);
+    capital.usePlantEstimate=!!stored.usePlantEstimate;
+    function displayPricing(){
+      find('estimate').textContent='Смета схемы · '+formatUsdMillion(pricing.plantUsdMillion,{unit:true})+
+      ' · '+pricing.rubPerUsd.toLocaleString('ru-RU',{maximumFractionDigits:4})+' ₽/$'+
+      (estimate.unpriced.length?'. Объектов без оценки · '+estimate.unpriced.length+'.':'');
+    }
+    displayPricing();
+    dialog.addEventListener('capitalrate',()=>{
+      pricing.rubPerUsd=constructionRate(site);
+      displayPricing();
+      for(const key of capitalKeys){
+        const input=find(key);
+        if(input.validity.valid&&document.activeElement!==input)displayAmount(key);
+      }
+      calculate();
+    },{signal:subscriptions.signal});
+    if(estimate.unpriced.length)find('estimate').title=estimate.unpriced.join(', ');
+    find('source').value=capital.usePlantEstimate?'plant':'manual';
+    for(const key of capitalKeys)bindAmount(key,stored);
+    find('source').onchange=()=>{
+      capital.usePlantEstimate=find('source').value==='plant';
+      displayAmount('capex');
+      calculate();
+    };
     find('body').hidden=false;
     button.hidden=!onSave;
     find('controls').oninput=calculate;
@@ -183,8 +251,9 @@ export function openInvestment(study,openDialog,{settings,onSave}={}){
       }
     }});
   }
+  const subscriptions=new AbortController();
   dialog.returnValue='cancel';
-  dialog.addEventListener('close',()=>{clearTimeout(timer);dialog.replaceChildren();},{once:true});
+  dialog.addEventListener('close',()=>{subscriptions.abort();clearTimeout(timer);dialog.replaceChildren();},{once:true});
   openDialog(dialog);
   check();
 }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildGroup,connect,createEmptyWorld,createWorld,portMaterials,setGroupOnline,setLoad,
   setServiceDependency,step,totals} from './engine.mjs';
+import {constructionQuote,pipeCost} from './construction.mjs';
 import {M,MATERIAL_PHASES} from './scenario-data.mjs';
 import {PROCESS_TYPES} from './process-catalog.mjs';
 import {receivedMaterial} from './feed-services.mjs';
@@ -43,6 +44,26 @@ test('all catalogue variants commission from cold and repeated study does not du
     assert.equal(rerun.status,'complete',type);
     assert.equal(rerun.builds.length+rerun.routes.length,0,type);
   }
+});
+
+test('a rate change invalidates the approval and the new bill includes each terminal and pipe once',()=>{
+  const w=plant('avt');
+  w.capitalFx={rate:75};
+  const first=planHookup(w);
+  const rate=91.23;
+  w.capitalFx={rate};
+  const before=structuredClone(w);
+  assert.throws(()=>applyHookup(w,first),/Обновите/);
+  assert.deepEqual(w,before);
+  const plan=planHookup(w);
+  applyHookup(w,plan);
+  assert.equal(w.construction-before.construction,plan.cost);
+  for(const b of plan.builds){
+    const quote=constructionQuote(b.type,b.capacityTph);
+    assert.equal(b.cost,Math.round(quote.usdMillion*1e6*rate),b.type);
+  }
+  const node=id=>w.nodes.find(n=>n.id===id);
+  for(const r of plan.routes)assert.equal(r.cost,pipeCost(node(r.from),node(r.to),w),r.edgeId);
 });
 
 test('two crude trains share one sized feed and one wash water supply and use the existing park and rail',()=>{

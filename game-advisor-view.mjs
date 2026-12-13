@@ -1,7 +1,7 @@
+import {constructionRate,formatConstruction} from './construction.mjs';
 import {gameAdvice} from './game-advisor.mjs';
 import {connectionOptions} from './engine.mjs';
 
-const amount=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
 function element(tag,text){
   const node=document.createElement(tag);
   if(text!=null)node.textContent=text;
@@ -41,7 +41,7 @@ export function mountGameAdvisor(container,world,options={}){
       const answer=gameAdvice(world,options.groupId??null,options.measurements?.()??world),frag=document.createDocumentFragment();
       for(const row of answer.rows){
         const article=element('article');article.className='advisor-row';
-        const tag=element('small',row.origin+(Number.isFinite(row.cost)?' · '+amount.format(row.cost)+' ₽':''));
+        const tag=element('small',row.origin+(Number.isFinite(row.cost)?' · '+formatConstruction(row.cost,constructionRate(world)):''));
         article.append(tag,element('h4',row.title),element('p',row.reason));
         const action=row.action,handler=options[callbacks[action.kind]];
         if(handler){

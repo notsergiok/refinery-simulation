@@ -61,7 +61,7 @@ export function shareFeeds(world){
       const peer=lines.find(e=>e.priority==='branch')??lines[0];
       const p=fedPorts.get(key(peer.to,inputMaterial));
       const rate=peer.throughput*inlet.capacity/p.capacity;
-      const cost=lineCost(from,to);
+      const cost=lineCost(from,to,world);
       if(rate<=EPS||cost>availableFunds(world))continue;
       options.push({from,to,material,inputMaterial,rate,cost,priority:peer.priority,
         sameType:p.node.type===to.type,share:outlet.rate/(lines.length+1)});

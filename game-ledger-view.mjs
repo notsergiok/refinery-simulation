@@ -1,3 +1,4 @@
+import {constructionRate,formatConstruction} from './construction.mjs';
 import {attachSiteSummary} from './game-ledger-site-view.mjs';
 import {attachFuelBalance} from './game-ledger-fuel-balance-view.mjs';
 import {attachProductPools} from './game-ledger-pool-view.mjs';
@@ -289,7 +290,7 @@ export function renderLedger(container,initialWorld){
   standardsBox.className='spec-panel';
   const updateStandards=attachProductStandards(standardsBox,{el,select:mkSelect,options,table,replaceRows,unit,pct});
   const cashBox=details('Доходы, расходы и денежный остаток');
-  const cash=table(cashBox,'cash','Денежный баланс',['Статья','Сумма, ₽']);
+  const cash=table(cashBox,'cash','Денежный баланс',['Статья','Сумма']);
   const effects=el('div');
   const included=el('p','Влияние энергоснабжения и смешения уже учтено в операционном результате. Сравнение проведено с раздельной отгрузкой и оплатой энергии по тарифам.');
   included.className='period-note';effects.append(included);cashBox.append(effects);
@@ -341,8 +342,10 @@ export function renderLedger(container,initialWorld){
     const c=r.money;
     if(c){
       replaceRows(cash,[['На начало периода',c.openingCash],['Выручка',c.revenue],['Закупка сырья и реагентов',-c.purchases],
-        ['Эксплуатация',-c.operating],['Операционный результат',c.operatingResult],['Строительство',-c.construction],
-        ['Изменение денег',c.netCash],['На конец периода',c.closingCash],['Невязка',c.residual]].map(([l,v])=>({cells:[l,unit(v)]})));
+        ['Эксплуатация',-c.operating],['Операционный результат',c.operatingResult],
+        ['Строительство',-c.construction||0,v=>formatConstruction(v,constructionRate(world))],
+        ['Изменение денег',c.netCash],['На конец периода',c.closingCash],['Невязка',c.residual]]
+        .map(([label,value,format])=>({cells:[label,format?format(value):unit(value,'₽')]})));
       const g=r.gate;
       effects.hidden=!g;
       if(g){

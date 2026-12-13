@@ -1,3 +1,4 @@
+import {constructionRate,formatConstruction} from './construction.mjs';
 import {formatDaily} from './capacity-units.mjs';
 import {availableFunds} from './game-money.mjs';
 import {feedServiceReason,intakeMaterial,receivedMaterial} from './feed-services.mjs';
@@ -7,13 +8,13 @@ import { GROUP_TYPES, MATERIALS, MATERIAL_PHASES, connectionOptions, connect, re
 const lineLabels = {gas:'Газопровод', liquid:'Жидкостная линия', heavy:'Линия тяжёлого продукта', solid:'Транспорт твёрдого продукта'};
 const format = new Intl.NumberFormat('ru-RU');
 const byId = id => document.getElementById(id);
-export function autoRouteMessage(result) {
+export function autoRouteMessage(result,world) {
   if(result.status==='offline')return 'Для автоподключения включите расчётную установку.';
   const missing=result.missingInputs?.length ? ' Без подачи: '+result.missingInputs.map(i=>MATERIALS[i]).join(', ')+'.' : '';
   if(result.status==='none')return 'Новых линий нет. Проверьте подачу сырья и реагентов источнику, наличие совместимого получателя и действующие соединения.'+missing;
-  if(result.status==='budget')return 'Для подключения всех линий требуется '+format.format(result.cost)+' ₽.';
+  if(result.status==='budget')return 'Для подключения всех линий требуется '+formatConstruction(result.cost,constructionRate(world))+'.';
   const changes=result.diversions?.length ? ' Часть прежней отгрузки пойдёт в переработку. Для отгрузки зарезервировано '+Math.round(DISPATCH_RESERVE_SHARE*100)+' % расчётной поставки.' : '';
-  return (result.added?'Подключено линий':'Новых линий')+' — '+result.routes.length+' · '+format.format(result.cost)+' ₽.'+changes+missing;
+  return (result.added?'Подключено линий':'Новых линий')+' — '+result.routes.length+' · '+formatConstruction(result.cost,constructionRate(world))+'.'+changes+missing;
 }
 
 function portNodes(world,group,direction) {
@@ -104,14 +105,14 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     const button=byId('auto-connect-process'),status=byId('auto-connect-description');
     const proposed=planProcessRoutes(world,group);
     button.disabled=proposed.status!=='ready';
-    status.textContent=autoRouteMessage(proposed);
+    status.textContent=autoRouteMessage(proposed,world);
     button.onclick=()=>{
       try{
         const fresh=planProcessRoutes(world,group);
-        if(fresh.status!=='ready'){onError(autoRouteMessage(fresh));redraw();return;}
+        if(fresh.status!=='ready'){onError(autoRouteMessage(fresh,world));redraw();return;}
         beforeChange();
         const result=applyProcessRoutes(world,group);
-        onConnected({label:autoRouteMessage(result)},'Автоподключение');
+        onConnected({label:autoRouteMessage(result,world)},'Автоподключение');
         redraw();
       }catch(error){onError(error.message);}
     };
@@ -127,7 +128,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
         select.add(new Option(MATERIALS[r.material]+' · '+producer.label+' ('+producer.id+') → '+r.to.label+' · до '+formatDaily(r.rate*3600),String(i)));
       }
       const button=document.createElement('button');
-      const refresh=()=>{const r=choices[Number(select.value)];button.textContent='Проложить резервную линию · '+format.format(r.cost)+' ₽';button.disabled=availableFunds(world)<r.cost;};
+      const refresh=()=>{const r=choices[Number(select.value)];button.textContent='Проложить резервную линию · '+formatConstruction(r.cost,constructionRate(world));button.disabled=availableFunds(world)<r.cost;};
       select.onchange=refresh;refresh();
       button.onclick=()=>{
         const r=choices[Number(select.value)];
@@ -218,7 +219,7 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     const batch=unambiguousRoutes(world,options,neighbour.value);
     if(batch.length<2)return;
     const details=document.createElement('details'), summary=document.createElement('summary');
-    const total=batch.reduce((sum,r)=>sum+lineCost(r.from,r.to),0);
+    const total=batch.reduce((sum,r)=>sum+lineCost(r.from,r.to,world),0);
     details.className='recipe';
     summary.textContent='Однозначные линии с этим блоком · '+batch.length;
     details.append(summary);
@@ -227,11 +228,11 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
       row.textContent=MATERIALS[r.i]+' · '+r.from.label+' → '+r.to.label+(r.i===r.inputMaterial?'':' · приём как «'+MATERIALS[r.inputMaterial]+'»');details.append(row);
     }
     const button=document.createElement('button');button.id='connect-batch';
-    button.textContent='Соединить '+batch.length+' потоков за '+format.format(total)+' ₽';
+    button.textContent='Соединить '+batch.length+' потоков за '+formatConstruction(total,constructionRate(world));
     button.onclick=()=>{
       try{
         beforeChange();
-        if(availableFunds(world)<total)throw new Error('Для всех выбранных линий требуется '+format.format(total)+' ₽.');
+        if(availableFunds(world)<total)throw new Error('Для всех выбранных линий требуется '+formatConstruction(total,constructionRate(world))+'.');
         const added=batch.map(r=>{
           const e=connect(world,r.from.id,r.to.id,r.kind,[r.i]);e.label=MATERIALS[r.i];return e;
         });
@@ -245,8 +246,8 @@ export function renderConnections(panel,world,group,editor,onClose,onConnected,o
     route=options.find(r=>r.a.id===local.value && r.i===Number(material.value) && r.b.id===port.value);
     if(!route){showEmpty();return;}
     const endpoint=node=>(groups.get(node.groupId)?.label || '')+' / '+node.label+' ('+node.id+')';
-    const cost=lineCost(route.from,route.to);
-    description.textContent=(previousLine?'Замена линии '+previousLine.id+'. ':'')+endpoint(route.from)+' → '+endpoint(route.to)+'. '+(lineLabels[route.kind] || 'Линия')+' · '+format.format(cost)+' ₽';
+    const cost=lineCost(route.from,route.to,world);
+    description.textContent=(previousLine?'Замена линии '+previousLine.id+'. ':'')+endpoint(route.from)+' → '+endpoint(route.to)+'. '+(lineLabels[route.kind] || 'Линия')+' · '+formatConstruction(cost,constructionRate(world));
     if(previousLine) action.textContent='Перенаправить поток';
     else if(direct?.planned && direct.planned!=='backup')
       description.textContent+=' Подача и приоритет рассчитываются по доступному сырью и потребности получателя.';

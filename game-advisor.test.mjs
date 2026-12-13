@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GROUP_TYPES,createEmptyWorld,createWorld,buildGroup,connect,connectionOptions,step,setGroupOnline,setSourceQuality} from './engine.mjs';
 import {M} from './scenario-data.mjs';
+import {constructionQuote} from './construction.mjs';
 import {gameAdvice,gamePlanningSnapshot} from './game-advisor.mjs';
 
 import {processes} from './model/catalog.mjs';
@@ -17,6 +18,20 @@ test('empty site offers a buildable primary train and all its real feeds',()=>{
   assert.deepEqual(suggest,gameAdvice(world).rows);
   world.cash=0;
   assert.deepEqual(gameAdvice(world).rows,[]);
+});
+test('advisor quotes initial, fixed-price and sized process choices at the current site rate',()=>{
+  for(const world of [createEmptyWorld(),createWorld()]){
+    world.engineeringMode=true;
+    for(const rate of [71.55,93.2]){
+      world.capitalFx={rate};
+      const builds=gameAdvice(world).rows.filter(row=>row.action.kind==='build');
+      assert.ok(builds.length);
+      for(const {cost,action:{type,capacityTph}} of builds){
+        const quote=constructionQuote(type,capacityTph);
+        assert.equal(cost,Math.round(quote.usdMillion*1e6*rate),type);
+      }
+    }
+  }
 });
 test('idle oil inventory alone never becomes a continuous external supply',()=>{
   const w=createEmptyWorld(),g=buildGroup(w,'primaryStorage',0,0);

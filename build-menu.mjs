@@ -1,3 +1,4 @@
+import {constructionQuote,formatUsdMillion} from './construction.mjs';
 import {availableFunds} from './game-money.mjs';
 import {GROUP_TYPES} from './engine.mjs';
 import {offsites} from './catalog.mjs';
@@ -9,14 +10,6 @@ import {escapeText} from './inspector-notes.mjs';
 import {sizingOptions,quoteProcessSize} from './game-sizing.mjs';
 import {headerOptions} from './plant-headers.mjs';
 import {formatCapacity} from './capacity-units.mjs';
-const minimumCosts=new Map();
-function affordableFloor(type,standardCost){
-  if(!minimumCosts.has(type)){
-    const o=sizingOptions(type);
-    minimumCosts.set(type,o?quoteProcessSize(type,o.minTph).cost:standardCost);
-  }
-  return minimumCosts.get(type);
-}
 const sections={primary:'Первичная переработка',secondary:'Вторичная переработка',blending:'Смешение'};
 const categories={process:'Установки',storage:'Парки',offsite:'ОЗХ',lines:'Линии'};
 const money=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
@@ -27,10 +20,16 @@ function choices(id,label,options,selected){
   return '<label class="build-filter">'+label+'<select id="'+id+'">'+values.join('')+'</select></label>';
 }
 
-function row(type,label,cost,tool,cash,code=''){
-  const threshold=affordableFloor(type,cost);
+function price(type,capacityTph){
+  const estimate=constructionQuote(type,capacityTph);
+  return estimate?formatUsdMillion(estimate.usdMillion,{unit:true}):'Без оценки';
+}
+function row(type,label,cost,tool,world,code=''){
+  const cash=availableFunds(world);
+  const size=Number.isFinite(cash)&&sizingOptions(type);
+  const threshold=size?quoteProcessSize(type,size.minTph,world).cost:cost;
   return '<button class="palette-item'+(tool===type?' active':'')+'" data-build="'+escapeText(type)+'" data-price="'+threshold+'"'+(cash<threshold?' disabled':'')+'>'+
-    '<span>'+escapeText(label)+(code?'<small class="build-code">'+escapeText(code)+'</small>':'')+'</span><small>'+money.format(cost)+' ₽</small></button>';
+    '<span>'+escapeText(label)+(code?'<small class="build-code">'+escapeText(code)+'</small>':'')+'</span><small>'+price(type)+'</small></button>';
 }
 
 export function createBuildMenu(){
@@ -83,11 +82,11 @@ export function createBuildMenu(){
     }
     const header=headerOptions.find(h=>h.type===headerType)??headerOptions[0];
     const headerPicker=category==='lines'&&header?'<section class="model-section"><h3>Сбор и распределение</h3>'+
-      choices('header-material','Материал',headerOptions.map(h=>[h.type,h.label]),header.type)+row(header.type,GROUP_TYPES[header.type].label,header.cost,tool,availableFunds(world))+
+      choices('header-material','Материал',headerOptions.map(h=>[h.type,h.label]),header.type)+row(header.type,GROUP_TYPES[header.type].label,header.cost,tool,world)+
       '<p class="quiet">Каждая подводящая и отводящая ветвь подключается своей линией.</p></section>':'';
-    const sizing=sizingOptions(tool),quote=sizing?quoteProcessSize(tool,buildCapacity):null;
+    const sizing=sizingOptions(tool),quote=sizing?quoteProcessSize(tool,buildCapacity,world):null;
     const design=quote?'<div class="build-design"><span>'+escapeText(GROUP_TYPES[tool].label)+'</span><button id="build-capacity">Мощность · '+
-      formatCapacity(quote.capacityTph)+'</button><small>'+money.format(quote.cost)+' ₽</small></div>':'';
+      formatCapacity(quote.capacityTph)+'</button><small>'+price(tool,quote.capacityTph)+'</small></div>':'';
     const lines='<div class="line-tools">'+Object.entries(pipeNames).map(([kind,label])=>'<button data-line="'+kind+'" class="'+(tool==='connect'&&pipeKind===kind?'active':'')+'">'+escapeText(label)+'</button>').join('')+'</div><p class="quiet">Выберите на карте аппарат-отправитель и аппарат-получатель.</p>';
     const searchable=category!=='lines' && !(category==='offsite' && service==='boundaries');
     panel.innerHTML=design+'<div class="build-global"><button id="connect-site">Соединить площадку</button></div><div class="build-categories">'+tabs+'</div>'+filters+
@@ -110,7 +109,7 @@ export function createBuildMenu(){
       const q=searchable?normalize(search.trim()):'';
       const found=entries.filter(o=>normalize([o.label,o.code,o.feed].filter(Boolean).join(' ')).includes(q));
       if(!found.length){items.innerHTML='<p class="quiet">В этом разделе подходящих объектов нет.</p>';return;}
-      const linesFor=rows=>rows.map(o=>row(o.type,o.label,o.cost,tool,availableFunds(world),o.code)).join('');
+      const linesFor=rows=>rows.map(o=>row(o.type,o.label,o.cost,tool,world,o.code)).join('');
       if(category==='process' && section==='secondary' && !feed){
         const groups=PROCESS_FEED_CLASSES.map(name=>[name, found.filter(o=>o.feed===name)]).filter(([,rows])=>rows.length);
         items.innerHTML=groups.map(([name,rows])=>'<h4 class="build-feed-title">'+escapeText(name)+'</h4>'+linesFor(rows)).join('');
