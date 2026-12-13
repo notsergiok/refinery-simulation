@@ -1,8 +1,9 @@
+import {attachEnergyPanel} from './game-ledger-energy-view.mjs';
 import {attachProductStandards} from './game-product-standards-view.mjs';
 import {attachStreamTable} from './game-ledger-stream-view.mjs';
 import {renderProductionComparison} from './production-monitor.mjs';
 import {MATERIALS} from './scenario-data.mjs';
-import {ledgerScopes,ledgerPeriods,periodReport} from './game-ledger.mjs';
+import {ledgerScopes,ledgerPeriods,periodReport,massAccount} from './game-ledger.mjs';
 
 const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const assay=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
@@ -126,19 +127,21 @@ function makeStatement(parent){
     }else if(q('received'))incoming.push(['received','Внешний приём',q('received')]);
     const outgoing=[['closing','Конечный запас',q('closing')],['sold','Отгрузка',q('sold')]];
     if(q('incoming')||q('outgoing')){incoming.push(['incoming','Из трубопроводов',q('incoming')]);outgoing.push(['outgoing','В трубопроводы',q('outgoing')]);}
-    if((local||Math.abs(q('produced')-q('consumed'))>roundMass)&&(q('produced')||q('consumed'))){incoming.push(['produced','Выпуск процессов',q('produced')]);outgoing.push(['consumed','В переработку',q('consumed')]);}
     if(q('offsite'))outgoing.push(['offsite','На ОЗХ / отвод',q('offsite')]);
     if(q('removed'))outgoing.push(['removed','Демонтаж',q('removed')]);
-    if((local||Math.abs(q('reclassifiedIn')-q('reclassifiedOut'))>roundMass)&&(q('reclassifiedIn')||q('reclassifiedOut'))){
-      incoming.push(['reclassifiedIn','Смена сорта · приход',q('reclassifiedIn')]);outgoing.push(['reclassifiedOut','Смена сорта · расход',q('reclassifiedOut')]);
-    }
     accounts.replaceChildren(account('Ресурсы, т',incoming),account('Распределение, т',outgoing));
-    const peak=r.materials.reduce((x,m)=>Math.max(x,Math.abs(m.residual??0)),Math.abs(q('residual'))),ok=peak<=roundMass;
-    badge.dataset.state=ok?'closed':'open';badge.textContent=ok?'Сходится':'Расхождение';
-    badge.title='Проверяется каждый материал и итог с точностью 0,001 т';
-    const fact=el('strong',assay.format(Math.abs(b.residual)<.0005?0:b.residual)+' т');
-    foot.replaceChildren(el('span','Невязка баланса'),fact);
-    if(!ok)foot.append(el('small','Максимум по материалу · '+unit(peak,'т')));
+    const audit=massAccount(r,roundMass);
+    badge.dataset.state=audit.state;
+    badge.textContent={closed:'Сходится',open:'Расхождение',shared:'Общая рецептура'}[audit.state];
+    badge.title='Сравниваются физическая граница, итог журнала и каждый материал с допуском 0,001 т.';
+    const fact=el('strong',assay.format(Math.abs(audit.boundaryResidualT)<.0005?0:audit.boundaryResidualT)+' т');
+    foot.replaceChildren(el('span','Невязка по границе'),fact);
+    if(audit.state!=='closed'){
+      const message=audit.state==='shared'?
+        'Выпуск минус расход по общей рецептуре составляет '+unit(audit.conversionNetT,'т')+'. Замыкайте баланс по всей установке.':
+        'Отклонение по журналу до '+unit(audit.accountingGapT,'т')+'. Выпуск минус расход '+unit(audit.conversionNetT,'т')+'.';
+      foot.append(el('small',message));
+    }
   };
 }
 function makeComposition(parent){
@@ -249,11 +252,16 @@ export function renderLedger(container,initialWorld){
   const updateStandards=attachProductStandards(standardsBox,{el,select:mkSelect,options,table,replaceRows,unit,pct});
   const cashBox=details('Доходы, расходы и денежный остаток');
   const cash=table(cashBox,'cash','Денежный баланс',['Статья','Сумма, ₽']);
-  const energyBox=details('Энергетический баланс');
-  const energy=table(energyBox,'energy','Энергия за период',['Статья','МВт·ч']);
-  const energyNote=el('p');energyNote.className='period-note';energyBox.append(energyNote);
+  const energyBox=details('Тепловой и энергетический баланс');
+  const updateEnergy=attachEnergyPanel(energyBox,{el,table,replaceRows,unit,openNode(id){
+    const target=scopes.find(s=>s.nodeId===id);
+    if(!target)return;
+    selectedGroup=target.groupId;selectedProcess=id;level.value='process';refresh();
+    energyBox.querySelector('summary').focus({preventScroll:true});
+    energyBox.scrollIntoView({block:'nearest'});
+  }});
   const impactBox=details('Изменение выпуска после переключения оборудования'),impact=el('div');impactBox.append(impact);
-  breakdown.append(flowBox,lineBox,qualityBox,tankBox,salesBox,standardsBox,cashBox,energyBox,impactBox);
+  breakdown.append(flowBox,energyBox,lineBox,qualityBox,tankBox,salesBox,standardsBox,cashBox,impactBox);
 
   function showScopeControls(){
     const groups=scopes.filter(s=>s.level==='installation'||s.kind==='group');
@@ -288,26 +296,18 @@ export function renderLedger(container,initialWorld){
     if(report)streamTable.update(report.streams??[],!!report.scopeCoverage&&Array.isArray(report.streams),reset);
   }
   function operatingAccounts(r){
-    const c=r.money,e=r.energy;
+    const c=r.money;
     if(c){
       replaceRows(cash,[['На начало периода',c.openingCash],['Выручка',c.revenue],['Закупка сырья и реагентов',-c.purchases],
         ['Эксплуатация',-c.operating],['Операционный результат',c.operatingResult],['Строительство',-c.construction],
         ['Изменение денег',c.netCash],['На конец периода',c.closingCash],['Невязка',c.residual]].map(([l,v])=>({cells:[l,unit(v)]})));
     }
-    if(!e)return;
-    const erows=[['Потребление электроэнергии',e.electricityKWh],['Выработка электроэнергии',e.generatedKWh],
-      ['Чистое потребление электроэнергии',e.netElectricityKWh],['Топливо для внешнего нагрева',e.fuelKWh],['Внешний нагрев',e.heatingKWh],['Охлаждение',e.coolingKWh]];
-    if(e.thermalBasisT>0)erows.push(['Энтальпия входов',e.boundaryInputKWh],['Энтальпия выходов',e.boundaryOutputKWh],['Явное топливо процесса',e.explicitFuelKWh],
-      ['Эффект реакций',e.reactionKWh],['Вспомогательная работа',e.ancillaryWorkKWh],['Потери и отвод с выхлопом',e.processLossKWh+e.furnaceLossKWh+e.exhaustRejectionKWh],
-      ['Рекуперировано внутри установок',e.recoveredKWh],['Невязка теплового баланса',e.residualKWh]);
-    replaceRows(energy,erows.map(([l,v])=>({cells:[l,unit(v/1000)]})));
-    energyNote.textContent=e.thermalBasisT>0?'Энергия интегрирована по фактически переработанной массе.':'Показаны статьи энергии, учтённые для работавших установок.';
   }
   function render(r,reset){
     report=r;
     content.hidden=!r;
     if(!r){
-      updateMetrics([]);for(const body of [materials,quality,tanks,sales,energy,cash])body.replaceChildren();
+      updateMetrics([]);for(const body of [materials,quality,tanks,sales,cash])body.replaceChildren();
       streamTable.update([],false,true);
       info.textContent='За выбранный интервал фактического архива '+(local?'этого объекта':'НПЗ')+' нет. Выберите другой интервал или уровень отчёта.';
       return;
@@ -357,13 +357,13 @@ export function renderLedger(container,initialWorld){
     // A line draining asymptotically can leave a sub-microgram balance on
     // another market. Keep it in accounting but omit it from displayed assays.
     const visibleSales=(r.sales??[]).filter(l=>l.tonnes>=1e-12);
-    salesBox.hidden=local&&!visibleSales.length;cashBox.hidden=local||!c;energyBox.hidden=!r.energy;
+    salesBox.hidden=local&&!visibleSales.length;cashBox.hidden=local||!c;
     replaceRows(sales,visibleSales.sort((a,b)=>b.revenue-a.revenue).map(l=>({attrs:{material:l.material,market:l.marketId,grade:l.grade},
       tip:[gradeName[l.grade],l.reason].filter(Boolean).join(' · '),
       cells:[MATERIALS[l.material]+' · '+l.terminal,l.channel,Number.isFinite(l.monthIndex)?l.monthIndex%12+1:'—',unit(l.tonnes),pct(l.quality?.sulfurMgKg),
         unit(l.quality?.cetane),unit(l.quality?.ron),unit(l.quality?.densityKgM3),unit(l.unitPrice),unit(l.revenue)]})),'За этот период зарегистрированных отгрузок не было.');
     updateStandards({...r,sales:visibleSales},lastKey);
-    operatingAccounts(r);
+    updateEnergy(r,hours);operatingAccounts(r);
     impactBox.hidden=mode!=='archive'||local||!world.productionComparison;
     if(!impactBox.hidden)renderProductionComparison(impact,world);
   }

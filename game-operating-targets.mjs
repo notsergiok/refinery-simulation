@@ -23,6 +23,8 @@ export function operatingTarget(spec,mode='normal'){
     :Math.sign(mode.temperatureC-spec.modes.normal.temperatureC)+1;
   if(i<0)throw new RangeError('Неизвестный режим '+mode);
   const choice=(low,normal,high,description)=>({label:[low,normal,high][i],description});
+  if(id==='2.10:amine')return choice('Мягкая регенерация','Базовая регенерация','Глубокая регенерация',
+    'Увеличение жёсткости снижает остаточную серу в возвращаемом растворе и увеличивает поток H₂S на Клаус.');
   if(Object.hasOwn(cuts,id))return choice(...cuts[id]);
   if(Object.hasOwn(conversion,id)){
     const [heavy,light]=conversion[id];

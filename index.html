@@ -4,9 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0a101d">
-  <title>Фракция — симулятор НПЗ</title>
+  <title>Фракция · Проектирование и расчёт НПЗ</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="ledger.css">
+  <link rel="stylesheet" href="engineering.css">
+  <link rel="stylesheet" href="blend-planner.css">
+  <link rel="stylesheet" href="investment.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body class="locked">
@@ -35,7 +38,7 @@
           <g fill="#65ebf7"><circle cx="282" cy="21" r="3"/><circle cx="445" cy="104" r="3"/><path d="m480 98 9 5-9 5Z"/></g>
           <g fill="#7293ae" font-family="monospace" font-size="10"><text x="18" y="182">РВС-01</text><text x="99" y="99">П-01</text><text x="219" y="28">К-01</text><text x="368" y="39">Т-02</text></g>
         </svg>
-        <p>Симулятор нефтеперерабатывающего завода</p>
+        <p>Проектирование и расчёт нефтеперерабатывающих заводов</p>
       </div>
       <form id="login-form" method="post">
         <div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Фракция</strong></div>
@@ -50,7 +53,15 @@
   </section>
   <header class="masthead control-bar">
     <h1 class="brand" title="Фракция · симулятор НПЗ"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Фракция</strong></h1>
-    <nav aria-label="Разделы"><button id="scheme-tab" class="nav-tab active" aria-current="page" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button><button id="balance-tab" class="nav-tab" title="Баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button><button id="open-advisor" class="nav-tab" title="Рекомендации по строительству" aria-label="Рекомендации по строительству"><i data-icon="branch"></i><span>Рекомендации</span></button></nav>
+    <nav aria-label="Разделы">
+      <button id="scheme-tab" class="nav-tab active" aria-current="page" title="Схема завода" aria-label="Схема завода"><i data-icon="map"></i><span>Схема</span></button>
+      <button id="balance-tab" class="nav-tab" title="Материальный и тепловой баланс" aria-label="Баланс"><i data-icon="chart"></i><span>Баланс</span></button>
+      <button id="open-streams" class="nav-tab" title="Потоки и совместимость сырья" aria-haspopup="dialog" aria-label="Потоки"><i data-icon="streams"></i><span>Потоки</span></button>
+      <button id="open-hookup" class="nav-tab" title="Мастер обвязки и диагностика пуска" aria-haspopup="dialog" aria-label="Мастер обвязки"><i data-icon="pipe"></i><span>Обвязка</span></button>
+      <button id="open-advisor" class="nav-tab" title="Рекомендации по развитию схемы" aria-label="Рекомендации"><i data-icon="branch"></i><span>Подбор</span></button>
+      <button id="open-blends" class="nav-tab" title="Смешение перед отгрузкой" aria-haspopup="dialog" aria-label="Смешение"><i data-icon="sample"></i><span>Смешение</span></button>
+      <button id="open-investment" class="nav-tab" title="Прогноз цен и оценка инвестиций" aria-haspopup="dialog" aria-label="Оценка инвестиций"><i data-icon="trend"></i><span>Экономика</span></button>
+    </nav>
     <div class="commands">
       <div class="transport">
         <button id="pause" aria-label="Показать год" title="Показать год · Пробел"><i data-icon="play"></i><span>Показать год</span></button>
@@ -58,7 +69,7 @@
           <option value="300">5 мин</option><option value="180">3 мин</option><option value="60">1 мин</option>
         </select>
       </div>
-      <button id="build-toggle" class="action" aria-label="Строительство" title="Строительство"><i data-icon="build"></i><span>Строительство</span></button>
+      <button id="build-toggle" class="action" aria-label="Добавить объект" title="Добавить объект или изменить схему"><i data-icon="build"></i><span>Добавить</span></button>
       <button id="account" aria-label="Профиль и сохранение проектов" aria-haspopup="dialog"><i data-icon="person"></i><span id="account-name"></span></button>
       <button class="help-icon" id="help" title="Управление" aria-label="Справка по управлению">?</button>
     </div>
@@ -73,12 +84,12 @@
           <canvas id="plant" tabindex="0" aria-label="Карта НПЗ. Выберите установку или трубопровод для осмотра."></canvas>
           <div class="map-tools" aria-label="Инструменты карты"><button class="selected" id="select-tool" title="Выбрать объект" aria-label="Выбрать объект"><i data-icon="cursor"></i></button><button id="pan-tool" title="Перемещать карту" aria-label="Перемещать карту"><i data-icon="pan"></i></button><button id="move-tool" title="Переместить установку · Shift + перетаскивание" aria-label="Переместить установку"><i data-icon="move"></i></button></div>
           <div class="layout-tools" role="group" aria-label="Компоновка схемы">
-            <div class="layout-buttons"><button id="arrange-layout" aria-describedby="layout-requirement layout-status"><i data-icon="arrange" aria-hidden="true"></i>Упорядочить схему</button><button id="cancel-layout" hidden title="Отменить расчёт" aria-label="Отменить расчёт компоновки">Прервать</button><button id="undo-layout" hidden title="Вернуть прежнюю компоновку" aria-label="Отменить компоновку"><i data-icon="undo" aria-hidden="true"></i>Отменить</button></div>
+            <div class="layout-buttons"><button id="arrange-layout" aria-describedby="layout-requirement layout-status"><i data-icon="arrange" aria-hidden="true"></i>Упорядочить схему</button><button id="arrange-offsites" title="Сгруппировать резервуары, отгрузку и общезаводские службы на схеме" aria-label="Собрать ОЗХ"><i data-icon="zones" aria-hidden="true"></i>Собрать ОЗХ</button><button id="cancel-layout" hidden title="Отменить расчёт" aria-label="Отменить расчёт компоновки">Прервать</button><button id="undo-layout" hidden title="Вернуть прежнюю компоновку" aria-label="Отменить компоновку"><i data-icon="undo" aria-hidden="true"></i>Отменить</button></div>
             <small id="layout-requirement" hidden>Для компоновки нужны хотя бы два объекта.</small><output id="layout-status" role="status" hidden></output>
           </div>
           <output id="fps-readout" hidden aria-live="off" title="Отрисованные кадры карты за секунду"></output>
           <div class="map-zoom"><button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button><span id="zoom-value" class="mono">100%</span><button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button><button id="fit" title="Показать весь завод" aria-label="Показать весь завод"><i data-icon="fit"></i></button></div>
-          <div id="empty-site" hidden><h2>Пустая площадка</h2><p>Разместите первый комплект оборудования.</p><button id="empty-build" class="action">Открыть строительство</button></div>
+          <div id="empty-site" hidden><h2>Пустая площадка</h2><p>Разместите первый комплект оборудования.</p><button id="empty-build" class="action">Добавить объект</button></div>
           <div id="map-hint" hidden><span id="hint-text"></span><button id="place-config" hidden>Мощность</button><button id="place-nearby" hidden>Разместить рядом</button></div>
         </div>
         <div class="year-track" hidden>
@@ -120,6 +131,10 @@
 
   </main>
   <div id="toast" role="status" hidden></div>
+  <dialog id="hookup-dialog" class="engineering-window" aria-labelledby="hookup-title"></dialog>
+  <dialog id="streams-dialog" class="engineering-window" aria-labelledby="streams-title"></dialog>
+  <dialog id="blend-dialog" aria-labelledby="blend-title"></dialog>
+  <dialog id="investment-dialog" aria-labelledby="investment-title"></dialog>
   <dialog id="assay-dialog" role="dialog" aria-modal="true" aria-labelledby="assay-title"></dialog>
   <dialog id="profile-dialog" aria-labelledby="profile-title">
     <h2 id="profile-title">Профиль · <span id="profile-name"></span></h2>
@@ -134,7 +149,21 @@
     <p id="save-status" class="quiet"></p>
     <div id="prior-save" hidden><button id="download-prior">Скачать сохранение предыдущей версии</button></div>
     <label class="fps-setting"><input type="checkbox" id="show-fps">Показывать частоту кадров</label>
-    <h2>Управление</h2><dl><dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd><dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом, жестом двумя пальцами или кнопками + и −. При приближении видны названия установок и потоки у труб.</dd><dt>Перемещение</dt><dd>В инспекторе установки нажмите «Переместить» и укажите новое место. На карте можно включить инструмент перемещения или зажать Shift и перетащить установку. Все аппараты и подключённые линии останутся с ней.</dd><dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd><dt>Строительство</dt><dd>Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Вторичные установки сгруппированы по основному сырью. Кнопка «Приём нефти» открывает мощность и паспорт поставки. «Добавить отгрузку» достраивает недостающие пути отвода продукции и буферные ёмкости. Команда «Соединить площадку» строит совместимые линии на всём заводе. «Автоподключение» в инспекторе и мастере строит линии выбранной установки. Через «Настроить линии» можно указать источник и получатель вручную.</dd><dt>Перемещение</dt><dd>Нажмите «Переместить» в инспекторе и укажите свободное место. Также можно перетащить установку с зажатой Shift. Перенос меняет только расположение на схеме.</dd><dt>Качество и сбыт</dt><dd>Откройте «Приём нефти» и «Библиотека нефти», чтобы сравнить анализы. Новое качество применяется к будущим поставкам. Щёлкните аппарат или трубу для анализа партии. В товарном парке выберите раздельную отгрузку ДТ или смешение до спецификации. В «Балансе» можно посмотреть качество, покупателей и выручку за сутки, неделю, месяц или год.</dd><dt>Рекомендации</dt><dd>Кнопка «Рекомендации» показывает варианты строительства для площадки. В инспекторе новой установки можно выбрать совместимый поток и подтвердить соединение.</dd><dt>Время</dt><dd>На схеме доступны итоги первых 1, 7, 30 и 360 суток. Кнопка «Показать год» воспроизводит расчёт за 5, 3 или 1 минуту. Пробел запускает показ и ставит его на паузу. Воспроизведение использует суточные снимки. Устойчивые режимы рассчитываются по средним расходам цикла. Если режим не стабилизировался, индикатор «Оценка режима» предупреждает о приближённом расчёте. Для проектной мощности принято 8 000 рабочих часов, для непрерывного расчёта за год — 8 640 ч.</dd><dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd></dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
+    <h2>Управление</h2><dl>
+      <dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd>
+      <dt>Навигация</dt><dd>Перетаскивайте карту. Масштаб меняется колесом, жестом двумя пальцами или кнопками + и −. При приближении видны названия установок и потоки у труб.</dd>
+      <dt>Обвязка</dt><dd>Проверьте всю схему или одну установку. Мастер показывает подачу по входам, необходимые линии, внешние поставки и отгрузку. Перед применением проверьте новые объекты и предупреждения. Команда «Собрать ОЗХ» группирует хозяйства на чертеже, сохраняя отдельные потоки.</dd>
+      <dt>Потоки</dt><dd>Выберите среду для просмотра её источников, получателей и допустимых замен. Допустимость сырья по каталогу нужно сверить с доступной подачей и конкретной рецептурой.</dd>
+      <dt>Перемещение</dt><dd>В инспекторе установки нажмите «Переместить» и укажите новое место. На карте можно включить инструмент перемещения или зажать Shift и перетащить установку. Все аппараты и подключённые линии останутся с ней.</dd>
+      <dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd>
+      <dt>Добавить объект</dt><dd>Нажмите «Добавить». Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Вторичные установки сгруппированы по основному сырью. Кнопка «Приём нефти» открывает мощность и паспорт поставки. «Добавить отгрузку» достраивает недостающие пути отвода продукции и буферные ёмкости. Команда «Соединить площадку» строит совместимые линии на всём заводе. «Автоподключение» в инспекторе и мастере строит линии выбранной установки. Через «Настроить линии» можно указать источник и получатель вручную.</dd>
+      <dt>Качество и сбыт</dt><dd>Откройте «Приём нефти» и «Библиотека нефти», чтобы сравнить анализы. Новое качество применяется к будущим поставкам. Щёлкните аппарат или трубу для анализа партии. В товарном парке выберите раздельную отгрузку ДТ или смешение до спецификации. В «Балансе» можно посмотреть качество, покупателей и выручку за сутки, неделю, месяц или год.</dd>
+      <dt>Смешение</dt><dd>Выберите парк и марку ДТ или бензина. «Подобрать максимум» рассчитывает массу партии в пределах спецификации. Пробы не пополняют запасы. Чтобы изменить работу завода, примените режим парка или пропорцию бензиновых компонентов.</dd>
+      <dt>Экономика</dt><dd>Сравните денежные потоки и чистую приведённую стоимость проекта при разных ценах и ставках дисконтирования. Годовая программа повторяется на весь срок расчёта. Параметры можно сохранить на площадке.</dd>
+      <dt>Рекомендации</dt><dd>Кнопка «Подбор» показывает варианты развития схемы. В инспекторе новой установки можно выбрать совместимый поток и подтвердить соединение.</dd>
+      <dt>Время</dt><dd>На схеме доступны итоги первых 1, 7, 30 и 360 суток. Кнопка «Показать год» воспроизводит расчёт за 5, 3 или 1 минуту. Пробел запускает показ и ставит его на паузу. Воспроизведение использует суточные снимки. Устойчивые режимы рассчитываются по средним расходам цикла. Если режим не стабилизировался, индикатор «Оценка режима» предупреждает о приближённом расчёте. Для проектной мощности принято 8 000 рабочих часов, для непрерывного расчёта за год — 8 640 ч.</dd>
+      <dt>Отмена инструмента</dt><dd>Esc возвращает к осмотру схемы.</dd>
+    </dl><form method="dialog"><button class="action">Понятно</button></form></dialog>
   <dialog id="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-title">
     <h2 id="workspace-title">Площадки</h2><p>У каждой площадки своя схема, свои балансы и настройки.</p>
     <form method="dialog" class="workspace-options">

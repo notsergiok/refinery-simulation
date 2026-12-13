@@ -1,9 +1,11 @@
+import {canGroupOffsites} from './offsite-layout.mjs';
 import {canOptimizeScheme, captureSchemeLayout, searchLayouts} from './scheme-layout-search.mjs';
 export {canOptimizeScheme, captureSchemeLayout} from './scheme-layout-search.mjs';
 
 export function layoutSignature(world) {
   return JSON.stringify([
-    (world.groups || []).map(g=>g.id),
+    (world.groups || []).map(g=>[g.id,g.type,g.offsiteId]),
+    (world.serviceDependencies??[]).map(d=>[d.serviceId,d.dependentId]),
     world.nodes.map(n=>[n.id,n.groupId]),
     world.edges.map(e=>[e.id,e.from,e.to]),
   ]);
@@ -13,8 +15,9 @@ export function layoutSignature(world) {
 // while the routing worker is running. It needs only the drawing and its graph.
 function drawing(world) {
   return {
-    layoutRouting:world.layoutRouting,
-    groups:(world.groups || []).map(({id,type,label,x,y,width,height})=>({id,type,label,x,y,width,height})),
+    layoutRouting:world.layoutRouting,offsiteZones:world.offsiteZones,
+    serviceDependencies:world.serviceDependencies,
+    groups:(world.groups || []).map(({id,type,label,x,y,width,height,offsiteId})=>({id,type,label,x,y,width,height,offsiteId})),
     nodes:world.nodes.map(({id,type,process,equipmentType,groupId,key,label,apparatusId,inputs,outputs,x,y})=>
       ({id,type,process,equipmentType,groupId,key,label,apparatusId,inputs,outputs,x,y})),
     edges:world.edges.map(({id,from,to,kind,materials,groupId,schematic,streamType})=>
@@ -54,6 +57,8 @@ export function applySchemeLayout(world,layout) {
     }
     n.x=x; n.y=y;
   }
+  if(layout.zones===undefined) delete world.offsiteZones;
+  else world.offsiteZones=layout.zones;
   if(layout.routing===undefined) delete world.layoutRouting;
   else world.layoutRouting=layout.routing;
 }
@@ -94,8 +99,9 @@ function workerSearch(input, {signal,onProgress}, cancelled) {
 
 export async function optimizeScheme(world, options={}) {
   const cancelled=()=>options.signal?.aborted || options.isCancelled?.();
-  if(cancelled() || !canOptimizeScheme(world)) return null;
+  if(cancelled() || !(options.offsites?canGroupOffsites(world):canOptimizeScheme(world))) return null;
   const input=drawing(world),signature=layoutSignature(input);
+  input.groupOffsites=!!options.offsites;
   const original=JSON.stringify(captureSchemeLayout(input));
   let result=await workerSearch(input,options,cancelled);
   if(result===unavailable)

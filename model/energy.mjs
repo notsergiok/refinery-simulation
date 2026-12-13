@@ -174,7 +174,9 @@ export function energyBalance(process,feeds,outputs,mode,options={}){
   // Scale the representative hydrogenation heat by actual fresh H₂ uptake.
   const hydrogenScale=['card:2.04','card:2.05','game:dewax'].includes(process.id) && tph>0
     ? feeds.hydrogen.tph/(tph*process.inputs.hydrogen):1;
-  const reactionMW=number(u.reactionKJPerKg,'тепловой эффект')*tph*hydrogenScale/3600;
+  const desorptionScale=process.id==='card:2.10:amine'&&tph>0
+    ?outputs.acidGas.tph/(tph*process.outputs.acidGas):1;
+  const reactionMW=number(u.reactionKJPerKg,'тепловой эффект')*tph*hydrogenScale*desorptionScale/3600;
   const reactionAtOperatingMW=reactionMW+outs.anchorMW-ins.anchorMW;
   const electricityMW=tph*number(u.electricityKWhPerT,'электропотребление',0)/1000;
   const generatedMW=tph*number(u.generatedKWhPerT??0,'отпуск электроэнергии',0)/1000;

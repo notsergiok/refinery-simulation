@@ -1,0 +1,174 @@
+/* Primary navigation keeps all engineering tools in reach without covering the drawing. */
+.control-bar { gap:clamp(10px,1.6vw,30px) }
+.control-bar nav { gap:1px }
+.control-bar .nav-tab { white-space:nowrap; padding-inline:9px; gap:6px }
+.control-bar .nav-tab:hover { color:var(--ink) }
+.control-bar #open-hookup i { color:var(--good) }
+.layout-buttons { flex-wrap:wrap; justify-content:flex-end }
+#arrange-offsites i { color:var(--good) }
+.check-hookup { margin-top:10px; width:100%; padding:7px; background:#13323c; color:var(--accent); border-color:#255264 }
+.check-hookup + .advisor-section { padding:0; border:none; margin:6px 0 14px }
+#connection-title + .check-hookup { margin-top:9px }
+body:not(.locked) .control-bar .nav-tab:focus-visible { outline-offset:-3px }
+@media(max-width:1380px) {
+  .control-bar { gap:10px; padding-inline:10px }
+  .control-bar .commands { gap:7px }
+  .control-bar .nav-tab { padding-inline:7px; font-size:11.5px; gap:5px }
+  .control-bar .brand strong { display:none }
+}
+@media(min-width:861px) and (max-width:1130px) {
+  .control-bar .nav-tab i { display:none }
+  .control-bar #build-toggle span,.control-bar #pause span { display:none }
+}
+@media(min-width:641px) and (max-width:860px) {
+  .control-bar #pause span { display:none }
+  .control-bar .nav-tab { min-width:36px }
+}
+@media(max-width:640px) {
+  .control-bar { flex-wrap:wrap; height:auto; min-height:68px; padding:4px 5px 0; column-gap:4px; row-gap:2px }
+  .control-bar nav { order:3; height:31px; width:100%; justify-content:space-between; gap:0 }
+  .control-bar .brand { display:inline-flex }
+  .control-bar .brand strong { display:none }
+  .control-bar .nav-tab { min-width:0; padding-inline:3px; flex:auto; font-size:11px }
+  .control-bar .nav-tab span { display:block }
+  .control-bar .nav-tab i { display:none }
+  .control-bar #build-toggle { width:auto; padding:4px 7px }
+  .control-bar #build-toggle span { display:block; font-size:11px }
+  .control-bar .commands { gap:4px }
+  .control-bar #time-duration { max-width:84px }
+}
+@media(max-width:457px) {
+  .control-bar .nav-tab { flex-direction:column; justify-content:center; gap:2px; padding:0 1px; font-size:9px; line-height:1.2 }
+  .control-bar .nav-tab i { display:block; width:14px; height:14px }
+  .control-bar nav { height:36px }
+  .layout-buttons button { font-size:10px; padding:4px 5px; gap:3px; min-height:27px }
+}
+@media(max-width:365px) {
+  .control-bar { padding-inline:3px }
+  .control-bar .commands { gap:3px }
+  .control-bar #build-toggle i,.layout-buttons #arrange-layout i,.layout-buttons #arrange-offsites i { display:none }
+  .control-bar .nav-tab { font-size:8.5px }
+}
+
+.engineering-window {
+  width:1040px; max-width:min(96vw,1240px); max-height:92vh; max-height:92dvh;
+  padding:0; border:1px solid #314964; box-shadow:0 30px 90px #0009; background:var(--panel);
+}
+.engineering-window[open],body.dialog-fallback .engineering-window[open] {
+  display:flex; flex-direction:column; height:min(780px,90vh); height:min(780px,90dvh); overflow:hidden
+}
+.eng-head { display:flex; flex:none; align-items:center; justify-content:space-between; gap:14px; padding:17px 22px; border-bottom:1px solid var(--line) }
+.eng-head small { display:block; color:var(--accent); font:11px var(--mono); margin-bottom:5px }
+.eng-head h2 { font-size:21px; line-height:1.2; margin:0 }
+.eng-head form { margin:0 }
+.eng-head .eng-icon { width:32px; height:32px; padding:0; color:var(--body); font:20px var(--sans) }
+.engineering-window p { font-size:12px; color:var(--muted); line-height:1.55; margin:5px 0; overflow-wrap:anywhere }
+.engineering-window h3 { font-size:15px; margin:0 0 10px }
+.engineering-window select,.engineering-window input[type=search] { padding:8px 10px; color:var(--ink); background-color:var(--field); font-size:13px; height:36px }
+.engineering-window summary { cursor:pointer; color:var(--body); font-weight:600; font-size:13px }
+.engineering-window summary:hover,.engineering-window summary:focus-visible { color:var(--accent) }
+.engineering-window .eng-warning { color:#ffcb81; border-left:2px solid; background:#ffbb5810; padding:7px 10px; margin-bottom:12px }
+.engineering-window .eng-empty { padding:12px; background:var(--field); border-radius:6px }
+.engineering-window .eng-actions { padding:12px 20px; border-top:1px solid var(--line); margin:0; flex:none; align-items:center; flex-wrap:wrap }
+#hookup-manual,#hookup-build { margin-right:auto }
+.hook-options { display:flex; gap:18px; align-items:center; padding:12px 22px; background:var(--field); flex-wrap:wrap; flex:none }
+.hook-options select { flex:1; min-width:150px }
+.hook-options label { display:flex; align-items:center; gap:6px; color:var(--body); font-size:13px; cursor:pointer }
+.hook-options input { width:15px; height:15px; margin:0 }
+.hook-main { padding:0 22px 14px; overflow:auto; display:block; color:var(--body); font-size:13px }
+.hook-summary { display:flex; align-items:center; flex-wrap:wrap; gap:18px 28px; padding:16px 0; margin-bottom:18px; border-bottom:1px solid var(--line) }
+.hook-summary > div { flex:1; min-width:180px }
+.hook-summary small,.hook-summary > span { color:var(--muted); font-size:12px }
+.hook-summary strong,.hook-summary b { display:block; margin-top:4px; color:var(--ink); font-size:15px; font-weight:600 }
+.hook-summary strong { font:600 16px var(--mono); color:var(--accent) }
+.hook-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.13fr); gap:26px }
+.hook-columns h3 { color:var(--ink) }
+.hook-section { margin-bottom:10px; border:1px solid var(--line); border-radius:8px; background:var(--field) }
+.hook-section summary { padding:10px 12px }
+.hook-section summary span { color:var(--accent); font:12px var(--mono); padding-left:6px }
+.hook-section ul { padding:0; margin:0; list-style:none }
+.hook-section li { padding:11px 13px; border-top:1px solid var(--line-soft); overflow-wrap:anywhere }
+.hook-section li > div:first-child { display:flex; justify-content:space-between; gap:7px; align-items:baseline; flex-wrap:wrap }
+.hook-section b { color:var(--ink); font-size:13px; font-weight:600 }
+.hook-section em,.hook-build > strong { color:var(--accent); font:11px var(--mono) }
+.hook-diagnostic em,.hook-build em { color:var(--muted) }
+.hook-diagnostic[data-state=missing] b,.hook-diagnostic[data-state=partial] b,.hook-diagnostic[data-state=stalled] b { color:#ffc675 }
+.hook-diagnostic[data-state=supplied] b { color:var(--good) }
+.hook-rates { display:flex; flex-wrap:wrap; gap:8px 17px; margin-top:7px }
+.hook-rates span { font-size:10px; color:var(--muted) }
+.hook-rates b { display:block; font:11px var(--mono); margin-top:2px }
+.hook-path { display:grid; grid-template-columns:1fr 15px 1fr; gap:9px; font-size:12px; margin-top:8px }
+.hook-path i { color:var(--accent); font-style:normal }
+.hook-path small { display:block; font:10px var(--mono); color:var(--muted); margin-top:2px }
+.stream-grid { flex:1; min-height:0; display:grid; grid-template-columns:minmax(232px,29%) minmax(0,1fr) }
+.stream-index { display:flex; flex-direction:column; min-height:0; min-width:0; gap:8px; border-right:1px solid var(--line); padding:16px 10px; background:#0b1422 }
+.stream-index input,.stream-index select { width:100%; min-width:0; flex:none }
+#stream-list,#stream-detail { overflow-y:auto; overscroll-behavior:contain; scrollbar-color:#354968 transparent; min-height:0 }
+#stream-list { position:relative; flex:1 }
+#stream-list button { display:flex; align-items:center; justify-content:flex-start; width:100%; text-align:left; gap:9px; border-color:transparent; padding:9px; background:transparent; font-size:12px; color:var(--body); line-height:1.4 }
+#stream-list button small { margin-left:auto; font:11px var(--mono); color:var(--muted) }
+#stream-list button:hover { background:var(--panel-raised) }
+#stream-list button[aria-pressed=true] { color:var(--accent); border-color:#2a5969; background:#13303e }
+.stream-mark { display:inline-block; height:8px; width:8px; border-radius:50%; flex:none }
+#stream-detail { padding:18px 23px 28px }
+.stream-title small { color:var(--muted); font:11px var(--mono) }
+.stream-title h3 { margin:4px 0 11px; font-size:21px; font-weight:600; letter-spacing:-.02em }
+.stream-title .stream-mark { width:11px; height:11px; margin-right:9px }
+#stream-detail h4 { margin:20px 0 4px; color:var(--accent); font-size:14px }
+.stream-actual { margin:14px 0; padding:10px 13px; border-radius:7px; background:var(--field); border:1px solid var(--line) }
+.stream-line,.stream-candidate,.stream-unit { width:100%; display:flex; align-items:flex-start; justify-content:space-between; text-align:left; gap:14px; padding:12px 0; margin-top:7px; border:0; border-top:1px solid var(--line); border-radius:0; background:none; color:var(--body); font-size:12px }
+.stream-line:hover { color:var(--ink) }
+.stream-line b { font:11px var(--mono); white-space:nowrap; color:var(--accent) }
+.stream-line em,.stream-line small,.stream-candidate small { margin-top:4px; display:block; color:var(--muted); font:12px/1.4 var(--sans) }
+.stream-line em,.stream-candidate small { color:var(--good) }
+.stream-unit small { font:11px var(--mono); color:var(--muted) }
+.stream-unit .is-sub { color:var(--violet) }
+.stream-unit b { display:block; font-size:13px; color:var(--ink); margin:3px 0 }
+.stream-unit-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:5px; flex:none; max-width:33% }
+.stream-unit-actions button,.stream-candidate button { font-size:11px; min-height:27px; padding:4px 8px; white-space:nowrap }
+@media(max-width:720px) {
+  .eng-head { padding:11px 13px }
+  .eng-head h2,.stream-title h3 { font-size:17px }
+  .hook-options { padding:9px 12px; gap:10px }
+  .hook-options label { font-size:11px }
+  .hook-options select { flex-basis:100%; height:30px; padding:4px }
+  .hook-main { padding:0 12px 15px }
+  .hook-summary { gap:8px 15px; padding:10px 0; margin-bottom:12px }
+  .hook-summary > div { flex-basis:100%; min-width:0 }
+  .hook-summary strong { font-size:13px }
+  .hook-columns { grid-template-columns:minmax(0,1fr); gap:10px }
+  .engineering-window .eng-actions { padding:9px; gap:6px }
+  .eng-actions button { font-size:11px; padding:5px 7px }
+  .stream-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:min(28vh,176px) minmax(0,1fr) }
+  .stream-index { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:auto minmax(0,1fr); padding:10px; border:0; border-bottom:1px solid var(--line) }
+  .stream-index input[type=search],.stream-index select { font-size:11px; padding:6px }
+  #stream-list { grid-column:1/-1 }
+  #stream-list button { padding:4px 7px; font-size:11px }
+  #stream-detail { padding:12px }
+  .stream-line,.stream-candidate,.stream-unit { gap:9px }
+  .stream-candidate,.stream-unit { flex-wrap:wrap }
+  .stream-unit-actions { max-width:100% }
+}
+@media(max-height:535px) {
+  .hook-options { padding-block:5px }
+  .eng-head { padding-block:6px }
+  .eng-head small { display:none }
+  .engineering-window .eng-actions { padding-block:5px }
+}
+.hook-main { flex:1; min-height:0 }
+.hook-supply { flex:none; margin:0; padding:9px 22px; border-bottom:1px solid var(--line); max-height:19vh; overflow:auto }
+.hook-supply summary { font-size:12px; color:var(--accent) }
+.hook-supply div,.stream-boundary { display:flex; flex-wrap:wrap; gap:7px 13px; margin-top:9px }
+.hook-supply label { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--body); cursor:pointer }
+@media(max-height:530px){
+  .engineering-window#hookup-dialog { overflow:auto }
+  .hook-options { gap:6px }
+  .hook-main { flex:none; overflow:visible }
+}
+
+.hook-production summary { color:var(--accent) }
+.hook-production > div { padding:0 12px 10px; font-size:12px; color:var(--muted); line-height:1.5 }
+.hook-production article { margin-top:10px; padding-top:10px; border-top:1px solid var(--line) }
+.hook-production button,.hook-preview button { padding:8px; color:var(--accent); font-size:12px; white-space:normal }
+.hook-preview { display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; padding:10px 18px; background:var(--field); font-size:13px; color:var(--good) }
+.hook-preview[hidden],.hook-options[hidden] { display:none }

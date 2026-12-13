@@ -1,7 +1,7 @@
 import { EXAMPLES } from './balance-examples.mjs'
 
 const number = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 3})
-const evidence = {design:'Проектный баланс', textbook:'Учебный пример', illustrative:'Иллюстративный пример', stoichiometric:'Стехиометрический пример'}
+const evidence = {game_assumption:'Сценарное допущение', design:'Проектный баланс', textbook:'Учебный пример', illustrative:'Иллюстративный пример', stoichiometric:'Стехиометрический пример'}
 const total = streams => Object.values(streams).reduce((a,b) => a+b, 0)
 function item(tag, text) {
   const node = document.createElement(tag)
@@ -19,7 +19,7 @@ export function renderReferenceBalances(element, cardId) {
   for (const example of examples) {
     const details = item('details')
     const summary = item('summary',example.id+' · '+example.name)
-    details.append(summary,item('p',(evidence[example.kind] || 'Баланс из справочника')+' · '+example.basis))
+    details.append(summary,item('p',(evidence[example.kind] || 'Баланс из справочника')+' · '+example.basis.replace('Игровой сценарий, ','базис в ')))
     const table = item('table')
     for (const [heading, streams] of [['Вход',example.inputs],['Выход',example.outputs]]) {
       const row = table.insertRow()

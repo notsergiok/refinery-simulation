@@ -1,0 +1,75 @@
+/* The trial batch and active plant setting stay visually separate. */
+#blend-dialog {
+  width:1040px; max-width:96vw; max-height:92vh; max-height:92dvh; padding:21px;
+  font-variant-numeric:tabular-nums;
+}
+#blend-dialog .bp-head,#blend-dialog .bp-tools,#blend-control,#blend-dialog .bp-actions {
+  display:flex; align-items:center; justify-content:space-between; gap:10px
+}
+#blend-dialog .bp-head small { color:var(--accent); font:10px var(--mono); letter-spacing:1.3px }
+#blend-dialog h2 { margin-top:3px }
+#blend-dialog h3 { font-size:14px; letter-spacing:-.02em }
+#blend-dialog p { font-size:12px; margin-top:8px; color:var(--muted) }
+#blend-dialog form { margin:0 }
+#blend-dialog button { font-size:12px; padding:6px 10px }
+#blend-dialog .bp-filters { display:grid; grid-template-columns:1fr 1.55fr; gap:12px; margin:14px 0 }
+#blend-dialog .bp-filters label { min-width:0; font-size:11px; color:var(--muted) }
+#blend-dialog select { display:block; margin-top:4px; width:100%; min-width:0; height:35px; padding:4px 8px; font-size:13px }
+#blend-dialog .bp-grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(280px,1fr); gap:11px }
+#blend-dialog .bp-panel,#blend-control { padding:14px; border:1px solid var(--line); border-radius:8px; background:var(--field) }
+#blend-dialog .bp-panel { min-width:0 }
+#blend-rows { overflow:auto; max-height:34vh; margin-top:10px; padding-right:3px }
+#blend-dialog .bp-row {
+  display:grid; grid-template-columns:minmax(110px,2fr) repeat(2,minmax(0,1fr)) minmax(0,.84fr) minmax(0,.95fr) minmax(0,1.06fr) minmax(58px,.82fr);
+  gap:7px; padding:11px 0; min-height:65px; align-items:center; border-top:1px solid var(--line-soft)
+}
+#blend-dialog .bp-origin { display:flex; align-items:center; gap:8px; font-size:12px; min-width:0; overflow-wrap:anywhere }
+#blend-dialog .bp-origin strong { font-weight:580 }
+#blend-dialog .bp-origin i { flex:none; width:7px; height:7px; border-radius:50% }
+#blend-dialog .bp-origin small { display:block; font-size:10px; margin-top:3px; color:var(--muted) }
+#blend-dialog .bp-origin button { font-size:17px; padding:0 6px; min-height:24px; color:var(--danger) }
+#blend-dialog .bp-row label { display:grid; min-width:0; gap:3px; color:var(--ink); font:11px/1.5 var(--mono); overflow-wrap:anywhere }
+#blend-dialog .bp-row label span { font:10px/1.4 var(--sans); color:var(--muted) }
+#blend-dialog input { font:11px var(--mono); width:100%; min-width:0; padding:6px 4px; color:var(--ink); background:var(--panel-raised); border:1px solid var(--line); border-radius:4px }
+#blend-dialog input[data-value=taken] { color:var(--accent); border-color:#296273 }
+#blend-dialog .bp-frac { text-align:right; font:11px var(--mono); color:var(--body) }
+#blend-dialog .bp-tools { border-top:1px solid var(--line); padding-top:12px; justify-content:flex-end }
+#blend-alert:empty { display:none }
+#blend-dialog #blend-alert { color:#ffc478 }
+#blend-dialog .bp-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:15px 0 12px; color:var(--muted); font-size:11px }
+#blend-dialog .bp-stats b { margin-top:4px; color:var(--ink); display:block; font:15px var(--mono); overflow-wrap:anywhere }
+#blend-dialog .bp-stack { height:7px; display:flex; overflow:hidden; border-radius:12px; background:var(--line) }
+#blend-dialog .bp-checks { margin-top:12px }
+#blend-dialog .bp-checks div { display:grid; grid-template-columns:minmax(0,1fr) auto; padding:7px 0; gap:4px; align-items:center; border-bottom:1px solid var(--line-soft); color:var(--body); font-size:12px }
+#blend-dialog .bp-checks b { font:14px var(--mono); color:var(--good) }
+#blend-dialog .bp-checks small { grid-column:1/-1; color:var(--muted); font-size:11px }
+#blend-dialog .bp-verdict { font-weight:620 }
+#blend-dialog [data-state=pass] { color:var(--good) }
+#blend-dialog [data-state=fail],#blend-dialog [data-status=outside] b,#blend-dialog [data-status=outside] small { color:var(--danger) }
+#blend-control { margin-top:11px; background:#112038; flex-wrap:wrap }
+#blend-control div:first-child { flex:1 1 370px }
+#blend-control p { margin-top:3px; color:var(--body) }
+#blend-control button { color:var(--accent); border-color:#336073 }
+#blend-dialog details { margin-top:12px; color:var(--muted); font-size:12px }
+#blend-dialog summary { cursor:pointer; color:var(--body) }
+@media (max-width:1000px) {
+  #blend-dialog .bp-grid { grid-template-columns:minmax(0,1fr) }
+  #blend-dialog .bp-checks { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px }
+}
+@media (max-width:680px) {
+  #blend-dialog { padding:11px; max-width:97vw }
+  #blend-dialog h2 { font-size:17px }
+  #blend-dialog .bp-filters { grid-template-columns:minmax(0,1fr); margin:10px 0; gap:5px }
+  #blend-dialog .bp-panel,#blend-control { padding:10px }
+  #blend-dialog .bp-checks { display:block }
+  #blend-dialog .bp-row { grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px }
+  #blend-dialog .bp-origin { grid-column:1/5 }
+  #blend-dialog .bp-frac { grid-row:1; grid-column:5 }
+  #blend-dialog .bp-row label:first-of-type { grid-column:1 }
+  #blend-dialog .bp-origin small { display:inline; margin-left:6px }
+  #blend-dialog .bp-actions,#blend-dialog .bp-head,#blend-dialog .bp-tools { flex-wrap:wrap }
+  #blend-dialog .bp-stats b { font-size:13px }
+  #blend-dialog .bp-head small { letter-spacing:.4px }
+  #blend-dialog button { font-size:11px; padding:5px 7px }
+  #blend-rows { max-height:38vh }
+}

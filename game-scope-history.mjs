@@ -43,7 +43,7 @@ function registerNode(book,node,world) {
   const label=node.label || node.id;
   book.scopes[id]={id,kind:'process',label,groupId:node.groupId??null,nodeId:node.id,
     stage:node.stageName || (node.recipe?.coupled ? label : spec?.label) || label,
-    equipmentType:node.equipmentType??null};
+    equipmentType:node.equipmentType??null,coupled:!!node.recipe?.coupled};
 }
 function registerEdge(book,edge) {
   if(!book.edges[edge.id]){

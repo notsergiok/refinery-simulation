@@ -3,6 +3,7 @@ import { M } from './scenario-data.mjs';
 import { URALS_ASSAY } from './urals-assay.mjs';
 import { HEAVY_RECIPES } from './process-recipes-heavy.mjs';
 import { CARD_LIGHT_PATHS } from './process-light-stages.mjs';
+import { CARD_STREAM_PATHS } from './process-heavy-stages.mjs';
 
 const classes = {
   crude:'Нефть и атмосферный остаток', naphtha:'Нафта и бензиновые компоненты',
@@ -198,13 +199,73 @@ const cokerGasOilRecipe=process('vgo','r',
   {cost:2900,nominalRate:152});
 const cokerGasOilLabel='Гидроочистка ВГО с газойлем коксования';
 const standardHdsPaths=CARD_LIGHT_PATHS['2.07'];
+// Separate delivery lines meet at the first shared charge manifold. Preserve
+// the comparable total hydrocarbon duty of the base train, including reagent
+// and utility rates. The public capacity basis is still the primary input.
+function gasOilVariant(id,label) {
+  const base=HEAVY_RECIPES[id],primary=Object.keys(base.inputs)[0];
+  const paths=CARD_STREAM_PATHS[id],route=paths.inputs[primary];
+  const source='Сценарий по карте '+id+' и JRC BREF REF 2015, главы 2.5 и 2.13. '+
+    'В 100 т углеводородной шихты входят 80 т основного сырья и 20 т вторичного газойля. '+
+    'Проверить азот, коксуемость и металлы. Доля добавки и перенос показателей базового режима условны. '+base.source;
+  const row={...base,inputs:{...base.inputs,[primary]:80,cokerHeavy:20},
+    inputPorts:{...base.inputPorts,cokerHeavy:port(route[0],'Дозирование вторичного газойля')},
+    nominalRate:base.nominalRate*.8,source,provenance:'illustrative'};
+  if(base.inputs.leanAmine){
+    // The original single-feed card only carried the aggregate net solvent
+    // stream. A separately metered loop needs gross circulation on both legs.
+    const recycle=55-base.inputs.leanAmine;
+    row.inputs.leanAmine+=recycle;
+    row.outputs={...base.outputs,richAmine:base.outputs.richAmine+recycle};
+    row.source='Для возврата раствора из регенератора 2.10 в этом исполнении принято обращение 55 т раствора на 100 т питания. '+row.source;
+  }
+  return {...makeModel(cards.find(c=>c.id===id),row),variantId:'cokerGasOil',variantLabel:label,label,
+    feedMix:[{material:M[primary],fraction:.8},{material:M.cokerHeavy,fraction:.2}],
+    paths:{inputs:{...paths.inputs,cokerHeavy:route},outputs:paths.outputs}};
+}
+// R23 and R24 share the same original C4 cut. After 14 t of isobutene
+// reacted upstream the 86 t raffinate contains 36 t butenes + 50 t n-butane.
+function raffinateAlkylation(){
+  const butenes=50-14,iso=butenes*58/56,acid=butenes*.28/56;
+  const row=process('gas','r',
+    {iButane:[iso,0],c4Raffinate:[86,1],acidMakeup:[acid,2]},
+    {alkylate:[iso+butenes,4],nButane:[50,3],spentAcid:[acid,0]},
+    'Согласование R23 и R24. Из 100 т ББФ блок 3.06 забрал 14 т изобутилена. После удаления метанола 86 т рафината содержат 36 т бутенов и 50 т н-бутана. Подача изобутана рассчитывается на оставшиеся бутены. Состав и расход кислоты сценарные.',
+    {cost:1850,nominalRate:50});
+  const base=CARD_LIGHT_PATHS['3.05'],{c4OlefinCut,...inputs}=base.inputs;
+  const label='Сернокислотное алкилирование рафината МТБЭ';
+  return {...makeModel(cards.find(c=>c.id==='3.05'),row),variantId:'raffinate',variantLabel:label,label,
+    paths:{inputs:{...inputs,c4Raffinate:c4OlefinCut},outputs:base.outputs}};
+}
+
+// Use the regeneration half of 2.10. Enter at the flash vessel, leaving
+// the separate sour-gas absorber unconnected. Indirect steam returns as
+// condensate, with no dilution of the solvent or the H2S stream.
+function amineRegenerator(){
+  const acid=3.1*.99*34/32;
+  const row=process('gas','r',
+    {richAmine:[100,port('v','Насыщенный амин на регенерацию')],steam:[10,port('r','Пар в кипятильник')]},
+    {leanAmine:[100-acid,port('c','Охлаждённый амин на возврат')],acidGas:[acid,3],steamCondensate:[10,port('r','Конденсат кипятильника')]},
+    'Отдельная регенерация раствора из гидропроцессов по секции 2.10. Учитываются растворённый H₂S, возврат раствора и косвенный обогрев. В номинале принято извлечение 99 % серы, 10 т пара на 100 т раствора. CO₂, деградация амина и потери воды не моделируются.',
+    {cost:360,nominalRate:100});
+  const label='Регенерация насыщенного амина';
+  return {...makeModel(cards.find(c=>c.id==='2.10'),row),variantId:'amine',variantLabel:label,label,
+    paths:{inputs:{richAmine:['v','e','r'],steam:['r']},
+      outputs:{leanAmine:['r','e','c'],acidGas:['r','k'],steamCondensate:['r']}}};
+}
+
 export const PROCESS_VARIANTS = {
+  'card:2.10:amine':amineRegenerator(),
+  'card:3.05:raffinate':raffinateAlkylation(),
   'card:2.07:cokerGasOil':{
     ...makeModel(cards.find(c=>c.id==='2.07'),cokerGasOilRecipe),
     variantId:'cokerGasOil',variantLabel:cokerGasOilLabel,label:cokerGasOilLabel,
     feedMix:[{material:M.vgo,fraction:.8},{material:M.cokerHeavy,fraction:.2}],
     paths:{inputs:{...standardHdsPaths.inputs,cokerHeavy:standardHdsPaths.inputs.vgo},outputs:standardHdsPaths.outputs},
   },
+  'card:4.01:cokerGasOil':gasOilVariant('4.01','Каталитический крекинг с дозированием вторичного газойля'),
+  'card:4.04:cokerGasOil':gasOilVariant('4.04','Гидрокрекинг ВГО со вторичным газойлем'),
+  'card:4.05:cokerGasOil':gasOilVariant('4.05','Мягкий гидрокрекинг ВГО со вторичным газойлем'),
 };
 export const PROCESS_TYPES = {
   ...Object.fromEntries(Object.values(PROCESS_MODELS).map(model=>['card:'+model.id,model])),

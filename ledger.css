@@ -163,3 +163,27 @@
 .working-ledger .spec-panel p:is([data-result=invalid],[data-result=outside]){color:#ffc089}
 .working-ledger .spec-panel tr[data-result=within] td:last-child,#period-ledger .spec-panel tr[data-result=within] td:last-child,
 .working-ledger .spec-panel p[data-result=screened]{color:var(--book-mint)}
+
+/* The heat ledger states its own thermodynamic boundary and units. */
+.working-ledger .thermal-panel .thermal-hint {margin-left:14px;color:var(--book-muted);font:11px var(--mono,monospace)}
+.working-ledger .thermal-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 0;margin:12px 0}
+.working-ledger .thermal-panel h4 {margin:8px 17px;color:var(--book-body);font:600 13px var(--sans,Arial)}
+.working-ledger .thermal-check {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;padding-right:17px}
+.working-ledger .thermal-panel .period-table {max-height:none}
+.working-ledger .thermal-panel th[scope=row],#period-ledger .thermal-panel th[scope=row]{white-space:normal;min-width:13ch}
+.working-ledger .thermal-panel [data-term=total] > *,#period-ledger .thermal-panel [data-term=total] > * {color:var(--book-cyan);background:#123144}
+.working-ledger .thermal-panel [data-heat-process] {color:var(--book-cyan);background:none;border:none;font-size:12px;padding:0;min-height:24px;white-space:normal;text-align:left;cursor:pointer}
+.working-ledger .thermal-panel [data-heat-process]:hover {text-decoration:underline}
+.working-ledger .thermal-panel [data-heat-process]+small {display:block;font:11px var(--sans,Arial);color:var(--book-muted)}
+.working-ledger .thermal-panel .period-note {font-size:12px;margin-top:9px}
+.working-ledger .thermal-check .ledger-check {margin-left:17px}
+@media(max-width:1000px){
+  .working-ledger .thermal-grid {grid-template-columns:100%}
+}
+@media(max-width:650px){
+  .working-ledger .thermal-panel .thermal-hint {display:none}
+  .working-ledger .thermal-panel h4 {margin-left:10px}
+}
+.working-ledger .ledger-check[data-state=shared] {color:var(--book-violet)}
+.working-ledger .ledger-residual {flex-wrap:wrap}
+.working-ledger .ledger-residual small {flex-basis:100%}

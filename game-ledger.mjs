@@ -2,6 +2,7 @@
 // [opening, closing). World inventories and cash are measured independently of
 // the transaction journal so a failed account shows up as a residual.
 import {M,MATERIALS} from './scenario-data.mjs';
+import {recordEnergy,reportEnergy,mergeEnergyByProcess} from './game-energy-ledger.mjs';
 import {inventoryQuality} from './game-transport.mjs';
 
 import {DAY_SECONDS,PERIOD_SECONDS,createCalendar,rotateCalendar,calendarPeriods,calendarSlice} from './game-history-archive.mjs';
@@ -12,8 +13,6 @@ export const YEAR_SECONDS=12*MONTH_SECONDS;
 const materialCount=MATERIALS.length;
 const fields=['received','produced','consumed','sold','offsite','removed'];
 const cashFields=['cash','revenue','purchases','operating','construction'];
-const energyFields=['electricityKWh','fuelKWh','coolingKWh','generatedKWh','heatingKWh','boundaryInputKWh','boundaryOutputKWh',
-  'explicitFuelKWh','reactionKWh','ancillaryWorkKWh','processLossKWh','furnaceLossKWh','exhaustRejectionKWh','recoveredKWh','residualKWh'];
 const tankShapes=new Set(['tank','productTank','heatedTank','crudeTank','sphere','cokeSilo','vessel']);
 const productIndices=new Set(['gasoline','finishedDiesel','diesel','bunkerFuel','hefaJet','atjJet','ftKerosene','lpg','coke','vgo']
   .map(k=>M[k]).filter(Number.isInteger));
@@ -74,13 +73,14 @@ function capture(world){
 function newPlantData(){
   return {quantities:Object.fromEntries(fields.map(f=>[f,{}])),sales:[],purchaseRubles:{},thermalBasisT:0,energy:{}};
 }
-function newData(){return {plant:newPlantData(),scope:createScopeBucket()};}
+function newData(){return {plant:newPlantData(),scope:createScopeBucket(),energyByProcess:{}};}
 function snapshot(world,book){return {plant:capture(world),scope:captureScopes(world,book.scopes)};}
 function mergePlant(dst,src,legacyMonth){
   for(const field of fields)for(const [i,t] of Object.entries(src.quantities[field]))credit(dst.quantities[field],i,t);
   for(const [i,t] of Object.entries(src.purchaseRubles??{}))credit(dst.purchaseRubles,i,t);
   for(const [k,v] of Object.entries(src.energy))credit(dst.energy,k,v);
   dst.thermalBasisT+=src.thermalBasisT??0;
+  if(src.energyIncomplete)dst.energyIncomplete=true;
   for(const source of src.sales){
     const monthIndex=source.monthIndex??legacyMonth,key=monthIndex+'|'+source.key;
     let index=lotIndexes.get(dst);if(!index){index=new Map();lotIndexes.set(dst,index);}
@@ -91,7 +91,7 @@ function mergePlant(dst,src,legacyMonth){
     for(const [k,q] of Object.entries(source.sample))lot.sample[k]+=q;
   }
 }
-function mergeData(dst,src){mergePlant(dst.plant,src.plant);mergeScopeBucket(dst.scope,src.scope);}
+function mergeData(dst,src){mergePlant(dst.plant,src.plant);mergeScopeBucket(dst.scope,src.scope);mergeEnergyByProcess(dst,src);}
 const acceptedBooks=new WeakSet();
 function readableBook(book,time){
   if(book?.version!==1||!Number.isFinite(book.startedAt)||!Array.isArray(book.months)||!book.months.length)return false;
@@ -193,14 +193,7 @@ export function recordProcessing(world,node,extent,energyPerT,assays){
   recordScopeProcessing(world,world.periodLedger.scopes,data.scope,node,extent,energyPerT,assays);
   for(const [m,q] of r.inputs)credit(month.quantities.consumed,m,q*extent);
   for(const [m,q] of r.outputs)credit(month.quantities.produced,m,q*extent);
-  if(energyPerT){
-    for(const k of energyFields)month.energy[k]=(month.energy[k]??0)+(energyPerT[k]??0)*extent;
-    if(energyPerT.boundaryInputKWh!=null)month.thermalBasisT+=extent;
-  }else{
-    const signed=r.energyKWhPerT??0;
-    if(signed>0)credit(month.energy,'generatedKWh',signed*extent);
-    if(signed<0)credit(month.energy,'electricityKWh',-signed*extent);
-  }
+  recordEnergy(data,node,extent,energyPerT);
 }
 
 // A fitted campaign can advance years with one call. Splitting the physical
@@ -258,6 +251,24 @@ function plantInterval(detail,older){
   return {data,opening:older[0]?.opening??detail.opening.plant,closing:detail?.closing.plant??older.at(-1).closing,
     start:older[0]?.start??detail.start,end:detail?.end??older.at(-1).end};
 }
+// The journal balances each material with transformations. A second,
+// independent check uses only measurements that cross the physical boundary.
+// Gross internal production and consumption must not cancel a mass defect.
+export function massAccount(report,toleranceT=.001){
+  const {balance:b,scope,materials}=report;
+  const resourcesT=b.opening+b.received+(b.incoming??0);
+  const distributionT=b.closing+b.sold+b.offsite+b.removed+(b.outgoing??0);
+  const boundaryResidualT=resourcesT-distributionT;
+  const conversionNetT=b.produced-b.consumed;
+  const accountingGapT=materials.reduce((peak,m)=>Math.max(peak,Math.abs(m.residual)),Math.abs(b.residual));
+  // Some card recipes synchronise multiple apparatus. A stage can receive a
+  // reagent and release its product at another stage without an assay in between.
+  const shared=scope?.kind==='process'&&scope.coupled&&Math.abs(conversionNetT)>toleranceT;
+  const state=accountingGapT>toleranceT?'open':shared?'shared':
+    Math.max(Math.abs(boundaryResidualT),Math.abs(conversionNetT))<=toleranceT?'closed':'open';
+  return {resourcesT,distributionT,boundaryResidualT,conversionNetT,accountingGapT,state};
+}
+
 export function periodReport(world,kind='month',index,scopeId='plant'){
   checkKind(kind);beginLedger(world);
   index??=world.periodLedger.calendar.open[kind].index;scopeId=asScope(scopeId);
@@ -272,16 +283,15 @@ export function periodReport(world,kind='month',index,scopeId='plant'){
     const scope=scopes.find(s=>s.id===scopeId);if(!scope)return null;
     const report=reportScope(book.scopes,scopeId,detail.opening.scope,detail.closing.scope,buckets);
     if(!report)return null;
-    return {...report,...context,scope:publicScope(scope),start:detail.start,end:detail.end,closed:detail.closed,partial:scopeCoverage.partial};
+    return {...report,...context,scope:publicScope(scope),energy:reportEnergy(detail,book.scopes,scope),start:detail.start,end:detail.end,closed:detail.closed,partial:scopeCoverage.partial};
   }
   const {data:merged,opening,closing,start,end}=plantInterval(detail,older);
   const months=[merged];
   const tables=Object.fromEntries(fields.map(k=>[k,quantities()])),purchaseRubles=quantities();
-  const energy=Object.fromEntries(energyFields.map(k=>[k,0])),sales=[];
+  const energy=reportEnergy(detail,book.scopes,plantScope,merged,!!older.length),sales=[];
   for(const month of months){
     for(const f of fields)for(const [i,q] of Object.entries(month.quantities[f]))tables[f][i]+=q;
     for(const [i,q] of Object.entries(month.purchaseRubles??{}))purchaseRubles[i]+=q;
-    for(const k of energyFields)energy[k]+=month.energy[k]??0;
     for(const l of month.sales)sales.push({material:l.material,marketId:l.marketId,channel:l.channel,grade:l.grade,reason:l.reason,
       terminal:l.terminal,terminalId:l.terminalId,monthIndex:l.monthIndex,tonnes:l.tonnes,revenue:l.revenue,
       unitPrice:l.revenue/l.tonnes,minPrice:l.minPrice,maxPrice:l.maxPrice,quality:sampleValues(l.sample),
@@ -307,8 +317,6 @@ export function periodReport(world,kind='month',index,scopeId='plant'){
   money.netCash=money.closingCash-money.openingCash;
   money.operatingResult=money.revenue-money.purchases-money.operating;
   money.residual=money.netCash-money.operatingResult+money.construction;
-  energy.netElectricityKWh=energy.electricityKWh-energy.generatedKWh;
-  energy.thermalBasisT=months.reduce((s,m)=>s+(m.thermalBasisT??0),0);
   for(const row of materials){
     const extra=detailedRows.get(row.material);
     if(extra){const {residual,...more}=extra;for(const [k,v] of Object.entries(more))if(!(k in row))row[k]=v;}

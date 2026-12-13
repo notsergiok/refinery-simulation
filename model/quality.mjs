@@ -245,7 +245,16 @@ function changeConversion(id,process,charge,yields,severity) {
   if(!pair)return 0;
   const [heavy,light]=pair,feed=charge[process.primary],ref=materialQuality(feed.material,materials[feed.material].phase);
   const fraction=s=>s.tbpFractions?s.tbpFractions[4]+2*s.tbpFractions[5]:0;
-  const response=.4*(severity-1)-.13*(fraction(feed)-fraction(ref))-.5*(feed.densityKgM3/ref.densityKgM3-1);
+  // A secondary feed changes the conversion response as well as sulfur and
+  // heat input. Only mix the metered hydrocarbon components, not air/water/H2.
+  let heavyFraction=fraction(feed),density=feed.densityKgM3;
+  if(process.feedMix?.length && feed.tph>0){
+    const feeds=process.feedMix.map(({material})=>charge[material]);
+    const mass=sum(feeds.map(s=>s.tph));
+    heavyFraction=sum(feeds.map(s=>s.tph*fraction(s)))/mass;
+    density=mass/sum(feeds.map(s=>s.tph/s.densityKgM3));
+  }
+  const response=.4*(severity-1)-.13*(heavyFraction-fraction(ref))-.5*(density/ref.densityKgM3-1);
   const available=response>=0?yields[heavy]:yields[light],shift=available*clamp(response,-.45,.45);
   yields[heavy]-=shift;yields[light]+=shift;
   return shift;
@@ -297,7 +306,11 @@ function assignSulfur(id,charge,yields,severity,hds) {
       locked[receiver]=captured-dissolved+(receiver==='richAmine'?solventS:0);
     }
   }else if(own(yields,'acidGas')) {
-    if(id==='2.10') {
+    if(id==='2.10'&&charge.richAmine){
+      const captured=sulfurIn*(1-Math.pow(.01,severity));
+      redistribute(yields,'acidGas',captured/H2S_S,['leanAmine']);
+      locked.leanAmine=sulfurIn-captured;
+    }else if(id==='2.10') {
       const captured=sulfurIn*(1-Math.pow(.002,severity));
       redistribute(yields,'acidGas',captured/H2S_S,['fuelGas']);
     }else{

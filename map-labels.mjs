@@ -106,11 +106,32 @@ function wrap(c,value,max) {
   return rows.map(t=>fitText(c,t,max)).filter(Boolean);
 }
 
+function placeZone(c,{group:g,color},view,groupTexts) {
+  const {width,height,screenX,screenY,scale}=view;
+  const left=Math.max(3,screenX(g.x-g.width/2)),right=Math.min(width-3,screenX(g.x+g.width/2));
+  const top=screenY(g.y-g.height/2),size=scale<.24?10:11,bh=size+6;
+  if(top+g.head*scale<0||top+bh>height)return null;
+  const font='650 '+size+'px Inter, system-ui, sans-serif';
+  c.font=font;
+  const max=right-left-12;
+  const label=g.label+(g.ids.size>1?' · '+g.ids.size:'');
+  const rows=[fitText(c,measure(c,label)<=max?label:g.shortLabel,max)];
+  if(!rows[0])return null;
+  const bw=measure(c,rows[0])+12;
+  const y=Math.max(2,top+(g.head*scale-bh)/2);
+  for(const x of [left+(right-left-bw)/2,left,right-bw]){
+    const box=rect(x,y,bw,bh);
+    if(!groupTexts.hit(box))return {box,rows,font,fontSize:size,color,zone:true};
+  }
+  return null;
+}
+
 function placePlot(c,item,view,hard,groupTexts) {
   const {group:g,offline,active}=item,{width,height,scale,screenX,screenY}=view;
   const x0=Math.max(4,screenX(g.x-g.width/2)+3),y0=Math.max(4,screenY(g.y-g.height/2)+3);
   const x1=Math.min(width-4,screenX(g.x+g.width/2)-3),y1=Math.min(height-4,screenY(g.y+g.height/2)-3);
   const w=x1-x0,h=y1-y0;if(w<24||h<13)return null;
+  if(item.zone)return placeZone(c,item,view,groupTexts);
   const full=(offline?'Стоп · ':'')+(g.label || g.type);
   const short=(offline?'Стоп · ':'')+(g.shortLabel || plotNames[g.type] || g.label || g.type);
   const overview=scale<.38,fontSize=overview?11:12;
@@ -226,9 +247,9 @@ export function paintAnnotations(c,layout) {
   for(const t of layout.plots) {
     const [x,y,r,b]=t.box;
     c.fillStyle='#0a1422';c.fillRect(x,y,r-x,b-y);
-    c.strokeStyle='#26384b';c.lineWidth=.7;c.strokeRect(x+.35,y+.35,r-x-.7,b-y-.7);
+    c.strokeStyle=t.zone?t.color:'#26384b';c.lineWidth=.7;c.strokeRect(x+.35,y+.35,r-x-.7,b-y-.7);
     c.fillStyle=t.offline?'#ec9aac':t.color;c.fillRect(x+.4,y+3,2.1,b-y-6);
-    c.fillStyle=t.offline?'#ffbcc1':t.active?'#aff7ff':'#d0deef';c.font=t.font;
+    c.fillStyle=t.zone?t.color:t.offline?'#ffbcc1':t.active?'#aff7ff':'#d0deef';c.font=t.font;
     t.rows.forEach((s,i)=>c.fillText(s,x+7,y+3+(i+.5)*(t.fontSize+2)));
   }
   c.font=streamFont;

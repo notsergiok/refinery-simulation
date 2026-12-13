@@ -490,3 +490,13 @@ export function layoutCandidates(world) {
   }
   return plans;
 }
+
+// An optional third level for a site made up of process blocks and offsite
+// parks. These rectangles are drawing constraints, not nodes in the flowsheet.
+export function arrangeBlocks(blocks,links,options) {
+  const vertices=blocks.slice().sort(byId).map(b=>({...vertex(b.id,b.width,b.height),supply:b.supply,sale:b.sale}));
+  const index=new Map(vertices.map(v=>[v.id,v]));
+  for(const [a,b] of links)join(index.get(a),index.get(b));
+  const field=pack(components(vertices).map(set=>arrange(set,blockSpacing,options)),blockSpacing);
+  return new Map(Array.from(field.points,([v,p])=>[v.id,{x:p.x-field.width/2,y:p.y-field.height/2}]));
+}

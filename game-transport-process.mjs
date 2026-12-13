@@ -4,6 +4,8 @@ import {M} from './scenario-data.mjs';
 import {gameProcessSpec,calculateGameProcess} from './game-process.mjs';
 import {rawQuality,passport,mixedAssay,sameAssay} from './game-transport.mjs';
 
+// The two mass meters share the operating range already used by automatic dosing.
+export const validBlendRatio=value=>Number.isFinite(value)&&value>=.05&&value<=12;
 const working=new WeakMap();
 const identity=new WeakMap();
 function duties(energy) {
@@ -90,13 +92,14 @@ export function refreshProcesses(graph,force=false) {
   for(const op of graph.operations) {
     const mode=op.group?.operatingMode??'normal';
     const samples=inletSamples(op);
-    let ratio=null;
+    let ratio=null,fixed=false;
     if(op.type==='blend'&&op.key==='mixer'){
-      const stock=op.nodes[0].stock;
-      ratio=stock[M.reformate]>1e-8 && stock[M.isomerate]>1e-8
+      const {stock,blendRatio}=op.nodes[0];
+      fixed=validBlendRatio(blendRatio);
+      ratio=fixed?blendRatio:stock[M.reformate]>1e-8 && stock[M.isomerate]>1e-8
         ?Math.max(.05,Math.min(12,stock[M.isomerate]/stock[M.reformate])):op.ratio??null;
     }
-    const ratioStable=ratio===op.ratio || ratio && op.ratio && Math.abs(ratio-op.ratio)<.0001*ratio;
+    const ratioStable=ratio===op.ratio || !fixed && ratio && op.ratio && Math.abs(ratio-op.ratio)<.0001*ratio;
     if(!force && ratioStable && mode===op.mode && op.samples && op.inputSites.every(([i])=>sameAssay(samples[i],op.samples[i],0.00005)))continue;
     op.mode=mode;
     try{

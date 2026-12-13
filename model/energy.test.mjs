@@ -57,8 +57,8 @@ test('electrolyzer accounts for thermoneutral work, direct heating and cooling s
   near(e.fuelMW,0);assert.ok(e.coolingMW>0 && e.directHeatingMW>0);near(e.residualMW,0);
 });
 
-test('all 57 working variants close the first law in each mode and scale linearly at fixed conditions',()=>{
-  assert.equal(Object.keys(processes).length,57);
+test('all 62 working variants close the first law in each mode and scale linearly at fixed conditions',()=>{
+  assert.equal(Object.keys(processes).length,62);
   for(const process of Object.values(processes))for(const m of Object.values(process.modes)){
     const feeds=processCharge(process,{},m,3);
     const outputs=transform(process,feeds,m).outputs;

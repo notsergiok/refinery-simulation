@@ -107,3 +107,24 @@ test('the delayed coker supplies its lighter gas oil cut to the diesel hydrotrea
   assert(w.soldByMaterial[M.sweetDiesel]>10 && w.soldByMaterial[M.cokerHeavy]>15);
   near(totals(w).error,0,1e-6);
 });
+
+test('суточный расчёт проводит тяжёлый газойль FCC через второй порт гидрокрекинга и возвращает регенерированный амин',()=>{
+  const {w,build}=site();
+  for(const m of ['vgo','fccHeavyOil','hydrogen','leanAmine','water','steam'])build('import:'+m);
+  const h=build('card:4.04:cokerGasOil'),r=build('card:2.10:amine');
+  for(const g of [h,r])for(const [i] of GROUP_TYPES[g.type].recipe.outputs)
+    if(i!==M.richAmine)build('dispatch:'+names[i]);
+  const plan=applyProcessRoutes(w);
+  assert(plan.routes.some(p=>p.material===M.fccHeavyOil&&p.inputMaterial===M.cokerHeavy));
+  assert(plan.routes.some(p=>p.material===M.richAmine&&p.to.groupId===r.id));
+  advanceTime(w,86400);
+  const day=periodReport(w,'day',0);
+  const row=m=>day.materials.find(v=>v.material===m);
+  near(row(M.fccHeavyOil).reclassifiedOut,row(M.cokerHeavy).reclassifiedIn,2e-6);
+  assert(row(M.cokerHeavy).consumed>0&&row(M.richAmine).consumed>0);
+  near(row(M.cokerHeavy).consumed*4,row(M.vgo).consumed,2e-6);
+  assert(w.soldByMaterial[M.hydroDiesel]>0&&row(M.acidGas).offsite>0);
+  near(row(M.leanAmine).produced+row(M.acidGas).produced,row(M.richAmine).consumed,2e-6);
+  for(const m of day.materials)near(m.residual,0,2e-6);
+  near(totals(w).error,0,2e-6);
+});

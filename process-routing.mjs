@@ -324,12 +324,14 @@ export function currentPortDuties(world,plan=null,{includeInventory=true}={}){
 }
 export const currentOutletDuties=world=>currentPortDuties(world).outlets;
 
-export function planProcessRoutes(world,groupOrId=null){
+// A commissioning study uses sustained production only and delays external
+// sales until every newly supplied downstream process has had first refusal.
+export function planProcessRoutes(world,groupOrId=null,{includeInventory=true,dispatch=true}={}){
   const selected=lookup(world,groupOrId);
   const routes=[],diverted=new Set(),missingInputs=[];
   const result=status=>({routes,missingInputs,diversions:[...diverted],cost:routes.reduce((s,r)=>s+r.cost,0),status});
   if(groupOrId!=null && (!selected||selected.qualitative||!effectiveGroupOnline(world,selected)))return result('offline');
-  const net=makeNetwork(world),lanes=dieselDispatchLanes(world),inputs=new Map(),candidates=[];
+  const net=makeNetwork(world,includeInventory),lanes=dieselDispatchLanes(world),inputs=new Map(),candidates=[];
   if(selected&&!net.groups.has(selected.id))return result('offline');
   for(const p of net.ports.inputs.values()){
     append(inputs,p.m,p);
@@ -341,6 +343,7 @@ export function planProcessRoutes(world,groupOrId=null){
     const from=a.node,to=b.node,m=a.m,s=from.groupId,d=to.groupId;
     if(s===d || selected && selected.id!==s && selected.id!==d || !lanes.compatible(from,to,m))continue;
     const fromRole=net.sourceRole(from,m),toRole=net.role.get(d);
+    if(!dispatch&&toRole==='dispatch')continue;
     if(fromRole==='buffer'&&toRole==='buffer'||fromRole==='header'&&toRole==='header')continue;
     if(fromRole==='import' && toRole!=='process'){
       if(toRole!=='header' || !(inputs.get(m)||[]).some(p=>net.role.get(p.node.groupId)==='process'))continue;
@@ -483,8 +486,8 @@ export function applyAdvisedRoute(world,groupId,{from,to,i},scope){
   return edge;
 }
 
-export function applyProcessRoutes(world,groupOrId=null){
-  const plan=planProcessRoutes(world,groupOrId),added=[];
+export function applyProcessRoutes(world,groupOrId=null,options){
+  const plan=planProcessRoutes(world,groupOrId,options),added=[];
   if(plan.status!=='ready')return {...plan,added};
   const mark={edges:world.edges.length,nextId:world.nextId,cash:world.cash,construction:world.construction};
   for(const r of plan.routes)

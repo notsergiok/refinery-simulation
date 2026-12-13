@@ -1,0 +1,47 @@
+#investment-dialog { width:1000px; max-width:96vw; max-height:92vh; max-height:92dvh; padding:20px }
+#investment-dialog .iv-top { display:flex; align-items:center; justify-content:space-between; gap:10px }
+#investment-dialog .iv-top form { margin:0 }
+#investment-dialog p { color:var(--muted); font-size:12px; margin:9px 0 }
+#investment-dialog #inv-basis { color:var(--body) }
+#investment-dialog .iv-grid { display:grid; grid-template-columns:minmax(272px,1fr) minmax(0,2fr); gap:16px; margin:14px 0 }
+#investment-dialog .iv-inputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:10px }
+#investment-dialog label { display:flex; flex-direction:column; justify-content:flex-end; gap:4px; color:var(--body); font-size:11px }
+#investment-dialog :is(input,select) { width:100%; min-height:32px; border:1px solid var(--line); background:var(--field); color:var(--ink); border-radius:5px; padding:6px 8px }
+#investment-dialog select { font-size:13px }
+#investment-dialog input { font:13px var(--mono) }
+#investment-dialog input:invalid { border-color:var(--danger) }
+#investment-dialog #inv-status { margin-left:8px; color:var(--body); font-size:11px }
+#investment-dialog .iv-panel { padding:14px; border:1px solid var(--line); border-radius:8px; background:var(--field); align-self:start; min-width:0 }
+#investment-dialog h3 { margin:0 0 11px; color:var(--ink); font-size:14px }
+#investment-dialog .iv-kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+#investment-dialog .iv-kpis div { display:flex; flex-direction:column; gap:3px; justify-content:space-between; font-size:11px; color:var(--muted) }
+#investment-dialog .iv-kpis strong { font:16px var(--mono); color:var(--ink); overflow-wrap:anywhere }
+#investment-dialog #inv-npv { color:var(--good) }
+#investment-dialog #inv-npv.iv-loss { color:var(--danger) }
+#investment-dialog svg { width:100%; display:block; color:var(--accent) }
+#investment-dialog svg text { font:11px var(--mono); fill:var(--muted) }
+#investment-dialog details { border-top:1px solid var(--line); padding:10px 0; margin:0 }
+#investment-dialog summary { color:var(--accent); font-size:13px; line-height:1.5; cursor:pointer; font-weight:600 }
+#investment-dialog a { color:var(--accent); text-underline-offset:2px }
+#investment-dialog .iv-scroll { overflow:auto; max-height:280px; margin-top:10px }
+#investment-dialog table { width:100%; border-spacing:0; white-space:nowrap; color:var(--body); font:12px var(--mono); text-align:right }
+#investment-dialog :is(th,td) { padding:7px 8px; border-bottom:1px solid var(--line-soft) }
+#investment-dialog th { text-align:right; font:12px var(--sans); color:var(--muted) }
+#investment-dialog th:first-child { text-align:left; position:sticky; left:0; background:var(--panel) }
+#investment-dialog thead th { position:sticky; top:0; z-index:1; background:var(--panel-raised) }
+#investment-dialog thead th:first-child { z-index:2; background:var(--panel-raised) }
+#investment-dialog tbody tr:hover td { background:var(--accent-soft) }
+#investment-dialog #inv-cash td:last-child { color:var(--ink) }
+@media (max-width:820px) {
+  #investment-dialog { padding:14px }
+  #investment-dialog .iv-grid { grid-template-columns:minmax(0,1fr) }
+  #investment-dialog .iv-inputs { grid-template-columns:repeat(4,minmax(0,1fr)) }
+}
+@media (max-width:570px) {
+  #investment-dialog h2 { font-size:17px }
+  #investment-dialog .iv-inputs { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #investment-dialog .iv-panel { padding:10px }
+  #investment-dialog .iv-kpis strong { font-size:13px; white-space:normal }
+  #investment-dialog .iv-kpis div { font-size:10px }
+  #investment-dialog svg text { font-size:14px }
+}

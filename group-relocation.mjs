@@ -27,6 +27,12 @@ export function moveGroup(world,id,x,y) {
   if(issue)throw new Error(issue);
   if(x===group.x && y===group.y)return false;
   const next=captureSchemeLayout(world);
+  // Detach from its drawing-only park, so moving one plot cannot extend
+  // a contour across half the site. Undo restores membership with geometry.
+  if(Array.isArray(next.zones)) {
+    next.zones=next.zones.map(z=>({...z,members:z.members.filter(member=>member!==id)})).filter(z=>z.members.length);
+    if(!next.zones.length)delete next.zones;
+  }
   const dx=x-group.x,dy=y-group.y;
   Object.assign(next.groups.find(g=>g.id===id),{x,y});
   next.nodes.forEach((node,i)=>{

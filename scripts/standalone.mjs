@@ -37,10 +37,10 @@ const worker = await build({
   format: 'iife', minify: true, target: 'safari14', charset: 'utf8', write: false,
 })
 
-const [html, css, ledgerCSS, bundle] = await Promise.all([
+const styles = ['style.css','ledger.css','engineering.css','blend-planner.css','investment.css']
+const [html, css, bundle] = await Promise.all([
   readFile(path.join(root, 'index.html'), 'utf8'),
-  readFile(path.join(root, 'style.css'), 'utf8'),
-  readFile(path.join(root, 'ledger.css'), 'utf8'),
+  Promise.all(styles.map(name => readFile(path.join(root, name), 'utf8'))),
   build({
     absWorkingDir: root,
     entryPoints: ['app.mjs'],
@@ -62,15 +62,16 @@ const [html, css, ledgerCSS, bundle] = await Promise.all([
   }),
 ])
 const moduleTag = '<script type="module" src="app.mjs"></script>'
-const styleTag = '<link rel="stylesheet" href="style.css">'
-if (!html.includes(moduleTag) || !html.includes(styleTag) || !html.includes('</body>')) {
+const styleTag = name => '<link rel="stylesheet" href="' + name + '">'
+if (!html.includes(moduleTag) || !styles.every(name => html.includes(styleTag(name))) || !html.includes('</body>')) {
   throw new Error('Проверьте точки входа HTML.')
 }
 
 // The classic script needs the controls and canvas to exist before it runs.
-const result = html.replace(moduleTag, '')
-  .replace(styleTag, () => '<style>' + css + '</style>')
-  .replace('<link rel="stylesheet" href="ledger.css">', () => '<style>' + ledgerCSS + '</style>')
-  .replace('</body>', () => '<script>' + bundle.outputFiles[0].text + '</script>\n</body>')
+let result = html.replace(moduleTag, '')
+for (const [i,name] of styles.entries()) {
+  result = result.replace(styleTag(name), () => '<style>' + css[i] + '</style>')
+}
+result = result.replace('</body>', () => '<script>' + bundle.outputFiles[0].text + '</script>\n</body>')
 await mkdir(path.dirname(output), { recursive: true })
 await writeFile(output, result)

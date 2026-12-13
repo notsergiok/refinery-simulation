@@ -19,7 +19,7 @@ function service(types,required,offered,reason){
 
 service('card:1.01 at elouAt avt column','crude','syncrude',
   'Синтетическая нефть поступает как широкая углеводородная смесь. Перегонка использует кривую выкипания фактической партии.');
-service('card:1.01 card:4.04 card:4.05 card:4.06 card:4.07 card:5.04 card:5.07 card:5.08 card:5.10 card:6.06 card:6.07 elouAt avt','water','deminWater',
+service('card:1.01 card:4.04 card:4.05 card:4.06 card:4.07 card:5.04 card:5.07 card:5.10 card:6.06 card:6.07 elouAt avt','water','deminWater',
   'Деминерализованная вода может использоваться на технологическую подпитку или промывку.');
 service('card:2.09 card:5.05','fuelGas','methane',
   'Метановый природный газ подаётся на топливную сеть горелок. Линия технологического сырья учитывается отдельно.');
@@ -55,6 +55,51 @@ service('card:1.08','vacuumResidue','visResidue',
   'Тяжёлый остаток висбрекинга используется в остаточном топливе. Пригодность смеси зависит от фактических свойств.');
 service('card:1.08 card:4.02 card:4.09','atmosphericResidue','deSulfurResidue',
   'Обессеренный нефтяной остаток используется на позиции остаточного сырья со своей плотностью и серой.');
+
+// Source cards and BREF REF 2015 §§2.5, 2.7, 2.11, 2.13, 2.16, 2.22.
+// Acceptability depends on both the receiving train AND the metered slot.
+// In particular these options never widen the 80 % position to heavy cycle
+// oils. Co-processing requires a genuine second inlet, not a new grade name.
+service('at column','crude','desalted',
+  'Обессоленная нефть уже прошла подготовку. Атмосферная колонна разделяет её по фактической разгонке.');
+service('card:2.01 gasoline','naphtha','naturalGasoline aromaticRaffinate',
+  'Стабильный бензиновый погон очищается перед разделением. Для изомеризации отбирают только лёгкую часть, для риформинга тяжёлую. Проверить конец кипения.');
+service('card:1.06','alkylate','mtbe',
+  'На позиции 10 % бензинового пула вместо алкилата дозируется МТБЭ. Для готовой смеси требуется проверить кислород, давление насыщенных паров и разрешение на применение эфира.');
+service('card:2.04 card:2.05 diesel','distillate','sweetGasOil hydroDiesel',
+  'Дизельный газойль после гидропроцесса можно доочистить при избытке серы. Учитываются фактические сера, плотность и цетановое число партии.');
+service('card:6.02','distillate','hydroDiesel',
+  'Дизельная фракция гидрокрекинга служит нефтяной основой совместной гидрообработки. Подача липидов остаётся отдельной.');
+service('card:2.07:cokerGasOil card:4.04:cokerGasOil card:4.05:cokerGasOil','cokerHeavy','fccHeavyOil',
+  'Тяжёлый каталитический газойль дозируется на вторичный ввод, 20 % шихты совместно с основным газойлем. Необходим контроль азота, ароматических соединений и катализаторной пыли.');
+service('card:4.01:cokerGasOil card:4.04:cokerGasOil card:4.05:cokerGasOil','cokerHeavy','aromaticExtract',
+  'Тяжёлый экстракт масляного производства подмешивается к основному газойлю. Сценарная доля 20 %. Проверить азот, полиароматику и коксуемость.');
+service('card:4.01:cokerGasOil','cokerHeavy','deasphaltedOil',
+  'Деасфальтизат занимает дозируемую часть шихты крекинга, 20 %. Требуется контроль металлов и коксуемости.');
+service('card:4.01:cokerGasOil','fccFeed','vgo',
+  'Прямогонный ВГО составляет основную долю 80 % в смешанном питании FCC. Подача без гидроочистки повышает серу продуктов.');
+service('card:4.04:cokerGasOil card:4.05:cokerGasOil','vgo','fccFeed',
+  'Подготовленный газойль составляет основные 80 % шихты гидрокрекинга. Добавка вторичного газойля поступает на отдельный ввод.');
+service('card:4.04:cokerGasOil card:4.05:cokerGasOil','water','deminWater',
+  'Деминерализованная вода может использоваться для промывки выходящего потока гидрокрекинга.');
+service('card:4.02','vgo','deasphaltedOil aromaticExtract',
+  'Остаточный крекинг сохраняет основную подачу мазута. На 25 % газойлевой позиции допускается совместимый тяжёлый масляный компонент после проверки металлов и коксуемости.');
+service('card:4.06','vacuumResidue','atmosphericResidue deSulfurResidue',
+  'Тяжёлый мазут поступает на гидрокрекинг в кипящем слое. Важны разгонка, содержание металлов и асфальтенов.');
+service('card:4.07 coker','vacuumResidue','atmosphericResidue deSulfurResidue',
+  'Тяжёлый атмосферный остаток можно коксовать без предварительной вакуумной перегонки. Выход кокса зависит от коксуемости сырья.');
+service('card:4.07 coker','vacuumResidue','fccHeavyOil',
+  'Ароматический тяжёлый газойль крекинга пригоден для замедленного коксования после контроля примесей. Марка полученного кокса не гарантируется.');
+service('card:4.09','atmosphericResidue','cokerHeavy fccHeavyOil vgo vacuumResidue',
+  'Термический крекинг принимает тяжёлые газойли и остатки. На конверсию влияют плотность и тяжёлая часть разгонки, на стабильность продукта состав остатка.');
+service('card:4.10','vacuumResidue','atmosphericResidue deSulfurResidue',
+  'Мазут можно подвергать мягкому термическому разложению для снижения вязкости. Разбавитель требуется на отдельном вводе.');
+service('cracker','atmosphericResidue','vacuumResidue deSulfurResidue',
+  'Висбрекинг допускает тяжёлый нефтяной остаток. Требуется контроль стабильности продукта и коксуемости сырья.');
+service('card:1.08','vgo','distillate',
+  'Средний дистиллят используется как жидкий разбавитель остатка. Требуется проверить вязкость, температуру вспышки и совместимость асфальтенов.');
+service('card:5.02','visResidue','sdaPitch',
+  'Асфальт деасфальтизации занимает только долю модификатора остатка. Пенетрация и температура размягчения требуют испытаний.');
 
 export function substituteFeeds(node,inputMaterial){
   return alternatives.get(node?.type)?.get(inputMaterial)?.keys()??[];

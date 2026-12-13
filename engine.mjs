@@ -4,7 +4,7 @@ import {dieselDispatchLanes,dieselService} from './diesel-routing.mjs';
 import {postMoney,availableFunds} from './game-money.mjs';
 import {advanceCampaign,campaignSlice} from './campaign.mjs';
 import {inventoryQuality,rekeyAssay,receiveQuality,mixedAssay,rawQuality,productQuality,passport,supplyQuality,configureSupply} from './game-transport.mjs';
-import {attachProcesses,refreshProcesses,processWork,operatingCase} from './game-transport-process.mjs';
+import {attachProcesses,refreshProcesses,processWork,operatingCase,validBlendRatio} from './game-transport-process.mjs';
 import {gameProcessSpec} from './game-process.mjs';
 import {meterSale,meterReaction,meterOffsite,meterPipe} from './game-transport-sample.mjs';
 import {saleOffer} from './game-transport-market.mjs';
@@ -502,6 +502,14 @@ export function setSourceQuality(world,nodeId,overrides) {
   const result=configureSupply(requireNode(world,nodeId),overrides);
   topology.delete(world);
   return result;
+}
+export function setBlendRatio(world,id,ratio){
+  const mixer=world.nodes.find(n=>n.groupId===id&&n.type==='blend'&&n.key==='mixer');
+  if(!mixer)throw new RangeError('Нет смесителя изомеризата и риформата');
+  if(ratio===null)delete mixer.blendRatio;
+  else if(validBlendRatio(ratio))mixer.blendRatio=ratio;
+  else throw new RangeError('Массовое отношение изомеризата к риформату должно быть от 0,05 до 12.');
+  topology.delete(world);
 }
 export function setProductParkStrategy(world,id,strategy) {
   const result=updateStrategy(world,id,strategy);

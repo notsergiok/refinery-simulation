@@ -34,7 +34,7 @@ export function startSampling(graph) {
 }
 export function meterReaction(n,extent,energy,assays) {
   let r=records.get(n);
-  if(!r){r={extent:0,inputs:{},outputs:{},qualities:{inputs:{},outputs:{}},energy:{}};records.set(n,r);}
+  if(!r){r={extent:0,inputs:{},outputs:{},qualities:{inputs:{},outputs:{}},energy:null};records.set(n,r);}
   r.extent+=extent;
   for(const side of ['inputs','outputs'])
     for(const [m,q] of n.recipe[side]){
@@ -42,7 +42,10 @@ export function meterReaction(n,extent,energy,assays) {
       r[side][m]=(r[side][m]??0)+mass;
       collectAssay(r.qualities[side],m,assays[side][m],mass);
     }
-  if(energy)for(const key in energy)r.energy[key]=(r.energy[key]??0)+extent*energy[key];
+  if(energy){
+    r.energy??={};
+    for(const key in energy)r.energy[key]=(r.energy[key]??0)+extent*energy[key];
+  }
 }
 export function sampledReaction(n) {
   const r=records.get(n);
@@ -51,7 +54,7 @@ export function sampledReaction(n) {
   const assays={};
   for(const side of ['inputs','outputs'])assays[side]=Object.fromEntries(Object.entries(r.qualities[side]).map(([m,row])=>[m,sampleAssay(row)]));
   return {recipe:{...n.recipe,inputs:coeff('inputs'),outputs:coeff('outputs')},assays,
-    energy:Object.fromEntries(Object.entries(r.energy).map(([k,v])=>[k,v/r.extent]))};
+    energy:r.energy&&Object.fromEntries(Object.entries(r.energy).map(([k,v])=>[k,v/r.extent]))};
 }
 export function meterSale(n,m,q,batch,offer) {
   let sales=records.get(n);if(!sales){sales={};records.set(n,sales);}

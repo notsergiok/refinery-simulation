@@ -4,6 +4,7 @@ import { drawMiniature, miniatureFamily } from './map-miniatures.mjs';
 import { GROUP_TYPES } from './plant.mjs';
 import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
 import { layoutPipes } from './pipe-routing.mjs';
+import { offsiteFrames } from './offsite-layout.mjs';
 import { relocationIssue } from './group-relocation.mjs';
 import { createMapLayers, createDetailLayer, MapDamage } from './map-layers.mjs';
 import { createPipeFlows, markUnderpasses } from './map-flow.mjs';
@@ -160,6 +161,7 @@ export function createScene(canvas,world,handlers={}) {
       x0=Math.min(x0,left); y0=Math.min(y0,top);
       x1=Math.max(x1,right); y1=Math.max(y1,bottom);
     }
+    if(!id)for(const z of offsiteFrames(world))include(z.x-z.width/2,z.y-z.height/2,z.x+z.width/2,z.y+z.height/2);
     if (!node && !edge) for (const g of world.groups || []) {
       if (!id || g===group) include(g.x-g.width/2,g.y-g.height/2,g.x+g.width/2,g.y+g.height/2);
     }
@@ -289,6 +291,25 @@ export function createScene(canvas,world,handlers={}) {
     cracker:['#231d23','#654d48','#e6ad80'],tank:['#101b2d','#3d4a68','#a4c8ec'],
     market:['#141d2a','#465366','#c1c9d7'],design:['#171a2c','#4a476a','#c3aff0']
   };
+  // Parks are survey overlays, never selectable substitutes for the actual
+  // process lots. Paint on the cached background beneath all pipe strokes.
+  function drawPark(z) {
+    const x=z.x-z.width/2,y=z.y-z.height/2;
+    ctx.save();
+    ctx.strokeStyle=z.color;ctx.fillStyle=z.color;ctx.lineWidth=1/scale;
+    ctx.globalAlpha=.055;ctx.fillRect(x,y,z.width,z.height);
+    ctx.globalAlpha=.74;
+    ctx.setLineDash([5/scale,4/scale]);ctx.strokeRect(x,y,z.width,z.height);
+    ctx.setLineDash([]);ctx.lineWidth=1.8/scale;
+    const lip=Math.min(14/scale,z.width*.18,z.height*.18);
+    ctx.beginPath();
+    for(const dx of [0,1])for(const dy of [0,1]){
+      const a=x+dx*z.width,b=y+dy*z.height;
+      ctx.moveTo(a+lip*(dx?-1:1),b);ctx.lineTo(a,b);ctx.lineTo(a,b+lip*(dy?-1:1));
+    }
+    ctx.stroke();ctx.restore();
+  }
+
   function drawLot(g,offline) {
     const colors=palette[g.type] || palette.design;
     const left=g.x-g.width/2, top=g.y-g.height/2;
@@ -523,7 +544,8 @@ export function createScene(canvas,world,handlers={}) {
   function makeVisibleScene() {
     const x0=cx-width/(2*scale), x1=2*cx-x0, y0=cy-height/(2*scale), y1=2*cy-y0;
     const groups=world.groups || [],grouped=groups.length>0;
-    const visibleGroups=groups.filter(g=>g.x+g.width/2>=x0 && g.x-g.width/2<=x1 && g.y+g.height/2>=y0 && g.y-g.height/2<=y1);
+    const visible=g=>g.x+g.width/2>=x0 && g.x-g.width/2<=x1 && g.y+g.height/2>=y0 && g.y-g.height/2<=y1;
+    const visibleGroups=groups.filter(visible),parks=offsiteFrames(world).filter(visible);
     const offGroups=new Set(groups.filter(g=>!effectiveGroupOnline(world,g)).map(g=>g.id));
     const offNodes=new Set(world.nodes.filter(n=>n.online===false || offGroups.has(n.groupId)).map(n=>n.id));
     const teaching=new Set(visibleGroups.filter(g=>g.showProcess).map(g=>g.id));
@@ -534,6 +556,7 @@ export function createScene(canvas,world,handlers={}) {
     const project=b=>[screenX(b[0]),screenY(b[1]),screenX(b[2]),screenY(b[3])];
     let closeup=null;
     ctx=base;ctx.setTransform(ratio,0,0,ratio,0,0);grid();worldTransform(ctx,ratio);
+    for(const park of parks)drawPark(park);
     for(const g of visibleGroups) drawLot(g,offGroups.has(g.id));
     for(const edge of world.edges) {
       const r=routes.get(edge.id);
@@ -593,7 +616,9 @@ export function createScene(canvas,world,handlers={}) {
     }
     const controls=[];
     const canvasRect=canvas.getBoundingClientRect();
-    for(const tool of canvas.parentElement.querySelectorAll('.map-tools,.layout-tools,.map-zoom,#map-hint,#fps-readout')) {
+    // A short status chip below the action row only covers its own width.
+    // Keep the area to its left available for the product park label.
+    for(const tool of canvas.parentElement.querySelectorAll('.map-tools,.layout-buttons,#layout-status,#layout-requirement,.map-zoom,#map-hint,#fps-readout')) {
       const r=tool.getBoundingClientRect();
       if(r.width && r.height) controls.push([r.left-canvasRect.left-2,r.top-canvasRect.top-2,
         r.right-canvasRect.left+2,r.bottom-canvasRect.top+2]);
@@ -602,8 +627,12 @@ export function createScene(canvas,world,handlers={}) {
     if(captionBox) {controls.push(project(captionBox));occluders.push(captionBox);occupied(...captionBox);}
     ctx.save();ctx.setTransform(ratio,0,0,ratio,0,0);
     const annotations=layoutAnnotations(ctx,{width,height,scale,screenX,screenY,pipes,obstacles,controls,
-      groups:visibleGroups.map(group=>({group,offline:offGroups.has(group.id),active:group.id===selected || group.id===hover?.group,
-        color:(palette[group.type] || palette.design)[2]}))});
+      groups:[
+        ...parks.map(group=>({group,zone:true,color:group.color})),
+        ...visibleGroups.filter(g=>scale>=.35||!parks.some(p=>p.ids.has(g.id)&&p.ids.size===1)||offGroups.has(g.id)||
+          g.id===selected||g.id===hover?.group).map(group=>({group,offline:offGroups.has(group.id),
+          active:group.id===selected || group.id===hover?.group,color:(palette[group.type] || palette.design)[2]}))
+      ]});
     paintAnnotations(ctx,annotations);
     ctx.restore();
     for(const tag of [...annotations.plots,...annotations.streams]) {
@@ -613,7 +642,7 @@ export function createScene(canvas,world,handlers={}) {
         Math.max(tag.x,tag.fx)+2,Math.max(tag.y,tag.fy)+2);
     }
     stats.streamLabels=annotations.streams.length;stats.visibleStreams=annotations.watched.length;
-    stats.groupLabels=annotations.plots.length;stats.labelLayoutRuns++;
+    stats.offsiteContours=parks.length;stats.groupLabels=annotations.plots.length;stats.labelLayoutRuns++;
     for(const unit of units) {
       const n=unit.node;
       unit.masks=occluders.filter(b=>b[0]<n.x+50 && b[2]>n.x-50 && b[1]<n.y+18 && b[3]>n.y-82);

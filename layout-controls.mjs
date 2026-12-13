@@ -1,9 +1,11 @@
 import {optimizeScheme, applySchemeLayout, captureSchemeLayout, layoutSignature, canOptimizeScheme} from './scheme-optimizer.mjs';
 
+import {canGroupOffsites} from './offsite-layout.mjs';
 import {moveGroup} from './group-relocation.mjs';
 
 export function createLayoutControls(getWorld, refreshMap) {
   const arrange = document.getElementById('arrange-layout');
+  const offsites = document.getElementById('arrange-offsites');
   const cancel = document.getElementById('cancel-layout');
   const undo = document.getElementById('undo-layout');
   const status = document.getElementById('layout-status');
@@ -20,9 +22,15 @@ export function createLayoutControls(getWorld, refreshMap) {
   function updateButtons() {
     const canArrange = canOptimizeScheme(getWorld());
     requirement.hidden = canArrange;
+    if(offsites) {
+      const enabled=canGroupOffsites(getWorld());
+      offsites.disabled=!enabled||!!job;
+      offsites.setAttribute('aria-busy',String(!!job?.offsites));
+      offsites.title=enabled?'Собрать парки, отгрузку и службы по назначению. Потоки останутся раздельными.':'Нужны объект ОЗХ и ещё одна установка или парк';
+    }
     arrange.disabled = !canArrange || !!job;
     arrange.setAttribute('aria-describedby',canArrange ? 'layout-status' : 'layout-requirement');
-    arrange.setAttribute('aria-busy',String(!!job));
+    arrange.setAttribute('aria-busy',String(!!job&&!job.offsites));
     arrange.title = canArrange ? 'Упорядочить установки, аппараты и линии' : 'Для компоновки нужны хотя бы два объекта';
     cancel.hidden = !job;
     undo.hidden = !previous || !!job;
@@ -53,19 +61,22 @@ export function createLayoutControls(getWorld, refreshMap) {
     updateButtons();
   }
 
-  arrange.onclick = async () => {
-    if (arrange.disabled) return;
+  arrange.onclick = ()=>run(false);
+  if(offsites)offsites.onclick = ()=>run(true);
+  async function run(grouping) {
+    if ((grouping?offsites:arrange).disabled) return;
     const world = getWorld();
-    const active = {world, signature:layoutSignature(world), controller:new AbortController()};
+    const active = {world, offsites:grouping, signature:layoutSignature(world), controller:new AbortController()};
     job = active;
     updateButtons();
-    showStatus('Подбор компоновки…');
+    const task=grouping?'Компоновка ОЗХ':'Подбор компоновки';
+    showStatus(task+'…');
     try {
       const result = await optimizeScheme(world, {
-        signal: active.controller.signal,
+        offsites:grouping,signal: active.controller.signal,
         isCancelled: () => job !== active,
         onProgress(done,total) {
-          if (job === active) showStatus('Подбор компоновки · '+done+' из '+total);
+          if (job === active) showStatus(task+' · '+done+' из '+total);
         }
       });
       if (job !== active) return;
@@ -74,14 +85,14 @@ export function createLayoutControls(getWorld, refreshMap) {
         return;
       }
       if (!result) {
-        showStatus('Более удачная компоновка не найдена',true);
+        showStatus(grouping?'Компоновка ОЗХ оставлена без изменений':'Более удачная компоновка не найдена',true);
         return;
       }
       const geometry = captureSchemeLayout(world);
       applySchemeLayout(world,result.layout);
       previous = {world, signature:active.signature, geometry};
       refreshMap(result.routes);
-      showStatus('Пересечения линий · '+result.before.crossings+' → '+result.after.crossings,true);
+      showStatus(grouping?'Контуров ОЗХ · '+result.layout.zones.length+' · линии раздельны':'Пересечения линий · '+result.before.crossings+' → '+result.after.crossings,true);
     } catch (error) {
       if (job === active) showStatus(error.message || 'Ошибка расчёта компоновки',true);
     } finally {
@@ -90,7 +101,7 @@ export function createLayoutControls(getWorld, refreshMap) {
         updateButtons();
       }
     }
-  };
+  }
 
   cancel.onclick = () => {
     cancelJob('Подбор компоновки отменён');

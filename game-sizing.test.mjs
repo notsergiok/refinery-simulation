@@ -31,7 +31,7 @@ function windowTph(world,material,delay=1600,duration=720){
   return (delivered()-before)*3600/duration;
 }
 
-test('all 57 catalogue choices and starter technologies quote capacity, equipment and cost before mutating a site',()=>{
+test('all 62 catalogue choices and starter technologies quote capacity, equipment and cost before mutating a site',()=>{
   const types=[...Object.keys(processes),'avt','at','elouAt','column','cracker','gasoline','blend','diesel','coker'];
   for(const type of types){
     const opt=sizingOptions(type),def=quoteProcessSize(type),smaller=quoteProcessSize(type,.45*opt.defaultTph),larger=quoteProcessSize(type,3.8*opt.defaultTph);

@@ -6,7 +6,7 @@ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} vs ${b}`);
 const total=record=>Object.values(record).reduce((a,b)=>a+b,0);
 
 test('engineering index reproduces the source apparatus and offsite interfaces for every quantitative process',()=>{
-  assert.equal(Object.keys(processes).length,57);
+  assert.equal(Object.keys(processes).length,62);
   assert.equal(Object.keys(offsites).length,114);
   assert.equal(Object.keys(materials).length,118);
   for(const [id,p] of Object.entries(processes)){

@@ -5,7 +5,7 @@ import {postMoney,availableFunds} from './game-money.mjs';
 import {recordProcessing,recordTransaction} from './game-ledger.mjs';
 import {receivedMaterial} from './feed-services.mjs';
 import {rekeyAssay,inventoryQuality,receiveQuality,rawQuality,productQuality,mixedAssay,supplyQuality,passport,changingAssay} from './game-transport.mjs';
-import {processWork} from './game-transport-process.mjs';
+import {processWork,validBlendRatio} from './game-transport-process.mjs';
 import {saleOffer} from './game-transport-market.mjs';
 import {startSampling,sampledSales,sampledReaction,sampledOffsite,sampleAssay} from './game-transport-sample.mjs';
 import {fittedPipeFlows} from './campaign-flow.mjs';
@@ -130,7 +130,9 @@ function profile(net,start,end,prev,period,allowStorage) {
         c.salePrice=total(c.lots.map(l=>l.share*l.offer.pricePerTonne));
       }
       if(c.node?.process==='sink')c.offsiteAssay=sampledOffsite(c.node,c.m)??rawQuality(c.node,c.m);
-      if(c.node?.type==='blend' && c.node.key==='mixer' && c.recipe?.inputs.length===2){
+      if(c.node?.type==='blend' && c.node.key==='mixer' && c.recipe?.inputs.length===2 &&
+          !validBlendRatio(c.node.blendRatio)){
+        // A fixed ratio must keep both quantities in the same extent.
         // A variable-ratio gasoline mixer meters each inlet independently.
         // Tying them to the transient sample ratio makes stationarity
         // algebraically impossible even if that ratio changes by only 1 ppm.

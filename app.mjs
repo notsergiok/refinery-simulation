@@ -1,4 +1,9 @@
 import './browser-compat.mjs';
+import {openStreams} from './stream-explorer.mjs';
+import {openHookup} from './hookup-view.mjs';
+import {openInvestment} from './investment-view.mjs';
+import {openBlendPlanner} from './blend-planner-view.mjs';
+import {setBlendRatio} from './blend-planner.mjs';
 import { TYPES, GROUP_TYPES, MATERIALS, COLORS, createEmptyWorld, createWorld, buildGroup, removeGroup, removeNode, removeEdge, setLoad, setGroupOnline, setNodeOnline, isNodeOnline, effectiveGroupOnline, serviceBlockers, setServiceDependency, fillPercent, setProcessMode, setSourceQuality, inventoryQuality } from './engine.mjs';
 import { apparatusDescription } from './plant.mjs';
 import { scenarioOperation } from './scenario-operations.mjs';
@@ -62,6 +67,10 @@ const sum = numbers => numbers.reduce((a,b) => a+b, 0);
 const amount = (n, unit) => (unit === '₽' ? money : fmt).format(n) + ' ' + unit;
 const pipeNames = {all:'Универсальная линия',gas:'Газопровод',liquid:'Жидкостная линия',heavy:'Линия тяжёлого продукта',solid:'Транспорт твёрдого продукта'};
 const iconPaths = {
+  trend:'M3 3v18h18 M6 15l5-6 4 3 6-8 M16 4h5v5',
+  streams:'M3 6h16 M15 2l4 4-4 4 M21 18H5 M9 14l-4 4 4 4',
+  sample:'M8 3h8 M10 3v7L4 19q-.5 2 2 2h12q2.5 0 2-2l-6-9V3 M7 15h10',
+  zones:'M3 3h7v8H3z M14 3h7v4h-7z M14 11h7v10h-7z M3 15h7v6H3z',
   person:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2c0-7 16-7 16 0v2',
   move:'M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M8 9h8v6H8z',
   outward:'M6 18 18 6M6 6h12v12',
@@ -119,7 +128,7 @@ function unmodifiedExample(site,record){
   // doesn't affect a new run, which always starts with a fresh ledger.
   const expected=prepareDesign(initialWorld(site));
   updateThermalState(expected);
-  const signature=({periodLedger,...design})=>JSON.stringify(design);
+  const signature=({periodLedger,investment,...design})=>JSON.stringify(design);
   return signature(expected)===signature(record.world);
 }
 const saved=await restore(siteById(activeSite));
@@ -200,7 +209,8 @@ function startConnections(group,direct=null){
   construction=false;tool='select';origin=null;scene.setMode(tool);
   $('move-tool').classList.remove('selected');
   $('build-toggle').classList.remove('on');$('build-toggle').setAttribute('aria-pressed','false');
-  $('build-toggle').querySelector('span').textContent='Строительство';$('map-hint').hidden=true;
+  $('build-toggle').setAttribute('aria-label','Добавить объект');
+  $('build-toggle').querySelector('span').textContent='Добавить';$('map-hint').hidden=true;
   selected=group.id;scene.select(selected);wizard={groupId:group.id,direction:'in',direct,firstOpen:true};showInspector(true);renderAside();
 }
 function finishConnections(){wizard=null;renderAside();}
@@ -276,7 +286,8 @@ function setTool(next,moveId=null,requestedCapacity){
 function build(on){
   construction=on;$('build-toggle').classList.toggle('on',on);
   $('build-toggle').setAttribute('aria-pressed',String(on));
-  $('build-toggle').querySelector('span').textContent=on?'Завершить строительство':'Строительство';
+  $('build-toggle').querySelector('span').textContent=on?'Готово':'Добавить';
+  $('build-toggle').setAttribute('aria-label',on?'Завершить добавление':'Добавить объект');
   if(on){setView('scheme');showInspector(true);}
   setTool('select');
 }
@@ -469,7 +480,7 @@ function serviceControl(object,group=null){
   const owner=group || object;
   const blockers=group || world.groups.includes(object)?serviceBlockers(world,owner):[];
   const active=online && (group?effectiveGroupOnline(world,group):!world.groups.includes(object) || effectiveGroupOnline(world,object));
-  const status=blockers.length?'Остановлено обслуживанием':group?.online===false?'Установка остановлена':online?'В работе':'Выведено из работы';
+  const status=blockers.length?'Остановлено обслуживанием':group?.online===false?'Установка остановлена':online?'Включено':'Выведено из работы';
   const reason=blockers.length?'<p class="quiet service-reason">Недоступно обслуживание · '+escapeText(blockers.map(g=>g.label+' ('+g.id+')').join(', '))+'</p>':'';
   return '<div class="service-state '+(active?'':'off')+'"><span>'+status+'</span><button data-service aria-pressed="'+(!online)+'">'+(online?'Вывести из работы':'Ввести в работу')+'</button></div>'+reason;
 }
@@ -550,6 +561,14 @@ function attachAdvisor(panel,group=null) {
   host.className='advisor-section';host.id='game-advisor';
   const anchor=panel.querySelector('#connection-title,.build-global,[data-feed-node]')??panel.querySelector('.group-actions,.identity');
   if(anchor)anchor.after(host);else panel.prepend(host);
+  if(group && !group.qualitative){
+    const check=document.createElement('button');
+    check.className='check-hookup';check.dataset.hookup=group.id;
+    check.setAttribute('aria-haspopup','dialog');
+    check.textContent='Проверить обвязку и пуск';
+    check.onclick=()=>hookup(group.id);
+    host.before(check);
+  }
   mountGameAdvisor(host,world,{
     groupId:group?.id??null,
     measurements:()=>study.view,
@@ -615,7 +634,7 @@ $('open-intake').onclick=()=>{
 function renderAside(){
   boundariesNav();
   const panel=$('inspector');
-  $('aside-title').textContent=construction?'Строительство':'Инспектор';
+  $('aside-title').textContent=construction?'Каталог объектов':'Инспектор';
   const n=world.nodes.find(o=>o.id===selected),e=world.edges.find(o=>o.id===selected);
   const g=world.groups.find(o=>o.id===selected);
   preview.clear();
@@ -863,7 +882,8 @@ async function openSite(id,{preserveCurrent=true}={}){
   construction=false;tool='select';buildCapacity=undefined;origin=wizard=removeId=null;
   buildMenu.selectCategory('process');animationClock=0;
   $('build-toggle').classList.remove('on');$('build-toggle').setAttribute('aria-pressed','false');
-  $('build-toggle').querySelector('span').textContent='Строительство';
+  $('build-toggle').setAttribute('aria-label','Добавить объект');
+  $('build-toggle').querySelector('span').textContent='Добавить';
   $('move-tool').classList.remove('selected');
   $('map-hint').hidden=true;$('select-tool').classList.add('selected');$('pan-tool').classList.remove('selected');
   delete $('installation-select').dataset.revision;
@@ -959,6 +979,64 @@ window.addEventListener('storage',async event=>{
 $('empty-build').onclick=()=>{buildMenu.selectCategory('storage');build(true);};
 $('inspect-toggle').onclick=()=>{showInspector($('workspace').classList.contains('inspector-hidden'));save();};
 $('close-inspector').onclick=()=>{showInspector(false);save();};
+function selectedUnit(){
+  return world.groups.find(g=>g.id===selected)?.id??objectById(selected)?.groupId??null;
+}
+function pauseStudy(){
+  if(study.playing)study.toggle();
+}
+function hookup(id){
+  pauseStudy();arrangement.cancel();
+  openHookup($('hookup-dialog'),world,id,{
+    openDialog,
+    onBuild:()=>build(true),
+    onManual:group=>{setView('scheme');startConnections(group);},
+    onApplied(result){
+      setView('scheme');
+      if(construction)build(false);
+      setTool('select');pick(result.groupId??null);
+      changedScene();save();updateReadouts();scene.fit();
+      if(result.groupId)showInspector(true);
+      toast('Объектов добавлено · '+result.addedGroups.length+'  /  Линий · '+result.addedEdges.length+
+        (result.issues.length?'  /  Осталось ограничений · '+result.issues.length:''));
+    }
+  });
+}
+$('open-hookup').onclick=()=>hookup(null);
+$('open-streams').onclick=()=>{
+  pauseStudy();
+  const object=objectById(selected);
+  const m=object?.materials?.[0]??object?.outputs?.[0]??object?.inputs?.[0];
+  openStreams($('streams-dialog'),world,{
+    openDialog,material:m,onBuild:chooseBuild,
+    onInspect:id=>{
+      setView('scheme');if(construction)build(false);
+      setTool('select');showInspector(true);focusObject(id);
+    },
+    onConnect:line=>{
+      setView('scheme');
+      startConnections(objectById(line.to.groupId),{from:line.from,to:line.to,kind:line.kind,material:line.material,planned:'site'});
+    }
+  });
+};
+$('open-blends').onclick=()=>{
+  pauseStudy();
+  openBlendPlanner($('blend-dialog'),study.view,{
+    openDialog,groupId:selectedUnit(),
+    onStrategy:(id,strategy)=>guard(()=>{
+      changeParkStrategy(world,objectById(id),strategy);
+      renderAside();toast('Стратегия отгрузки ДТ изменена');
+    }),
+    onRatio:(id,ratio)=>guard(()=>{
+      setBlendRatio(world,id,ratio);renderAside();
+      toast(ratio==null?'Автоматическое дозирование бензина':'Дозирование бензина изменено');
+    })
+  });
+};
+$('open-investment').onclick=()=>{
+  pauseStudy();
+  openInvestment(study,openDialog,{settings:world.investment,onSave:settings=>{world.investment=settings;return save();}});
+};
 $('open-advisor').onclick=()=>{
   build(true);
   const details=$('game-advisor')?.querySelector('details');

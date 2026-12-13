@@ -114,11 +114,24 @@ function sizeFor(spec,available){
   }
   return capacity+EPS>=size.installedTph*spec.modes.normal.minLoad?size:null;
 }
-function candidate(world,group,spec,ports){
+function candidate(world,group,spec,ports,targets){
   const type=spec.id,primary=M[spec.primary],inputKeys=Object.keys(spec.inputs).map(m=>M[m]);
   const sources=ports.filter(p=>intakeMaterial({type},p.material,inputKeys)===primary);
   if(!sources.some(p=>scope(p.node,group)))return null;
-  const size=sizeFor(spec,sum(sources.map(p=>p.reclaimable))*HOUR/spec.inputs[spec.primary]);
+  const primarySupply=sum(sources.map(p=>p.reclaimable))*HOUR/spec.inputs[spec.primary];
+  let size=sizeFor(spec,primarySupply);
+  if(targets&&size){
+    // Size an on-site supplier to the missing duty, allowing for the minimum
+    // process load. Several coproduct needs can be met by the same charge.
+    const byGrade=new Map();
+    for(const t of targets)byGrade.set(t.material,(byGrade.get(t.material)??0)+t.requiredTph);
+    const request=Math.max(...Array.from(byGrade,([m,q])=>q/spec.outputs[gameMaterialKey(m)]));
+    if(request>0&&request<size.capacityTph){
+      const q=Math.max(.001,request);
+      const minimum=quoteProcessSize(type,q).installedTph*spec.modes.normal.minLoad;
+      size=sizeFor(spec,Math.min(size.capacityTph,Math.max(q,minimum)));
+    }
+  }
   if(!size||size.cost>availableFunds(world))return null;
   const {cost,capacityTph}=size;
   const routes=trialRoutes(world,type,capacityTph),incoming=routes.filter(r=>r.inputMaterial===primary);
@@ -159,7 +172,7 @@ function candidate(world,group,spec,ports){
     sourceMaterial:incoming.find(r=>scope(r.from,group)).material};
 }
 
-export function newProcesses(world,group,duties){
+export function newProcesses(world,group,duties,eligible=null){
   const present=new Set(world.groups.map(g=>g.type));
   for(const n of world.nodes)if(n.recipe)present.add(gameProcessSpec(n.type,n.key)?.id);
   const steady=currentPortDuties(world,null,{includeInventory:false});
@@ -167,7 +180,7 @@ export function newProcesses(world,group,duties){
   const ports=steady.outlets.map(p=>({...p,reclaimable:Math.min(p.reclaimable,reserved.get(keyOf(p))?.reclaimable??0)}))
     .filter(p=>p.reclaimable>EPS);
   if(!ports.some(p=>scope(p.node,group)))return [];
-  return Object.values(processes).filter(spec=>GROUP_TYPES[spec.id]&&!present.has(spec.id))
-    .map(spec=>candidate(world,group,spec,ports)).filter(Boolean)
+  return Object.values(processes).filter(spec=>GROUP_TYPES[spec.id]&&!present.has(spec.id)&&(!eligible||eligible.has(spec.id)))
+    .map(spec=>candidate(world,group,spec,ports,eligible?.get(spec.id))).filter(Boolean)
     .sort((a,b)=>a.missing-b.missing||b.action.capacityTph-a.action.capacityTph||a.action.type.localeCompare(b.action.type));
 }

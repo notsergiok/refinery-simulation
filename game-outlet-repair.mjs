@@ -66,14 +66,14 @@ function siteGraph(world){
 
 // Single equipment nodes from older/custom flowsheets have no group. Give
 // each its own analysis boundary, leaving its actual endpoints unchanged.
-function installedDuties(world){
+function installedDuties(world,options){
   const single=world.nodes.filter(n=>!n.groupId);
-  if(!single.length)return currentPortDuties(world);
+  if(!single.length)return currentPortDuties(world,null,options);
   const actual=new Map(single.map(n=>[n.id,n]));
   const units=single.map(n=>({id:'@'+n.id,type:'single',online:n.online!==false}));
   const scenario={...world,groups:[...world.groups,...units],
     nodes:world.nodes.map(n=>n.groupId?n:{...n,groupId:'@'+n.id,type:'single'})};
-  const result=currentPortDuties(scenario);
+  const result=currentPortDuties(scenario,null,options);
   for(const records of [result.inlets,result.outlets])for(const r of records)r.node=actual.get(r.node.id)??r.node;
   return result;
 }
@@ -87,31 +87,32 @@ function constructionSite(world){
     serviceDependencies:[...(world.serviceDependencies??[])]};
 }
 
-function freePosition(site,from,spec){
+// Search in mirrored coordinates for new feed modules on the upstream side.
+export function terminalPosition(site,from,spec,direction=1){
   const gap=54,blocks=[...site.groups,...site.nodes.filter(n=>!n.groupId).map(n=>({...n,width:100,height:96}))];
-  const clear=(x,y)=>blocks.every(b=>Math.abs(b.x-x)*2>=b.width+spec.width+2*gap||
+  const clear=(x,y)=>blocks.every(b=>Math.abs(direction*b.x-x)*2>=b.width+spec.width+2*gap||
     Math.abs(b.y-y)*2>=b.height+spec.height+2*gap);
   const g=site.groups.find(g=>g.id===from.groupId)??from;
   const dx=spec.width+gap,dy=spec.height+gap;
-  const x0=g.x+(g.width??100)/2+dx/2+gap/2,y0=from.y;
+  const x0=direction*g.x+(g.width??100)/2+dx/2+gap/2,y0=from.y;
   // Prefer the downstream side, then expand in rings. A finite site always
   // has a free position beyond its eastern boundary.
-  const last=Math.max(x0,...blocks.map(b=>b.x+b.width/2+spec.width/2+gap));
+  const last=Math.max(x0,...blocks.map(b=>direction*b.x+b.width/2+spec.width/2+gap));
   for(let r=0;x0+r*dx<=last+dx;r++){
     const points=[];
     for(let j=-r;j<=r;j++)for(const i of (Math.abs(j)===r?Array.from({length:r+1},(_,k)=>k):[r]))
       points.push([x0+i*dx,y0+j*dy]);
-    points.sort((a,b)=>Math.hypot(a[0]-from.x,a[1]-from.y)-Math.hypot(b[0]-from.x,b[1]-from.y)||a[1]-b[1]);
-    for(const [x,y] of points)if(clear(x,y))return {x,y};
+    points.sort((a,b)=>Math.hypot(direction*a[0]-from.x,a[1]-from.y)-Math.hypot(direction*b[0]-from.x,b[1]-from.y)||a[1]-b[1]);
+    for(const [x,y] of points)if(clear(x,y))return {x:direction*x,y};
   }
-  return {x:last,y:y0};
+  return {x:direction*last,y:y0};
 }
 
 function report(){
   return {status:'none',cost:0,issues:[],other:[],actions:[],builds:[],routes:[],addedGroups:[],addedEdges:[]};
 }
 
-function inspect(world,selected){
+function inspect(world,selected,study){
   const result=report(),graph=siteGraph(world),scope=typeof selected==='string'?selected:selected?.id;
   const seenNotes=new Set();
   function note(groupId,code,detail,nodeId=null,material=null){
@@ -119,7 +120,7 @@ function inspect(world,selected){
     if(!seenNotes.has(k)){seenNotes.add(k);result.other.push({groupId,nodeId,material,code,detail});}
   }
   if(scope&&!graph.groups.has(scope)&&!graph.nodes.has(scope)){note(scope,'missing','Блок отсутствует на площадке.');return result;}
-  const {inlets,outlets}=installedDuties(world);
+  const {inlets,outlets}=installedDuties(world,study);
   const scopePaths=new Set();
   if(scope)for(const p of outlets.filter(p=>p.node.groupId===scope||p.node.id===scope)){
     for(const k of graph.trace(p.node,p.material).seen)scopePaths.add(k);
@@ -169,7 +170,7 @@ function inspect(world,selected){
   }
   function addTerminal(from,m){
     const type='dispatch:'+names[m],spec=GROUP_TYPES[type];
-    const {x,y}=freePosition(site,from,spec),g=buildGroup(site,type,x,y);
+    const {x,y}=terminalPosition(site,from,spec),g=buildGroup(site,type,x,y);
     const units=site.nodes.slice(-spec.units.length),node=units.find(n=>portMaterials(n,'inputs').includes(m));
     const a={kind:'build',type,x,y,groupId:g.id,material:m,cost:spec.cost,label:spec.label,service:spec.reference,
       bufferTonnes:node.capacity,capacityTph:spec.nominalRate*3600};
@@ -192,7 +193,7 @@ function inspect(world,selected){
       const suppliers=origins.purchases.map(n=>n.id).sort(),signature=suppliers.join('|');
       if(!unsubsidized.has(signature)){
         const scenario={...world,nodes:world.nodes.map(n=>suppliers.includes(n.id)?{...n,online:false}:n)};
-        unsubsidized.set(signature,new Map(installedDuties(scenario).outlets.map(o=>[key(o.node.id,o.material),o.free])));
+        unsubsidized.set(signature,new Map(installedDuties(scenario,study).outlets.map(o=>[key(o.node.id,o.material),o.free])));
       }
       gap=Math.min(gap,unsubsidized.get(signature).get(key(node.id,m))??0);
       if(gap<=EPS)continue;
@@ -278,7 +279,7 @@ function inspect(world,selected){
   return result;
 }
 
-export function planOutletRepair(world,groupOrId=null){return inspect(world,groupOrId);}
+export function planOutletRepair(world,groupOrId=null,options){return inspect(world,groupOrId,options);}
 export function applyOutletRepair(world,groupOrId=null){
   const plan=inspect(world,groupOrId);
   if(plan.status!=='ready')return plan;

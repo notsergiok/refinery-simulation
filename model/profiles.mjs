@@ -136,3 +136,20 @@ export const profiles = {
     source:'Оценочная потребность регенерации растворителя, исключая явное чувствительное тепло. Подводимый пар учитывается энергетическим балансом по входу и конденсату.',
   }),
 };
+
+// Utilities of these three trains are quoted per tonne of hydrocarbon
+// charge. The solver advances one tonne of primary feed at a time.
+for(const id of ['4.01','4.04','4.05']){
+  const base=profiles[id],utilities={...base.utilities};
+  for(const key of ['electricityKWhPerT','netElectricityKWhPerT','reactionKJPerKg'])
+    utilities[key]/=.8;
+  utilities.source+=' Для шихты 80/20 нормы пересчитаны на 1 т основного сырья и 0,25 т добавки.';
+  profiles[id+':cokerGasOil']={...base,utilities};
+}
+
+// At unchanged isobutane throughput the same mass of butenes reacts.
+profiles['3.05:raffinate']={...profiles['3.05'],location:'Сернокислотный контактор алкилирования рафината МТБЭ'};
+
+profiles['2.10:amine']=operating('extract','Куб регенератора насыщенного амина',[110,120,125],[1.6,1.9,2.2],3,75,{
+  source:'Сценарий по секции регенерации 2.10. Тепло десорбции 75 кДж/кг раствора при 3,1 % серы и извлечении 99 %, пересчёт по фактическому H₂S. Пар и конденсат учтены отдельно.',
+});
