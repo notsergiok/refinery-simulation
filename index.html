@@ -85,6 +85,7 @@
     <section id="workspace">
       <div class="panel map-panel">
         <div class="map-nav"><div class="map-location"><button id="workspace-menu" title="Выбрать площадку" aria-label="Выбрать площадку" aria-haspopup="dialog">Площадки ▾</button><select id="installation-select" aria-label="Перейти к установке"></select></div><span class="subtle mono" id="map-count"></span>
+          <button id="open-tour" aria-label="3D-тур по НПЗ" aria-haspopup="dialog" title="3D-тур по НПЗ"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6" aria-hidden="true"><path d="M12 2 22 7.5v10L12 23 2 17.5v-10zM2 7.5 12 13l10-5.5M12 13v10M7 5l10 5.5"/></svg><span>3D-тур</span></button>
           <button id="open-intake" title="Настроить мощность и сорт нефти"><i data-icon="settings"></i><span>Приём нефти</span><strong id="intake-limit"></strong></button>
           <button id="repair-outlets" hidden><i data-icon="output"></i><span>Добавить отгрузку</span></button><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i><span>Инспектор</span></button></div>
         <div class="map-area">
@@ -202,6 +203,37 @@
   </dialog>
   <dialog id="hookup-dialog" class="engineering-window" aria-labelledby="hookup-title"></dialog>
   <dialog id="streams-dialog" class="engineering-window" aria-labelledby="streams-title"></dialog>
+  <dialog id="tour-dialog" aria-label="3D-тур по заводу">
+    <div class="tour-frame">
+      <div class="tour-head">
+        <form method="dialog"><button id="tour-close" aria-label="Вернуться к схеме" title="Вернуться к схеме" value="close"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M9 4 3 10l6 6M3 10h14"/></svg>Схема</button></form>
+        <div class="tour-brand"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6" aria-hidden="true"><path d="M12 2 22 7.5v10L12 23 2 17.5v-10zM2 7.5 12 13l10-5.5M12 13v10M7 5l10 5.5"/></svg> 3D-тур</div><span id="tour-title"></span>
+        <button id="tour-labels" aria-pressed="true" title="Показать или скрыть названия установок">Подписи</button>
+        <button id="tour-utility" aria-pressed="true" title="Показать или скрыть вспомогательные потоки">ОЗХ</button>
+      </div>
+      <div class="tour-stage">
+        <canvas id="tour-canvas" tabindex="0" aria-label="Объёмный вид НПЗ. Сдвигайте одним пальцем, меняйте масштаб двумя. Выберите аппарат или линию."></canvas>
+        <p id="tour-note" hidden>Площадка пуста. Добавьте установку на схеме, чтобы увидеть её в туре.</p>
+        <div id="tour-detail" hidden>
+          <div aria-live="polite"><strong id="tour-name"></strong><span id="tour-source"></span></div>
+          <button id="tour-lane" title="Выбрать следующую трубу на этой эстакаде" hidden></button>
+          <button id="tour-locate" title="Вернуться к выбранному объекту и открыть инспектор">На схеме ↗</button>
+          <button id="tour-dismiss" aria-label="Скрыть сведения">×</button>
+        </div>
+        <div class="tour-zoom">
+          <button id="tour-zoom-out" aria-label="Отдалить">−</button><output id="tour-zoom-value"></output><button id="tour-zoom-in" aria-label="Приблизить">+</button>
+          <button id="tour-fit" aria-label="Вписать весь завод" title="Вписать весь завод"><i data-icon="fit"></i></button>
+        </div>
+      </div>
+      <div class="tour-foot">
+        <button id="tour-prev" aria-label="Предыдущая установка">‹</button>
+        <select id="tour-destination" aria-label="Перейти к установке"></select>
+        <button id="tour-next" aria-label="Следующая установка">›</button>
+        <span id="tour-ordinal"></span>
+        <span class="tour-hint">Выберите аппарат или трубопровод на площадке</span>
+      </div>
+    </div>
+  </dialog>
   <dialog id="blend-dialog" aria-labelledby="blend-title"></dialog>
   <dialog id="investment-dialog" aria-labelledby="investment-title"></dialog>
   <dialog id="assay-dialog" role="dialog" aria-modal="true" aria-labelledby="assay-title"></dialog>
@@ -221,6 +253,7 @@
     <h2>Управление</h2><dl>
       <dt>Площадки</dt><dd>В меню слева над схемой доступны два НПЗ на Urals и расчётном аналоге конденсата Eagle Ford. Чтобы сравнить режимы, нажмите «Добавить площадку» и выберите нужную начальную схему. Создастся отдельный проект. Удаление личной копии примера возвращает исходную схему в меню.</dd>
       <dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd>
+      <dt>3D-тур</dt><dd>Откройте вид завода кнопкой с кубом над схемой. Перемещайтесь жестами, стрелками или через список установок. Нажатие на аппарат или линию покажет сведения и позволит вернуться к этому объекту на схеме. Опоры эстакад могут быть общими для нескольких труб. Соседние потоки остаются раздельными. Кнопка «Эстакада» переключает трубы на общем участке.</dd>
       <dt>Навигация</dt><dd>Сдвигайте схему или диаграмму Санки одним пальцем. Разведите два пальца, чтобы приблизить участок, или сведите их, чтобы отдалить. Масштаб также меняется колесом мыши и кнопками + и −. При приближении видны названия установок и потоки у труб.</dd>
       <dt>П.Р. — Пусть работает!</dt><dd id="pr-help">Нажмите «П.Р.» справа внизу схемы. Симулятор соединит совместимые установки, подберёт недостающие процессы и добавит объекты от приёма сырья до отгрузки. Итог исчезнет через 8 секунд. Открыть его повторно можно кнопкой рядом с «П.Р.». До следующего изменения схемы или смены площадки можно нажать «Отменить П.Р.».</dd>
       <dt>Обвязка</dt><dd>Проверьте всю схему или одну установку. Мастер показывает подачу по входам, необходимые линии, внешние поставки и отгрузку. Перед применением проверьте новые объекты и предупреждения. Кнопка «ОЗХ» слева скрывает или показывает вспомогательные потоки без изменения расчёта. Команда «Собрать ОЗХ» группирует хозяйства на чертеже, сохраняя отдельные потоки.</dd>

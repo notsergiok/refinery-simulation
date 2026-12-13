@@ -928,6 +928,8 @@ export function createScene(canvas,world,handlers={}) {
   updateSize();
   return {
     draw,invalidate,setRenderBudget,setUtilitiesVisible,isObjectVisible,
+    // Reuse the current centre lines, including optimized layouts.
+    pipeRoutes(){updateRoutes();return allRoutes;},
     getRenderStats() {return {...stats,compact:layers.compact,pixelRatio:ratio,flowPixelRatio:dynamicRatio,selectedPixelRatio:detailLayer.ratio};},
     replaceSnapshot(nextWorld) {
       // A forecast can replace all model objects while the operator is panning

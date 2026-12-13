@@ -51,6 +51,7 @@ import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
 import { setHeaderPriority } from './engine.mjs';
 import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, referenceSites, referenceFor, withReference, isArchivedReference, latestReference, withUpgrade } from './site-directory.mjs';
 import {copyDesign} from './annual-study.mjs';
+import {openTour} from './tour-view.mjs';
 import {mountDiesel} from './diesel-view.mjs';
 import {installSeasonalReserve} from './reference-season.mjs';
 import {createReferenceWorld} from './reference-refinery.mjs';
@@ -1430,6 +1431,26 @@ $('move-tool').onclick=()=>{
   setTool(tool==='move'?'select':'move');
 };
 $('build-toggle').onclick=()=>build(!construction);
+const tourDialog=$('tour-dialog');
+$('open-tour').onclick=()=>{
+  if(commissioning){toast('Дождитесь окончания обвязки П.Р.');return;}
+  arrangement.cancel();
+  pauseStudy();
+  openTour(tourDialog,study.view,scene.pipeRoutes(),{
+    openDialog,initial:selectedUnit(),title:siteById(activeSite).label,
+    utilities:utilityButton.getAttribute('aria-pressed')==='true',
+    onClose(id){
+      lastClock=performance.now();resetSamples();resetFps();
+      if(id&&objectById(id)){
+        if(construction)build(false);
+        setTool('select');
+        if(!scene.isObjectVisible(id))utilityButton.click();
+        showInspector(true);focusObject(id);
+      }
+      invalidateMap();
+    }
+  });
+};
 $('zoom-in').onclick=()=>scene.zoomBy(1.25);
 $('zoom-out').onclick=()=>scene.zoomBy(1/1.25);
 $('fit').onclick=()=>scene.fit();
@@ -1522,7 +1543,7 @@ window.addEventListener('pageshow',event=>{if(event.persisted && suspended)resum
 document.addEventListener('visibilitychange',()=>document.hidden?suspendClock():resumeClock());
 function frame(now){
   frameId=null;
-  if(suspended || document.hidden)return;
+  if(suspended || document.hidden || tourDialog.hasAttribute('open'))return;
   const begin=performance.now();
   settleClock(now);
   if(view!=='scheme')return;
