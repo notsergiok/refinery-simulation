@@ -25,6 +25,37 @@ export function yearBoundary(run){
     approx:run.approx,measured:run.measured};
 }
 
+// Keep only totals in the multi-site index. The private detail retains the
+// metered fuel dispatch in fuel.actual and one recipe per annual product.
+export function gateStudy(run,policy){
+  const {gate,fuel,money}=run;
+  const actual=fuel.actual,t=actual?.totals;
+  const fail=reason=>{throw Error('Годовой расчёт '+run.id+' · '+reason);};
+  if(!t||gate?.days!==360||actual.mode!==policy.mode||gate.poolsEnabled!==policy.pools)
+    fail('неполный период или другая политика отгрузки');
+  if(!(Math.abs(t.residualKWh)<1&&Math.abs(t.heatResidualKWh)<1&&
+    Math.abs(gate.soldBeforeT-t.divertedT-run.sold*1000)<.01&&
+    Math.abs(t.ownFuelT-t.offsiteUsedT-t.divertedT)<.01))
+    fail('расходится баланс топлива или отгрузки');
+  const poolT={gasoline:0,diesel:0,kerosene:0,fuelOil:0};
+  const pools=gate.pools.map(({pool,material,standard,tonnes,deltaRubles,inputs})=>{
+    if(!Object.hasOwn(poolT,pool)||!(tonnes>0&&Math.abs(tonnes-sum(inputs,r=>r.tonnes))<.01))
+      fail('расходится баланс смешения');
+    poolT[pool]+=tonnes;
+    const byMaterial=new Map();
+    for(const x of inputs)byMaterial.set(x.material,(byMaterial.get(x.material)??0)+x.tonnes);
+    return {pool,material,standard,tonnes,deltaRubles,inputs:[...byMaterial].map(([material,tonnes])=>({material,tonnes}))};
+  });
+  const poolGainRubles=sum(pools,p=>p.deltaRubles);
+  if(!(Math.abs(money?.residual)<1&&Math.abs(gate.revenueDeltaRubles+t.lostRevenueRubles-poolGainRubles)<1))
+    fail('расходится денежный баланс');
+  const dispatch={mode:actual.mode,ownPct:t.ownFuelLossPct,grossPct:t.grossFuelLossPct,
+    ownFuelT:t.ownFuelLossT-fuel.lossT,externalFuelT:t.grossFuelLossT-t.ownFuelLossT,
+    lossT:fuel.lossT,divertedT:t.divertedT,poolT,poolGainRubles};
+  const {utilities,...details}=gate;
+  return {dispatch,gate:{...details,pools}};
+}
+
 export function operatingStudy(world,simulation,baseline){
   const {run,repair,groups}=simulation;
   const original=yearBoundary(baseline),actual=yearBoundary(run);

@@ -1,9 +1,13 @@
 // The economic calendar shares the game's 30-day month. Records belong to
 // [opening, closing). World inventories and cash are measured independently of
 // the transaction journal so a failed account shows up as a residual.
+import {usesFuelDispatch} from './site-policy.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
 import {recordFuelSale,mergeFuelSales} from './game-fuel-classes.mjs';
 import {recordEnergy,reportEnergy,mergeEnergyByProcess} from './game-energy-ledger.mjs';
+import {activeGate,settleGate} from './site-gate.mjs';
+import {mergeGate} from './gate-history.mjs';
+import {operatingPrice,netUtilityPrices} from './project-prices.mjs';
 import {inventoryQuality} from './game-transport.mjs';
 
 import {DAY_SECONDS,PERIOD_SECONDS,createCalendar,rotateCalendar,calendarPeriods,calendarSlice} from './game-history-archive.mjs';
@@ -82,6 +86,7 @@ function newPlantData(){
 function newData(){return {plant:newPlantData(),scope:createScopeBucket(),energyByProcess:{}};}
 function snapshot(world,book){return {plant:capture(world),scope:captureScopes(world,book.scopes)};}
 function mergePlant(dst,src,legacyMonth){
+  if(src.gate)dst.gate=mergeGate(dst.gate,src.gate);
   for(const field of fields)for(const [i,t] of Object.entries(src.quantities[field]))credit(dst.quantities[field],i,t);
   for(const [i,t] of Object.entries(src.purchaseRubles??{}))credit(dst.purchaseRubles,i,t);
   for(const [k,v] of Object.entries(src.energy))credit(dst.energy,k,v);
@@ -139,7 +144,9 @@ function initialize(world,legacy){
     const last=book.legacyMonths.at(-1);
     if(last&&!last.closing){last.closing=capture(world);last.end=world.time;}
   }
-  book.calendar=createCalendar(world.time,snapshot(world,book),newData);
+  const opening=snapshot(world,book);
+  book.calendar=createCalendar(world.time,opening,newData);
+  if(activeGate(world))book.calendar.open.day.data.plant.startStock=opening.plant.stock;
   world.periodLedger=book;archiveAdapter(world,book);return book.calendar.open.day.data;
 }
 export function resetLedger(world){return initialize(world,null);}
@@ -159,7 +166,15 @@ export function beginLedger(world){
   }
   const cal=book.calendar,now=Math.floor(world.time/DAY_SECONDS);
   if(now<cal.open.day.index)return resetLedger(world);
-  if(cal.open.day.index!==now)rotateCalendar(cal,world.time,snapshot(world,book),newData,mergeData);
+  if(cal.open.day.index!==now){
+    const enabled=activeGate(world),day=cal.open.day.data;
+    if(enabled)settleGate(world,book.scopes,day,recordTransaction,sampleValues);
+    delete day.plant.startStock;
+    delete day.plant.utilityCredit;
+    const closing=snapshot(world,book);
+    rotateCalendar(cal,world.time,closing,newData,mergeData);
+    if(enabled)cal.open.day.data.plant.startStock=closing.plant.stock;
+  }
   return cal.open.day.data;
 }
 function current(world){return world.periodLedger?.calendar?.open?.day?.data??beginLedger(world);}
@@ -192,7 +207,7 @@ export function recordTransaction(world,category,material,tonnes,rubles=0,node=n
   credit(month.quantities[category],material,tonnes);
   if(category==='received')credit(month.purchaseRubles??={},material,rubles);
   if(category!=='sold')return;
-  const lot=lotFor(month,material,node,quote,Math.floor(world.time/MONTH_SECONDS));
+  const lot=lotFor(month,material,node,quote,Math.floor(world.periodLedger.calendar.open.day.index/30));
   lot.tonnes+=tonnes;lot.revenue+=rubles;
   const price=rubles/tonnes;
   lot.minPrice=lot.minPrice==null?price:Math.min(price,lot.minPrice);
@@ -208,6 +223,15 @@ export function recordProcessing(world,node,extent,energyPerT,assays){
   for(const [m,q] of r.inputs)credit(month.quantities.consumed,m,q*extent);
   for(const [m,q] of r.outputs)credit(month.quantities.produced,m,q*extent);
   recordEnergy(data,node,extent,energyPerT);
+  // The operating tariff already includes fuel and bought electricity.
+  // Reverse only the embedded amount, at each original cost floor.
+  const mode=world.sitePolicy?.mode;
+  if(world.engineeringMode&&usesFuelDispatch(mode)&&
+    (energyPerT?.fuelKWh||mode==='chp'&&(energyPerT?.electricityKWh||r.energyKWhPerT<0))){
+    const charge=prices=>operatingPrice(r,energyPerT,prices,node.secondaryBlend);
+    const credit=charge(world.prices)-charge(netUtilityPrices(world.prices,mode));
+    month.utilityCredit=(month.utilityCredit??0)+extent*credit;
+  }
 }
 
 // A fitted campaign can advance years with one call. Splitting the physical
@@ -337,7 +361,7 @@ export function periodReport(world,kind='month',index,scopeId='plant'){
     row.incoming??=0;row.outgoing??=0;
   }
   return {...context,start,end,scope:plantScope,streams:scoped?.streams??[],partial:start!==periodStart||end!==periodEnd,
-    closed:detail?detail.closed:end>=periodEnd,sales,materials,tanks:closing.tanks??[],energy,balance,money};
+    closed:detail?detail.closed:end>=periodEnd,...(merged.gate?{gate:merged.gate}:{}),sales,materials,tanks:closing.tanks??[],energy,balance,money};
 }
 export function bindPipeHistory(world,edge,from,to){
   if(edge.kind==='design'||!edge.id||!from||!to)return null;

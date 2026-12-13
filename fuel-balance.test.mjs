@@ -5,6 +5,7 @@ import {buildGroup,createEmptyWorld,advanceTime} from './engine.mjs';
 import {applyProcessRoutes} from './process-routing.mjs';
 import {DAY_SECONDS,resetLedger,periodReport} from './game-ledger.mjs';
 import {fuelBalance} from './fuel-balance.mjs';
+import {dispatchUtilities} from './utility-dispatch.mjs';
 
 const near=(a,b,eps=1e-7)=>assert.ok(Math.abs(a-b)<eps,`${a} vs ${b}`);
 const entry=(material,fields)=>({material,...fields});
@@ -128,4 +129,93 @@ test('uncovered heat is expressed as equivalent fuel and never counted as a sale
   near(local.ownFuelLossT,0);
   near(local.soldAfterT,0);
   near(r.scenarios.imported.shortfallOilT,0);
+});
+
+test('physical CHP, furnace fuel and bunker blending preserve the two pre-dispatch comparisons',()=>{
+  const groups=[{id:'station',type:'card:5.05'},{id:'fcc',type:'card:4.01'}];
+  const streams=[meter('station','consumed',M.fuelGas,5),meter('station','produced',M.steam,80),
+    meter('fcc','consumed',M.air,10),meter('fcc','produced',M.flueGas,11)];
+  const energy={generatedKWh:46000,electricityKWh:53000,explicitFuelKWh:235000/3.6,fuelKWh:20000};
+  const before=plant([
+    entry(M.crude,{received:1000}),entry(M.steam,{produced:80,received:20,consumed:100}),
+    entry(M.fuelGas,{produced:6,consumed:5,offsite:1}),
+    entry(M.atmosphericResidue,{produced:10,sold:10}),entry(M.loss,{offsite:2})
+  ],streams,energy);
+  const baseline=fuelBalance({groups},before);
+  assert.equal(baseline.actual,null);
+  const utilities=dispatchUtilities({mode:'chp',energy,
+    produced:{[M.fuelGas]:6,[M.atmosphericResidue]:10},offsite:{[M.fuelGas]:1},
+    received:{[M.steam]:20},consumed:{[M.steam]:100,[M.fuelGas]:5},
+    lots:[{id:'residue',material:M.atmosphericResidue,tonnes:10}]});
+  const t=utilities.totals;
+  const after=plant([
+    entry(M.crude,{received:1000}),entry(M.steam,{produced:100,consumed:100}),
+    entry(M.fuelGas,{produced:6,consumed:6}),
+    entry(M.atmosphericResidue,{produced:10,consumed:5+t.divertedT,sold:5-t.divertedT}),
+    entry(M.bunkerFuel,{produced:5,sold:5}),entry(M.loss,{offsite:2})
+  ],streams,{...energy,generatedKWh:energy.generatedKWh+t.generatedKWh,fuelKWh:t.fuelKWh});
+  after.gate={utilities,pools:[{material:M.bunkerFuel,tonnes:5,inputs:[{material:M.atmosphericResidue,tonnes:5}]}]};
+  const copy=structuredClone(after);
+  const physical=fuelBalance({groups},after);
+  assert.deepEqual(after,copy);
+  near(physical.soldT,10-t.divertedT);
+  near(physical.steamReceivedT,0);near(physical.generatedMWh,53);near(physical.furnaceMWh,20);
+  near(physical.pools.find(p=>p.material===M.bunkerFuel).soldT,5);
+  const actual=physical.actual.totals;
+  near(actual.ownFuelLossT,5+1+2+t.ownFuelT);
+  near(actual.grossFuelLossT,actual.ownFuelLossT);
+  near(actual.ownFuelLossPct,actual.ownFuelLossT/10);
+  for(const key of ['autonomous','imported']){
+    const expected=baseline.scenarios[key],s=physical.scenarios[key];
+    near(s.chpMWh,expected.chpMWh);near(s.steamMWh,expected.steamMWh);
+    near(s.requiredMWh,expected.requiredMWh);near(s.soldAfterT,expected.soldAfterT);
+    near(s.divertedT,expected.divertedT);near(s.offsiteUsedT,expected.offsiteUsedT);
+    assert.deepEqual(s.rows.map(p=>p.material),[M.fuelGas,M.atmosphericResidue]);
+  }
+});
+
+test('gross physical fuel includes extra methane and metered burner gas, excluding SMR feedstock',()=>{
+  const groups=[{id:'smr',type:'card:2.09'}];
+  const report=plant([entry(M.crude,{received:100}),entry(M.methane,{received:27}),
+    entry(M.fuelGas,{consumed:5,reclassifiedIn:5})],[
+    {direction:'incoming',toGroupId:'smr',material:M.methane,acceptedMaterial:M.fuelGas,tonnes:5},
+    meter('smr','consumed',M.methane,20),meter('smr','consumed',M.fuelGas,5)],
+    {fuelKWh:100000/3.6,explicitFuelKWh:235000/3.6});
+  report.gate={utilities:dispatchUtilities({mode:'gas',energy:report.energy})};
+  const r=fuelBalance({groups},report);
+  near(r.gasReceivedT,27);near(r.actual.totals.methaneT,2);
+  near(r.actual.totals.grossFuelLossPct,7);
+  near(r.actual.totals.ownFuelLossT,0);
+  report.materials[0].received=0;
+  assert.equal(fuelBalance({groups},report).actual.totals.grossFuelLossPct,null);
+});
+
+test('a cold distillation unit replaces consumed steam once, leaving buffer fill and the heat account intact',()=>{
+  const w=createEmptyWorld();
+  w.cash=4e10;
+  w.engineeringMode=true;
+  w.sitePolicy={mode:'chp',pools:true};
+  ['import:desalted','import:steam','card:1.02','dispatch:unstableNaphtha','dispatch:kerosene',
+    'dispatch:distillate','dispatch:atmosphericResidue','dispatch:sourWater']
+    .forEach((type,i)=>buildGroup(w,type,i*1300,0));
+  assert.equal(applyProcessRoutes(w).added.length,7);
+  resetLedger(w);
+  advanceTime(w,DAY_SECONDS);
+  const report=periodReport(w,'day',0),r=fuelBalance(w,report),t=r.actual.totals;
+  const material=m=>report.materials.find(row=>row.material===m);
+  const steam=material(M.steam);
+  assert.ok(steam.consumed>0&&steam.closing>0);
+  near(steam.produced,steam.consumed);
+  near(steam.received,steam.closing);
+  near(material(M.deminWater).received,steam.produced);
+  near(t.steamT,steam.produced);
+  near(t.steamKWh,t.recoveredKWh+t.boilerKWh*.9);
+  near(t.fuelKWh,report.energy.fuelKWh);
+  near(t.generatedKWh,report.energy.electricityKWh);
+  near(r.furnaceMWh,t.furnaceKWh/1000);
+  near(r.scenarios.autonomous.steamMWh,(steam.received+steam.consumed)*.75);
+  assert.equal(report.energy.account.closed,true);
+  near(report.balance.residual,0);
+  near(report.money.residual,0,1e-4);
+  for(const row of report.materials)near(row.residual,0);
 });

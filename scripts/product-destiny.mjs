@@ -69,7 +69,11 @@ function routes(world,run){
     if(inputs.length)unit.inputs.push({n,inputs});
     unit.outputs.push(...portMaterials(n,'outputs'));
   }
-  const has=products=>units.some(u=>any(products,u.outputs));
+  // Only executed blends are evidence of a second route. A checked policy
+  // switch alone does not imply that a qualifying buyer actually took a cut.
+  const pools=run.gate?.pools?.filter(p=>p.tonnes>0)??[];
+  const pooled=m=>sum(pools,p=>sum(p.inputs.filter(r=>r.material===m),r=>r.tonnes));
+  const has=products=>units.some(u=>any(products,u.outputs))||pools.some(p=>products.has(p.material));
   const candidates=new Map();
   function buyers(m){
     if(!candidates.has(m)){
@@ -82,7 +86,9 @@ function routes(world,run){
   function reaches(m,products,allowed){
     const todo=[m],seen=new Set(todo);
     while(todo.length){
-      for(const unit of buyers(todo.pop())){
+      const cut=todo.pop();
+      if(pools.some(p=>products.has(p.material)&&p.inputs.some(x=>x.material===cut&&x.tonnes>0)))return true;
+      for(const unit of buyers(cut)){
         if(any(products,unit.outputs))return true;
         for(const next of unit.outputs)if(allowed.has(next)&&!seen.has(next)){
           seen.add(next);todo.push(next);
@@ -120,7 +126,7 @@ function routes(world,run){
     }
     return {possible,linked,suppliers};
   }
-  return {has,reaches,forSale};
+  return {has,reaches,forSale,pooled};
 }
 
 function match(m,profile,graph){
@@ -162,6 +168,10 @@ function diagnose(m,profile,graph){
   const taking=linked.filter(g=>g.received>=1);
   const ids=rows=>rows.map(g=>g.id).join(', ');
   const gap=missingPath(m,profile,graph);
+  const used=graph.pooled(m);
+  if(used>0&&!gap)return ['split','В товарные смеси направлено '+
+    (used/1000).toLocaleString('ru-RU',{maximumFractionDigits:3})+
+    ' тыс. т этого компонента. Остаток продан отдельно с учётом состава партий, ограничений рецептуры и цен.',''];
   if(possible.length&&!linked.length&&suppliers.size)
     return ['unlinked','Совместимый приёмник есть. От источников поставки на терминал нет прямой подачи на него.',ids(possible)];
   if(linked.length&&!taking.length){

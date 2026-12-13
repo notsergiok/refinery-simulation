@@ -1,0 +1,39 @@
+#open-site-policy {
+  display:flex; justify-content:flex-start; gap:8px 18px;
+  width:100%; max-width:1536px; margin:0 auto 18px; padding:10px 14px;
+  color:var(--body); font-weight:450; text-align:left;
+  background:var(--panel); border-color:var(--line);
+}
+#open-site-policy strong {color:var(--ink);font-weight:650}
+#site-policy-products {border-left:1px solid var(--line);padding-left:18px}
+.site-policy-edit {display:inline-flex;align-items:center;gap:7px;margin-left:auto;color:var(--accent);font-weight:600}
+#open-site-policy:hover {background:var(--panel-raised);border-color:#38616f}
+
+#site-policy-dialog {width:562px;scroll-padding-bottom:68px}
+#site-policy-dialog form {display:grid;gap:14px}
+#site-policy-dialog fieldset {margin:0;padding:0;border:none;min-width:0}
+#site-policy-dialog legend {padding:0;margin-bottom:4px;font-size:13px;font-weight:650}
+#site-policy-dialog label {display:flex;align-items:flex-start;cursor:pointer}
+#site-policy-dialog input {position:absolute;width:16px;height:16px;margin:13px;accent-color:var(--accent)}
+#site-policy-dialog label span {
+  display:block; flex-grow:1; padding:10px 12px 10px 39px;
+  font-size:12px; line-height:1.45; color:var(--body);
+  border:1px solid transparent; border-radius:7px;
+}
+#site-policy-dialog strong {display:block;margin-bottom:2px;font-size:13px;font-weight:600;color:var(--ink)}
+#site-policy-dialog label:hover span {background:var(--panel-raised)}
+#site-policy-dialog input:checked+span {background:#0e2b37;border-color:#236172}
+#site-policy-dialog input:checked+span strong {color:var(--accent)}
+#site-policy-dialog .dialog-actions {
+  position:sticky; bottom:-15px; margin:0 0 -8px; padding:8px 0; background:var(--panel);
+}
+@media(max-width:740px){
+  #open-site-policy {display:grid;grid-template-columns:1fr auto;gap:4px 6px;padding:10px 12px;margin-bottom:14px}
+  .site-policy-edit {grid-column:2;grid-row:1}
+  #site-policy-energy,#site-policy-products {grid-column:1/-1;border:0;padding:0}
+  #site-policy-dialog {padding:15px;max-height:92vh;max-height:92dvh}
+  #site-policy-dialog form {gap:10px;margin-top:12px}
+  #site-policy-dialog input {margin:10px}
+  #site-policy-dialog label span {padding:7px 8px 7px 34px}
+  #site-policy-dialog .dialog-actions button {min-height:40px}
+}

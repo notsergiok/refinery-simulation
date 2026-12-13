@@ -23,6 +23,7 @@ import { createScene } from './canvas.mjs';
 import { createLayoutControls } from './layout-controls.mjs';
 import {availableFunds} from './game-money.mjs';
 import {createStudyView} from './study-view.mjs';
+import {bindSitePolicy,withSitePolicy} from './site-policy-view.mjs';
 import {prepareDesign,crudeSources,intakeForm,bindIntake} from './crude-intake.mjs';
 import {planOutletRepair,applyOutletRepair} from './game-outlet-repair.mjs';
 import { createInspectorPreview } from './inspector-preview.mjs';
@@ -128,19 +129,22 @@ function initialWorld(site){
   // The standalone build includes a fresh snapshot made by this same engine.
   return typeof __REFINERY_START_JSON__==='string'?JSON.parse(__REFINERY_START_JSON__):createWorld();
 }
+function browserDesign(world){
+  return prepareDesign(withSitePolicy(world));
+}
 function unmodifiedExample(site,record){
   if(site.template!=='demo' || typeof __REFINERY_START_JSON__!=='string')return false;
   if(!record)return true;
   if(record.world.time!==0)return false;
   // Only an exact match can reuse the embedded report on reload. The archive
   // doesn't affect a new run, which always starts with a fresh ledger.
-  const expected=prepareDesign(initialWorld(site));
+  const expected=browserDesign(initialWorld(site));
   updateThermalState(expected);
   const signature=({periodLedger,investment,programSettings,...design})=>JSON.stringify(design);
   return signature(expected)===signature(record.world);
 }
 const saved=await restore(siteById(activeSite));
-let world=prepareDesign(saved?.world || initialWorld(siteById(activeSite)));
+let world=browserDesign(saved?.world || initialWorld(siteById(activeSite)));
 let construction=false, tool='select', pipeKind='all', origin=null, buildCapacity;
 function selectionFor(record){
   if(record && (record.selected===null || objectById(record.selected)))return record.selected;
@@ -902,7 +906,16 @@ calibrationButton.id='open-calibration';calibrationButton.value='calibration';
 calibrationButton.className='action';calibrationButton.hidden=true;
 calibrationButton.textContent='Открыть откалиброванную копию';
 $('review-all').before(calibrationButton);
+const showPolicy=bindSitePolicy(openDialog,policy=>{
+  world.sitePolicy=policy;
+  showPolicy(policy);
+  changedScene(true);
+  periodView.showForecast();
+  renderAside();
+  save();
+});
 function updateSiteControls(){
+  showPolicy(world.sitePolicy);
   populateSites();
   const site=siteById(activeSite);
   const old=!calibrationButton.hidden;
@@ -925,7 +938,7 @@ async function openSite(id,{preserveCurrent=true}={}){
   try{storage?.setItem(ACTIVE_SITE_KEY,id);}catch{}
   invalidateProgram();
   periodView?.destroy();periodView=null;
-  world=prepareDesign(record?.world || initialWorld(site));
+  world=browserDesign(record?.world || initialWorld(site));
   study.restart(world,record?.timing??null,unmodifiedExample(site,record));
   outletPlan=planOutletRepair(world);
   updateDesignControls();

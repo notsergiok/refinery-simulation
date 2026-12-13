@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {yearBoundary,operatingStudy} from './operating-study.mjs';
+import {yearBoundary,operatingStudy,gateStudy} from './operating-study.mjs';
 import {operatingTargets} from './calibrate-gasoline.mjs';
 import {M} from '../scenario-data.mjs';
 
@@ -19,6 +19,26 @@ test('sales include intermediate parcels, but not utility drains or internal rec
   assert.equal(r.loss,0);
   for(const invalid of [{day:359},{input:1.12},{residualT:.1},{meters:{mismatchT:1}},{maxMaterialResidualT:.1}])
     assert.throws(()=>yearBoundary({...run,...invalid}));
+});
+
+test('gate review reconciles the full year and keeps terminal identities out of the dispatch index',()=>{
+  const policy={mode:'gas',pools:true};
+  const run={...year(),money:{residual:.01},fuel:{lossT:2,actual:{mode:'gas',totals:{
+    ownFuelLossT:32,grossFuelLossT:42,ownFuelLossPct:3.2,grossFuelLossPct:4.2,
+    residualKWh:0,heatResidualKWh:0,divertedT:20,offsiteUsedT:10,ownFuelT:30,lostRevenueRubles:120}}},
+    gate:{days:360,soldBeforeT:820,poolsEnabled:true,utilities:{},revenueDeltaRubles:-10,
+      pools:[{pool:'diesel',material:M.finishedDiesel,tonnes:800,deltaRubles:110,
+        inputs:[{terminalId:'a',material:M.sweetDiesel,tonnes:100},{terminalId:'b',material:M.sweetDiesel,tonnes:700}]}]}};
+  const {dispatch,gate}=gateStudy(run,policy);
+  assert.equal(dispatch.poolT.diesel,800);
+  assert.equal(dispatch.externalFuelT,10);
+  assert.equal(dispatch.ownFuelT,30);
+  assert.equal(gate.utilities,undefined);
+  assert.deepEqual(gate.pools[0].inputs,[{material:M.sweetDiesel,tonnes:800}]);
+  for(const diff of [{days:359},{soldBeforeT:840},{revenueDeltaRubles:0},{poolsEnabled:false}])
+    assert.throws(()=>gateStudy({...run,gate:{...run.gate,...diff}},policy));
+  run.gate.pools[0].inputs[0].tonnes++;
+  assert.throws(()=>gateStudy(run,policy));
 });
 
 test('the annual review distinguishes a zero assignment from no line and uses measured transfers only',()=>{

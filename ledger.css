@@ -244,11 +244,17 @@
   .working-ledger .boundary-columns {grid-template-columns:minmax(0,1fr);padding-inline:9px}
 }
 
-/* Fuel balances are scenario comparisons. Actual sales remain unchanged. */
+/* Overall fuel account, site dispatch and optional sensitivity comparison. */
+.working-ledger .gate-hint{margin-inline:14px;color:var(--book-muted);font:11px var(--mono,monospace)}
 .working-ledger .fuel-cases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:5px 16px 10px}
 .working-ledger .fuel-cases section{background:var(--book-pane);padding:12px 15px;border:1px solid var(--book-line);border-radius:7px}
+.working-ledger .fuel-actual{grid-template-columns:repeat(3,minmax(0,1fr))}
+.working-ledger .fuel-actual section:first-child{border-color:#236059;background:#10292f}
+.working-ledger .fuel-actual section:nth-child(2) strong{color:var(--book-cyan)}
+.working-ledger .fuel-actual section:nth-child(3) strong{color:var(--book-violet)}
+.working-ledger .fuel-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.22fr)}
 .working-ledger .fuel-balance h4{font-size:12px;color:var(--book-body);font-weight:550}
-.working-ledger .fuel-balance details>h4{margin:14px 16px 8px}
+.working-ledger .fuel-balance :is(details,[data-fuel-mode],.fuel-grid section)>h4{margin:14px 16px 8px}
 .working-ledger .fuel-cases strong{display:block;margin:3px 0;font:600 22px var(--mono,monospace);color:var(--book-mint)}
 .working-ledger .fuel-cases :is(p,b){font:12px/1.55 var(--sans,Arial);color:var(--book-muted)}
 .working-ledger .fuel-cases [data-deficit] :is(b,strong){color:#ffc089}
@@ -261,9 +267,52 @@
 .working-ledger .fuel-balance [data-fuel-total]>*,#period-ledger .fuel-balance [data-fuel-total]>*{color:var(--book-cyan);background:#123144}
 .working-ledger .fuel-balance [data-ledger-fuel-scenarios]{table-layout:fixed}
 .working-ledger .fuel-balance [data-ledger-fuel-scenarios] thead th:first-child{width:44%}
+@media(max-width:1020px){
+  .working-ledger .fuel-grid{grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:650px){
   .working-ledger .fuel-cases{grid-template-columns:1fr;margin-inline:9px}
+  .working-ledger .fuel-actual{gap:6px}
+  .working-ledger .fuel-actual section{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:6px;padding:8px 10px}
+  .working-ledger .fuel-actual strong{font-size:16px}
+  .working-ledger .fuel-actual p{grid-column:1/-1}
+  .working-ledger .gate-hint{display:none}
   .working-ledger .fuel-balance details>summary{padding-inline:10px}
   .working-ledger .fuel-balance [data-ledger-fuel-scenarios]{table-layout:auto}
   .working-ledger .fuel-balance [data-ledger-fuel-scenarios] thead th:first-child{width:auto}
+}
+
+/* Only the selected product expands to the individual component lots. */
+.working-ledger .pool-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 16px 14px}
+.working-ledger .pool-choices button{
+  display:flex;flex-direction:column;gap:4px;align-items:start;padding:11px 14px;
+  background:var(--book-pane);border:1px solid var(--book-line);border-radius:7px;
+  color:var(--book-body);font-size:12px;text-align:left;white-space:normal
+}
+.working-ledger .pool-choices button:enabled:hover{border-color:#527d8f}
+.working-ledger .pool-choices button[aria-pressed=true]{background:#113040;border-color:#46afb9;color:var(--book-cyan)}
+.working-ledger .pool-choices button:disabled{opacity:.73;color:var(--book-muted)}
+.working-ledger .pool-choices strong{font:600 clamp(14px,1.4vw,20px) var(--mono,monospace);letter-spacing:-.04em}
+.working-ledger .pool-choices small{font:11px var(--mono,monospace)}
+.working-ledger .pool-choices button:enabled small{color:var(--book-mint)}
+.working-ledger .product-pools h4{
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;
+  margin:14px 16px 5px;gap:6px;color:var(--book-text);font-size:14px
+}
+.working-ledger .product-pools h4 span{color:var(--book-violet);font:12px var(--mono,monospace)}
+.working-ledger .pool-checks{display:flex;flex-wrap:wrap;gap:5px;margin:6px 16px}
+.working-ledger .pool-checks span{padding:4px 7px;border-radius:4px;background:#192a3f;color:var(--book-body);font-size:11px}
+.working-ledger .pool-checks b{color:var(--book-mint)}
+.working-ledger .pool-checks [data-result]:not([data-result=within]) b{color:#ffc089}
+.working-ledger .product-pools .period-note{font-size:12px}
+.working-ledger .period-table [data-ledger-pool-inputs] th small{display:block;color:var(--book-muted);font:11px/1.4 var(--sans,Arial)}
+.working-ledger .period-table [data-ledger-pool-inputs] th,#period-ledger .period-table [data-ledger-pool-inputs] th,
+.working-ledger .period-table [data-ledger-gate-cash] th,#period-ledger .period-table [data-ledger-gate-cash] th{white-space:normal;min-width:11ch}
+.working-ledger .period-table [data-pool-total]>*,#period-ledger .period-table [data-pool-total]>*,
+.working-ledger .period-table [data-ledger-gate-cash] tbody tr:last-child>*,#period-ledger .period-table [data-ledger-gate-cash] tbody tr:last-child>*{color:var(--book-cyan);background:#123144}
+@media(max-width:800px){.working-ledger .pool-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){
+  .working-ledger .pool-choices{margin:10px 9px;gap:6px}
+  .working-ledger .pool-choices button{padding:8px 9px}
+  .working-ledger .product-pools h4,.working-ledger .pool-checks{margin-inline:10px}
 }

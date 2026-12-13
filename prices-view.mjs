@@ -181,7 +181,7 @@ export function renderPrices(host,world,forecast,{onApply,onInvestment}){
   const report=forecast?periodReport(forecast,'year',0):null;
   const totals=annualVolumes(report),amounts=annualAmounts(report);
   const amountFor=r=>amounts[r.kind+':'+r.material]??0;
-  const rows=priceRows(world).sort((a,b)=>Number(b.active)-Number(a.active)||
+  const rows=priceRows(world,report).sort((a,b)=>Number(b.active)-Number(a.active)||
     (a.kind===b.kind?Math.abs(amountFor(b))-Math.abs(amountFor(a)):0));
   const items=new Map(rows.map(row=>[row.id,row]));
   const draft={...saved},errors=new Set(),fields=new Map();

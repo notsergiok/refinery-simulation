@@ -1,6 +1,7 @@
 import {fuelBalance} from '../fuel-balance.mjs';
+import {auditDispatch} from './dispatch-audit.mjs';
 import {dieselReview} from './diesel-review.mjs';
-import {operatingMeters} from './operation-meters.mjs';
+import {operatingMeters,physicalTransfers} from './operation-meters.mjs';
 // Check one cold start against the stationary plan and the stock ledger.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -12,9 +13,10 @@ import {prepareDesign} from '../crude-intake.mjs';
 import {fuelClassBreakdown} from '../game-fuel-classes.mjs';
 import {gasolineReceipts} from '../gasoline-receipts.mjs';
 import {gasolineMeters} from './gasoline-meters.mjs';
-const [id,input,out]=process.argv.slice(2);
+const [id,input,out,capture]=process.argv.slice(2);
 if(!id||!input||!out||!/^[-a-zA-Z0-9]+$/.test(id))throw Error('site id required');
 mkdirSync(out,{recursive:true,mode:0o700});
+if(capture)mkdirSync(capture,{recursive:true,mode:0o700});
 const started=Date.now(),file=readFileSync(input+'/'+id+'.json'),hash=createHash('sha256').update(file).digest('hex');
 const {record,simulation:s}=JSON.parse(file);
 const w=copyDesign(prepareDesign(record.world));
@@ -28,6 +30,14 @@ for(const {day,measured} of calculateStudy(w)){
  maxMaterialResidualT:Math.max(0,...(r?.materials??[]).map(x=>Math.abs(x.residual)))};
  const data={...summary,inputs:rows(w.inputByMaterial),outputs:rows(w.soldByMaterial),discharges:rows(w.offsiteByMaterial)};
  if(day===360){
+   if(r.gate) auditDispatch(w,r);
+   // Optional private snapshot for rechecking diagnostics without rerunning the year.
+   if(capture){
+     const {periodLedger,...world}=w;
+     writeFileSync(capture+'/'+id+'.json',JSON.stringify({world,report:r,hash}),{mode:0o600});
+   }
+   data.gate=r.gate;
+   data.money=r.money;
    data.fuel=fuelBalance(w,r);
    data.diesel=dieselReview(w,r);
    data.startupPurchases=w.startupPurchases??[];
@@ -37,7 +47,7 @@ for(const {day,measured} of calculateStudy(w)){
    data.receipts=gasolineReceipts(w,r);
    const keys=['nButane','iButane','c4OlefinCut','c4Raffinate','alkylate','fccNaphtha','sweetFccNaphtha','hydrogen','mtbe'];
    const types=new Map(w.groups.map(g=>[g.id,g.type]));
-   data.routes=r.streams.filter(x=>x.direction==='incoming'&&x.fromGroupId!==x.toGroupId&&keys.some(k=>M[k]===x.material))
+   data.routes=physicalTransfers(w,r).filter(x=>keys.some(k=>M[k]===x.material))
      .map(x=>({from:types.get(x.fromGroupId),to:types.get(x.toGroupId),material:x.material,tonnes:x.tonnes,quality:x.quality}));
  }
  writeFileSync(out+'/'+id+'.json',JSON.stringify(data,null,2),{mode:0o600});

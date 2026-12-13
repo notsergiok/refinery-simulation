@@ -1,4 +1,5 @@
 import {attachFuelBalance} from './game-ledger-fuel-balance-view.mjs';
+import {attachProductPools} from './game-ledger-pool-view.mjs';
 import {attachBoundary,plantBoundary,boundaryLabels} from './game-boundary-view.mjs';
 import {attachEnergyPanel} from './game-ledger-energy-view.mjs';
 import {attachFuelClasses} from './game-ledger-fuel-view.mjs';
@@ -256,6 +257,8 @@ export function renderLedger(container,initialWorld){
   const updateBoundary=attachBoundary(boundaryBox,{el,unit});
   const consumptionBox=details('Топливо и потери');
   const updateConsumption=attachFuelBalance(consumptionBox,{el,unit,table,replaceRows});
+  const poolsBox=details('Смешение перед отгрузкой');
+  const updatePools=attachProductPools(poolsBox,{el,unit,pct,compactQuantity,table,replaceRows});
   const flowBox=details('Движение по материалам');
   const materialNote=el('p');materialNote.className='period-note';flowBox.append(materialNote);
   let materials=table(flowBox,'materials','Материальный баланс в тоннах',['Среда, т','Начало','Внешний приём','Вход линий','Выпуск','В переработку','Выход линий','Продано','На ОЗХ','Демонтаж','Конец','Невязка']);
@@ -285,6 +288,10 @@ export function renderLedger(container,initialWorld){
   const updateStandards=attachProductStandards(standardsBox,{el,select:mkSelect,options,table,replaceRows,unit,pct});
   const cashBox=details('Доходы, расходы и денежный остаток');
   const cash=table(cashBox,'cash','Денежный баланс',['Статья','Сумма, ₽']);
+  const effects=el('div');
+  const included=el('p','Влияние энергоснабжения и смешения уже учтено в операционном результате. Сравнение проведено с раздельной отгрузкой и оплатой энергии по тарифам.');
+  included.className='period-note';effects.append(included);cashBox.append(effects);
+  const impactCash=table(effects,'gate-cash','Изменение результата после отбора топлива и смешения',['Статья','Вклад в результат, ₽']);
   const energyBox=details('Тепловой и энергетический баланс');
   const updateEnergy=attachEnergyPanel(energyBox,{el,table,replaceRows,unit,openNode(id){
     const target=scopes.find(s=>s.nodeId===id);
@@ -294,7 +301,7 @@ export function renderLedger(container,initialWorld){
     energyBox.scrollIntoView({block:'nearest'});
   }});
   const impactBox=details('Изменение выпуска после переключения оборудования'),impact=el('div');impactBox.append(impact);
-  breakdown.append(boundaryBox,consumptionBox,flowBox,energyBox,lineBox,fractionationBox,qualityBox,tankBox,salesBox,fuelBox,standardsBox,cashBox,impactBox);
+  breakdown.append(boundaryBox,consumptionBox,poolsBox,flowBox,energyBox,lineBox,fractionationBox,qualityBox,tankBox,salesBox,fuelBox,standardsBox,cashBox,impactBox);
 
   function showScopeControls(){
     const groups=scopes.filter(s=>s.level==='installation'||s.kind==='group');
@@ -334,6 +341,18 @@ export function renderLedger(container,initialWorld){
       replaceRows(cash,[['На начало периода',c.openingCash],['Выручка',c.revenue],['Закупка сырья и реагентов',-c.purchases],
         ['Эксплуатация',-c.operating],['Операционный результат',c.operatingResult],['Строительство',-c.construction],
         ['Изменение денег',c.netCash],['На конец периода',c.closingCash],['Невязка',c.residual]].map(([l,v])=>({cells:[l,unit(v)]})));
+      const g=r.gate;
+      effects.hidden=!g;
+      if(g){
+        const blend=g.pools.reduce((v,p)=>v+p.deltaRubles,0);
+        const delta=g.revenueDeltaRubles-g.purchasesDeltaRubles+g.operatingCreditRubles;
+        replaceRows(impactCash,[
+          ['Отбор из отгрузки на топливо',g.revenueDeltaRubles-blend],
+          ['Изменение выручки от смешения',blend],
+          ['Экономия на закупках за вычетом дополнительных поставок',-g.purchasesDeltaRubles],
+          ['Экономия на эксплуатации',g.operatingCreditRubles],['Итого',delta]
+        ].map(([name,v])=>({cells:[name,unit(v)]})));
+      }
     }
   }
   function render(r,reset,source){
@@ -403,6 +422,7 @@ export function renderLedger(container,initialWorld){
     updateFractionation(r,source.groups,scopes);
     updateStandards({...r,sales:visibleSales},lastKey);
     updateConsumption(r,source,local);
+    updatePools(r,local);
     updateEnergy(r,hours);operatingAccounts(r);
     impactBox.hidden=mode!=='archive'||local||!world.productionComparison;
     if(!impactBox.hidden)renderProductionComparison(impact,world);
@@ -508,5 +528,5 @@ export function renderLedger(container,initialWorld){
     if(!Object.hasOwn(spans,kind))return;
     mode='forecast';basis.value=activeKind=forecastKind=kind;level.value='plant';selectedGroup='';selectedProcess='';refresh();
   }
-  refresh();return {refresh,selectScope,selectHorizon,setForecast,destroy(){panel.remove();}};
+  refresh();return {refresh,selectScope,selectHorizon,setForecast,showForecast(){forecastButton.click();},destroy(){panel.remove();}};
 }

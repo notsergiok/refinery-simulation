@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {M} from './scenario-data.mjs';
 import {createEmptyWorld,buildGroup,advanceTime} from './engine.mjs';
 import {applyProcessRoutes} from './process-routing.mjs';
-import {periodReport,YEAR_SECONDS} from './game-ledger.mjs';
+import {advanceLedgerTime,recordTransaction,recordProcessing,recordPipeFlow,periodReport,YEAR_SECONDS} from './game-ledger.mjs';
+import {energyFields} from './game-energy-ledger.mjs';
+import {quoteSale} from './game-market.mjs';
 import {studyReport} from './annual-study.mjs';
 import {sankeyGraph,annualSankey,traceChain} from './sankey.mjs';
 import {sankeyLayout} from './sankey-layout.mjs';
@@ -120,6 +122,81 @@ test('annual study uses the compressed ledger with independent terminal and sale
   const holdUp=graph.links.reduce((t,l)=>t+l.sent-l.delivered,0);
   const inventory=graph.nodes.reduce((t,n)=>t+n.closing-n.opening,0);
   assert.ok(Math.abs(holdUp+inventory-graph.totals.change)<.001);
+});
+
+test('annual Sankey follows net pool sales, utility purchases and steam return through journal-only meters',()=>{
+  // One production day. The other 359 verify archive rollover and recovery.
+  const world=Object.assign(createEmptyWorld(),scene({c:'source',s:'import:steam',p:'avt',d:'market'}).world,
+    {engineeringMode:true,sitePolicy:{mode:'chp',pools:true}});
+  const [oil,steam,process,terminal]=world.nodes;
+  const products=[
+    [M.sweetFccNaphtha,90,{densityKgM3:740,sulfurWtPct:.0006,ron:94,olefinsVolPct:20}],
+    [M.mtbe,20,{densityKgM3:740,sulfurWtPct:0,ron:116,olefinsVolPct:0}],
+    [M.sweetKerosene,10,{densityKgM3:796,sulfurWtPct:.0026}],
+    [M.kerosene,20,{densityKgM3:800,sulfurWtPct:.18}],
+    [M.lpg,1,{densityKgM3:560,sulfurWtPct:0}]
+  ];
+  process.recipe={inputs:[[M.crude,141],[M.steam,5]],outputs:[...products.map(([m,t])=>[m,t]),[M.reactionWater,5]]};
+  const duties=Object.fromEntries(energyFields.map(k=>[k,0]));
+  duties.fuelKWh=duties.furnaceLossKWh=18000;
+  function transfer(from,to,material,t,q){
+    const edge={id:'L'+material,from:from.id,to:to.id};
+    for(const side of ['in','out'])recordPipeFlow(world,edge,from,to,material,t,q,side);
+  }
+  advanceLedgerTime(world,YEAR_SECONDS,h=>{
+    if(!world.time){
+      recordTransaction(world,'received',M.crude,141,0,oil);
+      recordTransaction(world,'received',M.steam,5,0,steam);
+      transfer(oil,process,M.crude,141);
+      transfer(steam,process,M.steam,5);
+      recordProcessing(world,process,1,duties);
+      recordTransaction(world,'offsite',M.reactionWater,5,0,process);
+      for(const [m,t,q] of products){
+        transfer(process,terminal,m,t,q);
+        const offer=quoteSale(m,q);
+        recordTransaction(world,'sold',m,t,t*offer.pricePerTonne,terminal,offer,q);
+      }
+    }
+    world.time+=h;
+  });
+  const forecast=JSON.parse(JSON.stringify(studyReport(world)));
+  const report=periodReport(forecast,'year',0);
+  const cut=annualSankey(world,forecast),all=annualSankey(world,forecast,true);
+  assert.equal(world.edges.length,0);
+  assert.equal(all.totals.sold,140); // one tonne of LPG diverted to the utility system
+  assert.equal(cut.totals.sold,130); // ten tonnes of unblended MTBE omitted
+  assert.equal(all.totals.sold,report.sales.reduce((t,s)=>t+s.tonnes,0));
+  for(const g of [cut,all]){
+    for(const key of ['received','sold','offsite'])
+      assert.ok(Math.abs(g.nodes.reduce((t,n)=>t+n[key],0)-g.totals[key])<1e-8);
+    assert.ok(g.links.every(l=>l.sent===l.delivered));
+    const gasoline=g.nodes.find(n=>n.id==='site-gate-gasoline-meter');
+    assert.equal(gasoline.sold,100);
+    assert.equal(gasoline.material,M.gasoline);
+    assert.equal(gasoline.incoming,g.all?100:90);
+    assert.equal(g.grades.includes(M.mtbe),g.all);
+    assert.ok(g.grades.includes(M.gasoline));
+    const kerosene=g.nodes.find(n=>n.id==='site-gate-kerosene-meter');
+    assert.equal(kerosene.sold,20);
+    assert.equal(kerosene.links.length,2);
+    const direct=g.nodes.find(n=>n.material===M.kerosene);
+    assert.equal(direct.sold,10);
+    assert.equal(direct.allocated,10);
+    assert.equal(direct.tonnes,20);
+    const chain=traceChain(g,{node:kerosene});
+    assert.ok(kerosene.links.every(l=>chain.has(l.id)));
+    const energy=g.nodes.find(n=>n.id==='site-gate-energy-meter');
+    assert.equal(energy.consumed,energy.incoming);
+    assert.ok(energy.links.some(l=>l.material===M.lpg&&l.delivered===1));
+    assert.ok(energy.links.some(l=>l.material===M.methane&&l.delivered>0));
+    for(const m of [M.air,M.flueGas,M.deminWater,M.steam])assert.equal(g.grades.includes(m),g.all);
+  }
+  const steamSource=all.nodes.find(n=>n.material===M.steam);
+  assert.equal(steamSource.received,0);
+  assert.equal(steamSource.tonnes,5);
+  const layout=sankeyLayout(all);
+  assert.ok(layout.links.some(l=>l.target===steamSource.id&&l.reverse&&l.delivered===5));
+  assert.ok(layout.links.every(l=>!/(NaN|undefined|Infinity)/.test(l.path)));
 });
 
 test('Sankey bands tile each block face exactly, including recycles, small flows and unequal meter readings',()=>{

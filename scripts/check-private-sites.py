@@ -101,11 +101,18 @@ def verify(browser, url, owner, password, expected, calibrated=False):
             expect(loc('.sr-utility-cards')).to_be_visible()
             loc('.sr-gas-selector button').last.click()
             expect(loc('.sr-utilities .sr-link')).to_have_count(expected)
+            dispatch = loc('.sr-dispatch').count() > 0
+            if dispatch:
+                expect(loc('.sr-dispatch .sr-link')).to_have_count(2 * expected)
+                expect(loc('.sr-panel')).to_contain_text('Расход топлива в годовом расчёте')
             loc('.sr-utilities .sr-link').first.click()
             for key in ids:
                 picker.select_option(value=key)
                 expect(picker).to_have_value(key)
                 expect(loc('.sr-utility-cards')).to_be_visible(timeout=60000)
+                if dispatch:
+                    expect(loc('.sr-panel')).to_contain_text('Смешение перед отгрузкой')
+                    expect(loc('.sr-panel')).to_contain_text('Итоговая отгрузка')
                 for label in ['Пуск и производство водорода','Печи, котлы и генерация',
                               'Назначение полупродуктов','Сера в дизельном топливе']:
                     expect(loc('.sr-panel')).to_contain_text(label)

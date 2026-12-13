@@ -9,7 +9,7 @@ import {sealCollection,unpackCollection} from '../protected-sites.mjs';
 import {readSavedWorld} from '../saved-world.mjs';
 import {productDestiny} from './product-destiny.mjs';
 import {M} from '../scenario-data.mjs';
-import {operatingStudy} from './operating-study.mjs';
+import {operatingStudy,gateStudy} from './operating-study.mjs';
 import {newSite} from '../site-directory.mjs';
 
 const [user,study,output]=process.argv.slice(2);
@@ -79,6 +79,12 @@ for(const entry of json('index.json'))for(const {site:code,parameters} of entry.
           pct:ref.pct,depth:ref.depth,group:ref.group,aggregate:ref.groupTotals??{crude:ref.crude,gas:ref.gas,fuel:ref.fuel,loss:ref.loss},
           comparable:!ref.partial&&review.comparable!==false&&Number.isFinite(ref.pct),
           highT:diesel.sales.filter(x=>[M.diesel,M.finishedDiesel].includes(x.material)).reduce((s,r)=>s+r.over10T,0)};
+        const policy=record.world.sitePolicy;
+        if(['gas','own','chp'].includes(policy?.mode)){
+          const {dispatch,gate}=gateStudy(run,policy);
+          summary.utility.dispatch={...dispatch,gasGapT:ref.gas===0?fuel.gasReceivedT:null};
+          run.gate=gate;
+        }
       }
       delete simulation.run.meters;
     }

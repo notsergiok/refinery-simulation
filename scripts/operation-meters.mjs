@@ -4,6 +4,13 @@
 import {physicalNetwork} from '../production-network-assay.mjs';
 import {M} from '../scenario-data.mjs';
 
+// Battery-limit allocations appear in the ledger but have no physical
+// pipe or equipment port to trace in the reconstructed installation graph.
+export function physicalTransfers(world,report){
+  const lines=new Set(world.edges.map(e=>e.id));
+  return report.streams.filter(s=>s.direction==='incoming'&&s.fromGroupId!==s.toGroupId&&s.tonnes>0&&lines.has(s.edgeId));
+}
+
 export function operatingMeters(world,report,hours=8640){
   const net=physicalNetwork(world);
   const groups=new Map();
@@ -19,11 +26,7 @@ export function operatingMeters(world,report,hours=8640){
     }
     groups.get(id).tonnes+=n.reactionExtent??0;
   }
-  const transfers=[];
-  for(const s of report.streams){
-    if(s.direction!=='incoming'||s.fromGroupId===s.toGroupId||!(s.tonnes>0))continue;
-    transfers.push({id:s.edgeId,m:s.material,t:s.tonnes});
-  }
+  const transfers=physicalTransfers(world,report).map(s=>({id:s.edgeId,m:s.material,t:s.tonnes}));
   const receipt=(rows,m)=>rows.filter(x=>x.material===m).reduce((a,b)=>a+b.tonnes,0);
   const stockChange=report.balance.closing-report.balance.opening;
   const {received,sold,offsite}=report.balance;

@@ -98,6 +98,10 @@ dialog.source-review { width:1120px; max-width:96vw; font-size:13px }
 #review-all {margin-bottom:8px;width:100%}
 @media(max-width:640px){.map-nav:has(#review-site:not([hidden])) #open-intake span{display:none}.map-nav:has(#review-site:not([hidden])) #open-intake i{display:inline-flex}}
 .sr-operations { max-height:51vh }
+.sr-dispatch tbody tr:first-child td { background:var(--panel-raised); color:var(--accent); font-weight:600 }
+.sr-dispatch-site {display:flex; gap:6px; align-items:center}
+.sr-dispatch-site small {color:var(--accent); max-width:100px; line-height:1.2}
+.sr-utility-cards > div:nth-child(2) .sr-amount { color:var(--accent) }
 .sr-operations th,.sr-operations td { padding-inline:8px }
 .sr-duties td:first-child { min-width:160px }
 .sr-duties td:last-child { min-width:210px }

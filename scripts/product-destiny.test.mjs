@@ -4,7 +4,7 @@ import {M} from '../scenario-data.mjs';
 import {productDestiny} from './product-destiny.mjs';
 
 function study({material=M.naphtha,annual=[],flow=[],grades=[],buy=true,line=true,received=4,load=.5,
-                otherTrain=false,grouped=false,terminal=true}={}){
+                otherTrain=false,grouped=false,terminal=true,pools=[]}={}){
   const node=(id,inputs,outputs,type='unit')=>({id,groupId:id,inputs,outputs,type});
   const nodes=[node('column',[M.crude],[material]),node('exit',[material],[],'dispatch:cut')];
   const edges=[],transfers=[],groups=[{id:'column',tonnes:1000,capacityT:1000}];
@@ -20,7 +20,7 @@ function study({material=M.naphtha,annual=[],flow=[],grades=[],buy=true,line=tru
     if(otherTrain)nodes.push(node('parallel',[M.crude],[material]));
     if(line)pipe(otherTrain?'parallel':'column','buyer',received);
   }
-  const run={id:'site',day:360,meters:{groups,transfers},
+  const run={id:'site',day:360,gate:{pools},meters:{groups,transfers},
     outputs:[{material,value:.5},{material,value:.3},{material:M.gasoline,value:.1}],
     classes:{gasoline:{totalT:100,indicative:{K5:80,unknown:5}}}};
   const audit={annual:{outputs:annual},flows:[{site:'site',outputs:flow}]};
@@ -90,4 +90,15 @@ test('a crude return and a fuel oil component are kept separate from documented 
   const residue=study({material:M.vacuumResidue,buy:false,annual:[{label:'Мазут',value:.8}]});
   assert.equal(residue.reference,0);
   assert.match(residue.rows[0].reason,/мазут/);
+});
+
+test('only measured pool withdrawals are evidence of a blending route for a remaining component',()=>{
+  const settings={material:M.reformate,annual:[{label:'Автобензин- всего',value:2}],buy:false};
+  const blend={material:M.gasoline,tonnes:100,inputs:[{material:M.reformate,tonnes:50}]};
+  const result=study({...settings,pools:[blend]});
+  assert.equal(result.gasoline.hasProcess,true);
+  assert.equal(result.split,.8);
+  assert.match(result.rows[0].reason,/товарные смеси/);
+  assert.equal(study({...settings,pools:[{...blend,tonnes:0}]}).gap,.8);
+  assert.equal(study({...settings,material:M.alkylate,pools:[blend]}).gap,.8);
 });

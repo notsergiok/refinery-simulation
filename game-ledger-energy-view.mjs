@@ -43,12 +43,16 @@ export function attachEnergyPanel(panel,{el,table,replaceRows,unit,openNode}){
       'Здесь суммируются балансы процессов. Внутренние потоки присутствуют в энтальпии и сырья, и продуктов. Изменение теплового запаса в ёмкостях и трубах не моделируется.')+
       (e.incomplete?' Набор измерений неполный. Сверка энергии недоступна.':'');
     span.textContent=hours>0?'Средняя мощность за '+unit(hours,'ч')+' включает простои. Энергия рассчитана по объёму переработки.':'Продолжительность интервала пока равна нулю.';
+    const siteMeter=r.scope?.groupId==='site-gate-energy';
+    const includesGeneration=siteMeter||r.gate?.utilities?.totals?.chpKWh>0||r.gate?.utilities?.totals?.boilerKWh>0;
+    const fuelLabel=siteMeter?'Топливо ТЭЦ и котла':'Топливо печей, ТЭЦ и котла';
+    const duty=(key,label)=>includesGeneration&&key==='fuelKWh'?fuelLabel+' по НТС':label;
     replaceRows(utilities,rows.filter(([,k])=>thermal||['electricityKWh','generatedKWh','netElectricityKWh'].includes(k)).map(([label,k])=>({
-      attrs:{duty:k},cells:[label,mwh(e[k]),hours>0?mwh(e[k]/hours):'—']})));
+      attrs:{duty:k},cells:[duty(k,label),mwh(e[k]),hours>0?mwh(e[k]/hours):'—']})));
     const a=e.account;
     balance.hidden=!a;
     if(a){
-      const values=a.rows.map(row=>({attrs:{term:row.key},cells:[row.label,row.incoming?mwh(row.incoming):'—',row.outgoing?mwh(row.outgoing):'—']}));
+      const values=a.rows.map(row=>({attrs:{term:row.key},cells:[duty(row.key,row.label),row.incoming?mwh(row.incoming):'—',row.outgoing?mwh(row.outgoing):'—']}));
       values.push({attrs:{term:'total'},cells:['Итого',mwh(a.inputKWh),mwh(a.outputKWh)]});
       replaceRows(firstLaw,values);
       badge.dataset.state=a.closed?'closed':'open';badge.textContent=a.closed?'Сходится':'Расхождение';

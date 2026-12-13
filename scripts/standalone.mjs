@@ -5,13 +5,14 @@ import { build } from 'esbuild'
 import { calculateStudy, studyReport } from '../annual-study.mjs'
 import { packHistory } from '../game-history-archive.mjs'
 import { createWorld } from '../engine.mjs'
+import { withSitePolicy } from '../site-policy-view.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const output = process.argv[2]
 if (!output) throw new Error('Укажите путь к выходному HTML-файлу.')
 
 // Compute the unchanged example once with the exact same study engine.
-const initialJSON = JSON.stringify(createWorld())
+const initialJSON = JSON.stringify(withSitePolicy(createWorld()))
 function demoStudy() {
   const states = new Map(), frames = []
   const example = JSON.parse(initialJSON)
@@ -37,7 +38,7 @@ const worker = await build({
   format: 'iife', minify: true, target: 'safari14', charset: 'utf8', write: false,
 })
 
-const styles = ['style.css','ledger.css','engineering.css','blend-planner.css','investment.css','prices.css','sankey.css','planning.css','source-review.css']
+const styles = ['style.css','ledger.css','engineering.css','blend-planner.css','investment.css','prices.css','sankey.css','planning.css','source-review.css','site-policy.css']
 const [html, css, bundle] = await Promise.all([
   readFile(path.join(root, 'index.html'), 'utf8'),
   Promise.all(styles.map(name => readFile(path.join(root, name), 'utf8'))),

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="sankey.css">
   <link rel="stylesheet" href="planning.css">
   <link rel="stylesheet" href="source-review.css">
+  <link rel="stylesheet" href="site-policy.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body class="locked">
@@ -133,6 +134,12 @@
       </aside>
     </section>
     <section class="data-screen" id="balance" hidden>
+      <button type="button" id="open-site-policy" aria-haspopup="dialog" aria-controls="site-policy-dialog">
+        <strong>Энергия и выпуск</strong>
+        <span id="site-policy-energy"></span>
+        <span id="site-policy-products"></span>
+        <span class="site-policy-edit"><i data-icon="settings" aria-hidden="true"></i>Настроить</span>
+      </button>
       <section id="period-ledger" aria-label="Баланс за выбранный период"></section>
     </section>
 
@@ -142,6 +149,39 @@
     <section class="plan-screen" id="prices" aria-label="Макропараметры и цены" hidden></section>
   </main>
   <div id="toast" role="status" hidden></div>
+  <dialog id="site-policy-dialog" role="dialog" aria-modal="true" aria-labelledby="site-policy-title">
+    <h2 id="site-policy-title">Энергия и выпуск</h2>
+    <p>Модель рассчитывает расход топлива и отгрузку всего НПЗ за сутки. Настройки действуют только на этой площадке.</p>
+    <form method="dialog">
+      <fieldset>
+        <legend>Энергоснабжение НПЗ</legend>
+        <label><input name="mode" type="radio" value="gas">
+          <span><strong>Газ и покупная энергия</strong>
+            Печи работают на заводском газе. Дефицит покрывает покупной метан. Пар и электроэнергия поступают извне.</span>
+        </label>
+        <label><input name="mode" type="radio" value="own">
+          <span><strong>Своё топливо для печей</strong>
+            Печи сжигают заводской газ, затем СУГ и жидкие остатки. При дефиците НПЗ покупает метан. Пар и электроэнергия поступают извне.</span>
+        </label>
+        <label><input name="mode" type="radio" value="chp">
+          <span><strong>Собственная ТЭЦ и котельная</strong>
+            Завод вырабатывает пар и электроэнергию. На топливо идут заводской газ, затем СУГ и жидкие остатки. Дефицит покрывает покупной метан.</span>
+        </label>
+        <label><input name="mode" type="radio" value="legacy">
+          <span><strong>Только отборы по схеме</strong>
+            Завод оплачивает энергию по тарифам и расходует топливо только по существующим линиям. Дополнительного отбора из отгрузки нет.</span>
+        </label>
+      </fieldset>
+      <label><input name="pools" type="checkbox">
+        <span><strong>Смешивать перед отгрузкой</strong>
+          После отбора топлива завод смешивает совместимые суточные партии отдельно для бензина, ДТ, керосина и мазута. Оценка качества не заменяет сертификацию.</span>
+      </label>
+      <div class="dialog-actions">
+        <button value="cancel" formnovalidate>Отмена</button>
+        <button value="apply" class="action">Пересчитать год</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="hookup-dialog" class="engineering-window" aria-labelledby="hookup-title"></dialog>
   <dialog id="streams-dialog" class="engineering-window" aria-labelledby="streams-title"></dialog>
   <dialog id="blend-dialog" aria-labelledby="blend-title"></dialog>
@@ -169,6 +209,7 @@
       <dt>Компоновка</dt><dd>Кнопка «Упорядочить схему» подбирает расположение объектов и трассировку линий. Стрелка рядом возвращает прежнее расположение до следующего изменения состава схемы.</dd>
       <dt>Добавить объект</dt><dd>Нажмите «Добавить». Выберите установку и укажите свободное место на карте. Группа аппаратов строится целиком. Вторичные установки сгруппированы по основному сырью. Кнопка «Приём нефти» открывает мощность и паспорт поставки. «Добавить отгрузку» достраивает недостающие пути отвода продукции и буферные ёмкости. Команда «Соединить площадку» строит совместимые линии на всём заводе. «Автоподключение» в инспекторе и мастере строит линии выбранной установки. Через «Настроить линии» можно указать источник и получатель вручную.</dd>
       <dt>Качество и сбыт</dt><dd>Откройте «Приём нефти» и «Библиотека нефти», чтобы сравнить анализы. Новое качество применяется к будущим поставкам. Щёлкните аппарат или трубу для анализа партии. В товарном парке выберите раздельную отгрузку ДТ или смешение до спецификации. В «Балансе» можно посмотреть качество, покупателей и выручку за сутки, неделю, месяц или год.</dd>
+      <dt>Энергия и выпуск</dt><dd>В разделе «Баланс» выберите источники энергии и включите или отключите смешение суточных партий перед отгрузкой. Расчёт выполняется по всему НПЗ без изменения схемы. Настройки сохраняются для каждой площадки отдельно.</dd>
       <dt>Смешение</dt><dd>Выберите парк и марку ДТ или бензина. «Подобрать максимум» рассчитывает массу партии в пределах спецификации. Пробы не пополняют запасы. Чтобы изменить работу завода, примените режим парка или пропорцию бензиновых компонентов.</dd>
       <dt>Санки</dt><dd>Показывает направления и массу потоков за 360 суток. Внутри завода один и тот же материал проходит несколько переделов. Сравнивайте приём и отгрузку на внешней границе.</dd>
       <dt>Цены</dt><dd>Задайте цены закупки сырья, реализации и тарифы для выбранного проекта. При сохранении пересчитываются итоги НПЗ.</dd>

@@ -365,6 +365,7 @@ function gasoline(panel,s,{simulation:sim}){
     table(['Выпуск базовой смеси','Выпуск смеси, включая эфиры','Отгрузка до','Отгрузка после'],
       [[amount(r.base),amount(r.output),amount(r.before),amount(r.after)]]),
     tag('p','Базовая смесь входит в общий выпуск. Часть продукции может оставаться в ёмкостях и трубопроводах.'));
+  if(s.utility?.dispatch)batch.append(tag('p','Выпуск и подача учитывают смешение перед отгрузкой. При повторном смешении бензина к подаче добавляются только новые компоненты. Состав итоговых смесей приведён на вкладке «ТЗП и выпуск».'));
   if(sim.run?.approx)batch.append(tag('p','Режим оценочный. Год рассчитан по средним расходам после пуска.','eng-warning'));
   if(r.metered?.length)batch.append(
     table(['Компонент','Источник','По документам','Закупка модели','В смеситель','Δ подачи','Продано отдельно'],r.metered.map(m=>[
@@ -491,7 +492,7 @@ function fuelReview(panel,s,{simulation:sim}){
         table(['Компонент','Источник','Сера, мг/кг','Доступно','Только К5','По заказам','Δ вовлечения'],
           run.receipts.lots.map((l,i)=>[l.label,l.tank,amount(l.quality.sulfurMgKg),amount(l.available/1000),
             amount(k5.used[i]/1000),amount(observed.used[i]/1000),delta((observed.used[i]-k5.used[i])/1000)])),
-        tag('p','Отбор приведён за год по входным линиям смесителей. При нескольких оптимальных рецептурах распределение отдельных компонентов может меняться.'));
+        tag('p','Отбор приведён за год по входам в смешение. База, повторно направленная на смешение, исключена. При нескольких оптимальных рецептурах распределение отдельных компонентов может меняться.'));
       plan.append(detail);
     }
     panel.append(plan);
@@ -631,10 +632,12 @@ function operatingReview(panel,s,{simulation:sim}){
     list.append(tag('summary',entry(rows[0])+' и ещё '+(rows.length-1)),messages(rows.slice(1).map(entry)));
     return list;
   };
+  const blends=run.gate?.pools??[];
   panel.append(block('Отгрузка по потокам',
-    tag('p','Показаны измеренные передачи от отправителей на терминал и получателям на переработку. Объёмы передачи могут отличаться от продаж из-за запасов. Повторные переделы и рециклы не складываются с отгрузкой.'),
-    table(['Материал','Продано','На терминал от','На переработку в'],op.sold.map(x=>[
-      x.label,amount(x.value),route(x.outlets),route(x.downstream)]))));
+    tag('p','Показания линий до терминала могут отличаться от продаж из-за запасов, отбора на топливо и смешения перед отгрузкой. Внутренние передачи не складываются с продажами.'),
+    table(['Материал','Продано',...(blends.length?['Из них после смешения']:[]),'На терминал от','На переработку в'],op.sold.map(x=>[
+      x.label,amount(x.value),...(blends.length?[ktValue(sumBy(blends.filter(p=>p.material===x.material),p=>p.tonnes))]:[]),
+      route(x.outlets),route(x.downstream)]))));
   const edits=block('Изменения обвязки · добавлено '+repair.added.length+' · расширено '+op.changed.length);
   if(repair.notes.length)edits.append(messages(repair.notes));
   if(repair.added.length)edits.append(table(['Линия','Откуда','Куда','Поток','Основание'],repair.added.map(e=>[
@@ -660,50 +663,179 @@ export function utilityGroups(items){
   return [all,all.filter(x=>x.gas>0),all.filter(x=>x.gas===0),all.filter(x=>!known(x.gas))].map(stats);
 }
 
+const poolTitles={gasoline:'Бензин',diesel:'ДТ',kerosene:'Керосиновый компонент',fuelOil:'Остаточное топливо'};
+const dispatchMode={gas:'Печи с подпиткой газом',own:'Своё топливо для печей',chp:'ТЭЦ и котёл с подпиткой газом'};
+const pooledT=d=>sumBy(Object.values(d.poolT),t=>t);
+const millions=rubles=>delta(rubles/1e6);
+
+// One dispatch per run, including sites which share an annual profile.
+// Weight the model by its own crude receipts, separately from source totals.
+export function dispatchTotals(items){
+  const sites=items.filter(x=>x.summary.utility?.dispatch);
+  const total=f=>sumBy(sites,x=>f(x.summary.utility.dispatch));
+  const crudeT=sumBy(sites,x=>x.summary.operation.actual.crude)*1000;
+  const ownFuelT=total(d=>d.ownFuelT),externalFuelT=total(d=>d.externalFuelT),lossT=total(d=>d.lossT);
+  const pct=t=>crudeT>0?100*(t+lossT)/crudeT:null;
+  return {ownFuelT,externalFuelT,lossT,ownPct:pct(ownFuelT),grossPct:pct(ownFuelT+externalFuelT),
+    divertedT:total(d=>d.divertedT),poolGainRubles:total(d=>d.poolGainRubles),
+    poolT:Object.fromEntries(Object.keys(poolTitles).map(k=>[k,total(d=>d.poolT[k])]))};
+}
+
+// The source may aggregate several sites. Compare the two ratios on the
+// same cohort, weighting each side by its own throughput after exclusions.
+export function dispatchComparison(rows){
+  const comparable=rows.filter(x=>x.summary.utility?.dispatch&&x.summary.utility.comparable);
+  if(!comparable.length)return null;
+  const [groups,,,,sourcePct]=utilityGroups(comparable)[0];
+  const {ownPct,grossPct}=dispatchTotals(comparable);
+  return {groups,sites:comparable.length,sourcePct,ownPct,grossPct};
+}
+function dispatchOverview(section,rows,show){
+  const sites=rows.filter(x=>x.summary.utility.dispatch);
+  if(!sites.length)return;
+  const sum=dispatchTotals(sites);
+  const matched=dispatchComparison(sites);
+  const gaps=sites.filter(x=>x.summary.utility.dispatch.gasGapT>1);
+  const siteLabel=({summary:s,id})=>{
+    const link=button(s.site,()=>show(id),'sr-link');
+    const {mode}=s.utility.dispatch;
+    if(mode==='gas')return link;
+    const label=tag('div',null,'sr-dispatch-site');
+    label.append(link,tag('small',dispatchMode[mode]));
+    return label;
+  };
+  const grid=(columns,values)=>{
+    const all=table(['Площадка',...columns],[
+      ['Итого',...values(sum)],
+      ...sites.map(x=>[siteLabel(x),...values(x.summary.utility.dispatch,x.summary)])
+    ]);
+    all.classList.add('sr-all','sr-operations','sr-dispatch');
+    return all;
+  };
+  section.append(tag('h4','Расход топлива в годовом расчёте'));
+  if(matched)section.append(tag('p','Сопоставимая выборка · площадок '+matched.sites+', профилей '+matched.groups+
+    '. ТЗП по исходным данным '+amount(matched.sourcePct)+' %, в расчёте со своим топливом '+amount(matched.ownPct)+
+    ' %, с учётом внешнего топлива '+amount(matched.grossPct)+' %. Обе стороны взвешены по собственному объёму сырья.'));
+  if(gaps.length)section.append(tag('p','В профиле закупка газа равна нулю. В расчёте осталась потребность в метане, тыс. т · '+
+    gaps.map(({summary:s})=>s.site+' — '+ktValue(s.utility.dispatch.gasGapT)).join(', ')+'.','eng-warning'));
+  section.append(
+    tag('p','Без пометки у площадки печи используют заводской газ и покупной метан. В режиме «Своё топливо для печей» до закупки метана также используются СУГ и остатки. Этот режим сохраняет внешние поставки пара и электричества.'),
+    grid(['Источник, %','Свои ТЗП, %','Все ТЗП, %','Своё топливо','Внешнее¹','Потери','Из продаж²'],
+      (d,s)=>[amount(s?.utility.pct),amount(d.ownPct),amount(d.grossPct),ktValue(d.ownFuelT),
+        ktValue(d.externalFuelT),ktValue(d.lossT),ktValue(d.divertedT)]),
+    tag('p','Обе доли включают потери. Итог модели взвешен по принятой нефти на показанных площадках. ¹ Включая топливо неизвестного происхождения. ² Часть своего топлива, снятая с продажи.'),
+    disclosure('Смешение перед отгрузкой · '+quantity(pooledT(sum)/1000)+' тыс. т',
+      grid([...Object.values(poolTitles),'Всего','Δ выручки, млн ₽'],d=>[
+        ...Object.keys(poolTitles).map(k=>ktValue(d.poolT[k])),ktValue(pooledT(d)),millions(d.poolGainRubles)]),
+      tag('p','Выпуск пулов уже входит в отгрузку. Он включает смеси и компоненты, подходящие по качеству без смешения. Изменение выручки рассчитано относительно раздельной продажи компонентов по ценам модели.')));
+}
+
 function utilityOverview(panel,items,show){
   panel.append(tag('p','ТЗП — топливные затраты и потери в процентах от нефтяного сырья. Массы в тыс. т за 360 суток, пусковой H₂ в тоннах. Нажмите код для проверки по исходным строкам, потребителям и партиям.'));
-  for(const scenario of [false,true]){
-    const rows=items.filter(x=>x.summary.utility&&!!x.summary.gasoline.scenario===scenario);
-    if(!rows.length)continue;
-    const section=block(periodTitle(rows[0].summary.gasoline)+' · '+rows.length);
+  const periods=new Map();
+  for(const x of items.filter(x=>x.summary.utility)){
+    const title=periodTitle(x.summary.gasoline);
+    if(!periods.has(title))periods.set(title,[]);
+    periods.get(title).push(x);
+  }
+  for(const [title,rows] of periods){
+    const scenario=rows[0].summary.gasoline.scenario;
+    const section=block(title+' · '+rows.length);
+    dispatchOverview(section,rows,show);
     if(!scenario){
       const labels=['Сопоставимые группы','Есть закупка газа','Указан ноль','Газ не раскрыт'];
       section.append(table(['Граница профиля','Групп','Сырьё','Топливо','Потери','ТЗП, %'],
         utilityGroups(rows).map((values,i)=>[labels[i],...values.map(amount)])),
         tag('p','Доли взвешены по сырью. Общий профиль нескольких площадок учтён один раз. Исключены профили с другой границей подготовки газа и конденсата. Закупка газа может целиком приходиться на производство водорода.'));
     }
-    const grid=table(['Площадка','ТЗП, %','Свои, %','С газом, %','Дефицит, ГВт·ч','Пуск H₂, т','Импорт H₂¹','ДТ >10 ppm','Кандидаты²','П/ф всего','Без передела'],rows.map(({summary:s,id})=>{
+    const grid=table(['Площадка','Источник, %','Своя ТЭЦ, %','С газом, %','Дефицит ТЭЦ, ГВт·ч','Пуск H₂, т','Импорт H₂¹','ДТ >10 ppm','Кандидаты²','П/ф всего','Без передела'],rows.map(({summary:s,id})=>{
       const u=s.utility;
       return [button(s.site,()=>show(id),'sr-link'),amount(u.pct),amount(u.ownPct),amount(u.gasPct),
         amount(u.deficit/1000),amount(u.startH2T),ktValue(u.continuousH2T),ktValue(u.highT),ktValue(u.screenedT),amount(u.sales.total),amount(u.sales.noProcess)];
     }));
     grid.classList.add('sr-utilities','sr-all');
-    section.append(grid);
+    section.append(tag('h4','Условные варианты энергоснабжения и диагностика выпуска'),grid);
     panel.append(section);
   }
-  panel.append(tag('p','ТЗП взяты из профиля. «Свои» и «С газом» показывают только собственное топливо и потери при двух вариантах энергоснабжения. При дефиците учтена только покрытая часть. ¹ Прочие закупки H₂ без пусковой партии. ДТ свыше 10 ppm включает только товарные партии. ² Кандидаты на ДТ — проданные компоненты, у которых средние показатели серы, плотности и цетанового числа укладываются в ограничения модели. Входят в общий объём полуфабрикатов. Отсутствие следующего передела само по себе не означает ошибку.'));
+  panel.append(tag('p','«Своя ТЭЦ» и «С газом» показывают долю собственного топлива и потерь при двух условных вариантах энергоснабжения. При дефиците учтена только покрытая часть. ¹ Прочие закупки H₂ без пусковой партии. ДТ свыше 10 ppm включает только товарные партии. ² Кандидаты на ДТ — проданные компоненты, у которых средние показатели серы, плотности и цетанового числа укладываются в ограничения модели. Входят в общий объём полуфабрикатов. Отсутствие следующего передела само по себе не означает ошибку.'));
 }
 function disclosure(title,...body){
   const details=tag('details');
   details.append(tag('summary',title),...body);return details;
+}
+function dispatchReview(panel,run,d){
+  const {fuel:f,gate:g}=run;
+  const {totals:t}=f.actual;
+  const mode=dispatchMode[d.mode];
+  const energy=block('Годовой расход топлива · '+mode,
+    table(['Топливо и потери','Собственное','Внешнее¹','Всего'],[
+      ['Установки',ktValue(f.explicitOwnT),ktValue(f.explicitT-f.explicitOwnT),ktValue(f.explicitT)],
+      ['Выжиг кокса',ktValue(f.burnedCokeT),'—',ktValue(f.burnedCokeT)],
+      ['Дополнительное топливо',ktValue(t.ownFuelT),ktValue(t.methaneT),ktValue(t.ownFuelT+t.methaneT)],
+      ['Технологические потери',ktValue(d.lossT),'—',ktValue(d.lossT)],
+      ['Итого',ktValue(t.ownFuelLossT),ktValue(d.externalFuelT),ktValue(t.grossFuelLossT)]
+    ]),
+    tag('p','¹ Включая топливо неизвестного происхождения. На дополнительное топливо направлено '+quantity(t.offsiteUsedT/1000)+
+      ' тыс. т из отвода и '+quantity(t.divertedT/1000)+' тыс. т из продаж. Дополнительно закуплено '+quantity(t.methaneT/1000)+
+      ' тыс. т метана. Метан на производство водорода учтён отдельно.'),
+    table(['Энергия топлива, ГВт·ч','Печи','ТЭЦ','Котёл','Итого'],[
+      ['По низшей теплоте сгорания',...[t.furnaceKWh,t.chpKWh,t.boilerKWh,t.fuelKWh].map(v=>amount(v/1e6))]]));
+  if(d.mode==='own')energy.append(tag('p','Печи используют заводской газ, СУГ и остаточные потоки. При нехватке топлива модель докупает метан. Дополнительная генерация электроэнергии и пара не предусмотрена.'));
+  const fuels=new Map();
+  for(const row of f.actual.withdrawals){
+    const {material:m}=row;
+    if(!fuels.has(m))fuels.set(m,{offsite:0,sale:0});
+    fuels.get(m)[row.from]+=row.tonnes;
+  }
+  if(fuels.size)energy.append(table(['Своё доп. топливо','Из отвода','Из продаж','На сжигание'],
+    [...fuels].map(([m,r])=>[MATERIALS[m],ktValue(r.offsite),ktValue(r.sale),ktValue(r.offsite+r.sale)])));
+  const streams=f.pools.filter(x=>x.soldT||x.offsiteT||x.receivedT||x.producedT||x.consumedT);
+  if(streams.length)energy.append(disclosure('Баланс газа, СУГ и остатков',
+    table(['Материал','Приём','Выпуск','Расход','Отвод','Продажи'],streams.map(x=>[
+      x.label,...[x.receivedT,x.producedT,x.consumedT,x.offsiteT,x.soldT].map(ktValue)])),
+    tag('p','Здесь показано движение материалов после отбора на топливо и смешения. Изменения запасов и переклассификацию смотрите в годовом балансе.')));
+  const blends=block('Смешение перед отгрузкой',
+    table(['До отбора','На топливо','Итоговая отгрузка','Из них через пулы'],[
+      [ktValue(g.soldBeforeT),ktValue(d.divertedT),amount(run.sold),ktValue(pooledT(d))]]));
+  if(g.pools.length)blends.append(
+    table(['Пул','Масса','Компоненты, тыс. т','Δ выручки, млн ₽'],g.pools.map(p=>[
+      poolTitles[p.pool],ktValue(p.tonnes),p.inputs.map(x=>MATERIALS[x.material]+' · '+quantity(x.tonnes/1000)).join(', '),millions(p.deltaRubles)])),
+    tag('p','Выпуск пула заменяет продажу исходных компонентов той же массы. Подходящая партия может состоять из одного компонента. Соответствие полной спецификации требует проверки паспорта партии.'));
+  else blends.append(tag('p',g.poolsEnabled?'За год дополнительного выпуска через пулы не было.':'Дополнительное смешение отключено.'));
+  blends.append(table(['Изменение выручки','Отбор на топливо','Смешение','Итого'],[
+    ['Млн ₽',millions(-t.lostRevenueRubles),millions(d.poolGainRubles),millions(g.revenueDeltaRubles)]]));
+  panel.append(energy,blends);
 }
 function utilityReview(panel,s,{simulation:sim}){
   if(!s.utility){panel.append(tag('p','Для этой версии нет сверки топливных затрат.'));return;}
   const {run,utilitySource:r,destiny:d,review={}}=sim;
   const {fuel:f,diesel,startupPurchases:lots}=run;
   const {h2,scenarios:{imported,autonomous}}=f;
-  const head=tag('p',periodTitle(s.gasoline)+' · '+s.site+' · '+flowUnit+'. Расчёт откалиброванной копии'+
+  const {dispatch}=s.utility;
+  const head=tag('p',periodTitle(s.gasoline)+' · '+s.site+(dispatch&&dispatch.mode!=='gas'?' · '+dispatchMode[dispatch.mode]:'')+' · '+flowUnit+'. Расчёт откалиброванной копии'+
     (run.approx?' с оценкой по средним расходам после пуска.':'.')+' Изменения своей схемы смотрите в разделе «Баланс».');
   const summary=tag('div',null,'sr-summary sr-utility-cards');
   for(const [label,value,hint] of [
     ['ТЗП по источнику, %',r.pct,known(r.depth)?'Глубина '+quantity(r.depth)+' %':'Топливо и потери'],
-    ['Своя энергия, %',autonomous.ownFuelLossPct,autonomous.uncoveredMWh>.01?'Не покрыто '+quantity(autonomous.uncoveredMWh/1000)+' ГВт·ч':'Условная ТЭЦ и котёл'],
-    ['С внешним газом, %',imported.ownFuelLossPct,'Дополнительно '+quantity(imported.externalGasT/1000)+' тыс. т метана']
+    ...(dispatch?[
+      ['Свои ТЗП, %',dispatch.ownPct,'Собственное топливо и потери'],
+      ['Все ТЗП, %',dispatch.grossPct,'С учётом внешнего топлива']
+    ]:[
+      ['Своя энергия, %',autonomous.ownFuelLossPct,autonomous.uncoveredMWh>.01?'Не покрыто '+quantity(autonomous.uncoveredMWh/1000)+' ГВт·ч':'Условная ТЭЦ и котёл'],
+      ['С внешним газом, %',imported.ownFuelLossPct,'Дополнительно '+quantity(imported.externalGasT/1000)+' тыс. т метана']
+    ])
   ]){
     const card=tag('div');card.append(tag('span',label),amount(value),tag('small',hint));summary.append(card);
   }
   panel.append(head,summary);
-  if(review.comparable===false)panel.append(tag('p','Границы исходного профиля и расчёта различаются. Площадка исключена из взвешенного итога.','eng-warning'));
+  if(review.comparable===false)panel.append(tag('p','Границы исходного профиля и расчёта различаются. Площадка исключена из взвешенного итога по источнику.','eng-warning'));
+  if(dispatch?.gasGapT>1){
+    const makeup=f.actual.totals.methaneT;
+    panel.append(tag('p','В профиле поступление природного газа равно нулю. За год в модели куплено '+
+      ktValue(dispatch.gasGapT)+' тыс. т метана, в том числе на дополнительное топливо '+ktValue(makeup)+
+      ' тыс. т. Проверьте источники топлива, сырьё УПВ и тепловую нагрузку. Покупка включена в баланс.','eng-warning'));
+  }
+  if(dispatch)dispatchReview(panel,run,dispatch);
   if(review.notes?.length)panel.append(messages(review.notes));
   if(sim.utilities?.notes?.length)panel.append(messages(sim.utilities.notes));
   const profile=block('Топливо и потери по источнику',
@@ -733,7 +865,8 @@ function utilityReview(panel,s,{simulation:sim}){
   if(autonomous.rows.length)energy.append(table(['Своя энергия','Из отвода','Из продаж','Останется к продаже','ГВт·ч'],
     autonomous.rows.map(x=>[x.label,ktValue(x.fromOffsiteT),ktValue(x.fromSalesT),ktValue(x.afterT),amount(x.energyMWh/1000)])));
   if(autonomous.uncoveredMWh>.01)energy.append(tag('p','Дефицит эквивалентен '+quantity(autonomous.shortfallOilT/1000)+' тыс. т мазута с теплотой сгорания 40 ГДж/т. Это оценка потребности. Расчётная доля отражает только покрытую часть.','eng-warning'));
-  panel.append(energy);
+  panel.append(dispatch?disclosure('Сравнить два условных варианта энергоснабжения',
+    tag('p','Варианты используют потоки до отбора на топливо и смешения перед отгрузкой. Они не изменяют годовой расчёт.'),energy):energy);
   const products=block('Назначение полупродуктов',
     table(['Товар','Профиль','Передел','Продано','Признаки К5','Без анализа'],[['Автобензин',d.gasoline],['ДТ',d.diesel]].map(([name,x])=>
       [name,amount(x.target),x.hasProcess?'Есть':'Нет',amount(x.kt),amount(x.k5),amount(x.unknown)])),

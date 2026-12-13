@@ -39,7 +39,9 @@ const vessels=new Set(['productTank','crudeTank','heatedTank','sphere','cokeSilo
 const endTypes=new Set(['market','primaryRail','offsites','wastewater']);
 const inTypes=new Set(['source','waterSupply','hydrogenSupply']);
 const flowTotals=['opening','closing','received','produced','consumed','reclassifiedIn','reclassifiedOut','sold','offsite','removed','residual'];
-export const stageNames=['Приём','Первичная','Буфер','Переработка','Смешение','Хранение','Отгрузка и отвод'];
+export const stageNames=['Приём','Первичная','Буфер','Переработка','Смешение','Хранение','Распределение','Товар и топливо','Отвод'];
+const gateNames={'site-gate-energy':'Топливо и энергия','site-gate-diesel':'Смешение ДТ','site-gate-fuelOil':'Смесь остатков'};
+const isGate=id=>typeof id==='string'&&id.startsWith('site-gate-');
 function stage(g,n){
   if(inTypes.has(g.type)||g.type?.startsWith('import:')||n.process==='source')return 0;
   if(endTypes.has(g.type)||g.type?.startsWith('dispatch:')||['sale','sink'].includes(n.process))return 6;
@@ -123,9 +125,20 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
   const unitsById=new Map(world.groups.map(g=>[g.id,g]));
   const parts=new Map(world.nodes.map(n=>[n.id,n]));
   const byId=new Map(),lines=new Map(),channels=terminalChains(world);
-  function resolve(id,m,create=true){
+  function addNode(node){
+    byId.set(node.id,{material:null,received:0,sold:0,offsite:0,removed:0,consumed:0,produced:0,
+      opening:0,closing:0,incoming:0,outgoing:0,boundary:[],tanks:[],links:[],...node});
+  }
+  // Battery-limit allocations are metered in the journal only. Keep a pool
+  // together across its feed grades, even if one is also the sold product.
+  function resolve(id,m,create=true,label,group){
+    if(!selected(m))return null;
+    if(isGate(id)){
+      if(!byId.has(id)&&create)addNode({id,group:group??id,level:7,short:gateNames[group]??label??id,label:label??id,gate:true});
+      return byId.get(id);
+    }
     const n=parts.get(id);
-    if(!n||!selected(m))return null;
+    if(!n)return null;
     const g=unitsById.get(n.groupId)??n;
     const level=stage(g,n),split=[0,2,5,6].includes(level)||g.type?.startsWith('header:');
     const terminal=level===6?channels.get(id+'|'+m):null;
@@ -133,32 +146,54 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
     if(!byId.has(key)&&create){
       const name=split?nodeGrade(m):shortUnit(g);
       const short=terminal?name.replace('Дизельное топливо','ДТ')+' · '+terminal:name;
-      byId.set(key,{id:key,group:g.id,level,short,label:g.label??g.id,terminal,
-        material:split?m:null,type:g.type,received:0,sold:0,offsite:0,removed:0,
-        opening:0,closing:0,incoming:0,outgoing:0,boundary:[],tanks:[],links:[]});
+      addNode({id:key,group:g.id,level,short,label:g.label??g.id,terminal,material:split?m:null,type:g.type});
     }
     return byId.get(key);
+  }
+  function meter(sender,receiver,s,material,accepted,sent,delivered){
+    const id=s.edgeId+'|'+material;
+    let link=lines.get(id);
+    if(!link){
+      link={id,edgeId:s.edgeId,source:sender.id,target:receiver.id,fromLabel:s.fromLabel,toLabel:s.toLabel,
+        from:s.from,to:s.to,material,accepted,family:materialFamily(material),sent:0,delivered:0};
+      if(sender.gate||receiver.gate)link.allocation=s.purpose??(sender.gate?'Пар в сеть':
+        receiver.group==='site-gate-energy'?'На топливо':'На смешение');
+      lines.set(id,link);
+      sender.links.push(link);receiver.links.push(link);
+    }
+    link.sent+=sent;sender.outgoing+=sent;
+    link.delivered+=delivered;receiver.incoming+=delivered;
+  }
+  // External utility purchases and emissions are single boundary postings.
+  // Draw each as a zero-hold-up ribbon, crediting its boundary exactly once.
+  function utilityBoundary(gate,s){
+    const supply=s.direction==='received',m=s.material,id=gate.id+'|'+s.direction+'|'+m;
+    const label=supply?'Внешняя поставка':'Отвод с НПЗ';
+    if(!byId.has(id))addNode({id,group:gate.group,label,short:nodeGrade(m),level:supply?0:8,material:m});
+    const port=byId.get(id);
+    const [from,to]=supply?[port,gate]:[gate,port];
+    meter(from,to,{edgeId:id,purpose:label,from:from.id,to:to.id,fromLabel:from.label,toLabel:to.label},
+      m,m,s.tonnes,s.tonnes);
+    return port;
   }
   for(const s of report.streams){
     if(!(s.tonnes>1e-9))continue; // Numerical dust below one milligram.
     if(s.direction==='incoming'||s.direction==='outgoing'){
       const material=s.carriedMaterial??s.material,accepted=s.acceptedMaterial??material;
       if(!selected(material))continue;
-      const sender=resolve(s.from,material),receiver=resolve(s.to,accepted);
+      const sender=resolve(s.from,material,true,s.fromLabel,s.fromGroupId);
+      const receiver=resolve(s.to,accepted,true,s.toLabel,s.toGroupId);
       if(!sender||!receiver||sender===receiver)continue;
-      const id=s.edgeId+'|'+material;
-      let link=lines.get(id);
-      if(!link){
-        link={id,edgeId:s.edgeId,source:sender.id,target:receiver.id,fromLabel:s.fromLabel,toLabel:s.toLabel,
-          from:s.from,to:s.to,material,accepted,family:materialFamily(material),sent:0,delivered:0};
-        lines.set(id,link);
-        sender.links.push(link);receiver.links.push(link);
-      }
-      if(s.direction==='outgoing'){link.sent+=s.tonnes;sender.outgoing+=s.tonnes;}
-      else{link.delivered+=s.tonnes;receiver.incoming+=s.tonnes;}
+      meter(sender,receiver,s,material,accepted,s.direction==='outgoing'?s.tonnes:0,s.direction==='incoming'?s.tonnes:0);
+    }else if(isGate(s.nodeId)&&['consumed','produced'].includes(s.direction)){
+      const n=resolve(s.nodeId,s.material,true,s.nodeLabel,s.groupId);
+      if(n)n[s.direction]+=s.tonnes;
     }else if(['received','sold','offsite','removed'].includes(s.direction)){
-      const n=resolve(s.nodeId,s.material);
-      if(n){n[s.direction]+=s.tonnes;n.boundary.push(s);}
+      let n=resolve(s.nodeId,s.material,true,s.nodeLabel,s.groupId);
+      if(!n)continue;
+      if(n.gate&&['received','offsite'].includes(s.direction))n=utilityBoundary(n,s);
+      n[s.direction]+=s.tonnes;n.boundary.push(s);
+      if(n.gate&&s.direction==='sold')n.material=s.material;
     }
   }
   for(const t of world.nodes)if(vessels.has(t.equipmentType)){
@@ -172,8 +207,12 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
     if(n.level===5&&n.links.some(l=>l.source===n.id&&byId.get(l.target).level<5))n.level=2;
     if(n.type==='tank'&&n.tanks.length)n.short=storageLabels[keyAt[n.material]]??n.short;
     if(n.type==='primaryStorage'&&!n.links.some(l=>l.source===n.id&&byId.get(l.target).level<6))n.level=5;
-    n.tonnes=n.level===6?n.sold+n.offsite+n.removed:
-      n.level===0?n.received:n.incoming+n.received||n.outgoing+n.sold+n.offsite;
+    if(n.level===6){
+      n.allocated=n.links.reduce((t,l)=>t+(l.source===n.id&&l.allocation?l.sent:0),0);
+      n.tonnes=n.sold+n.offsite+n.removed+n.allocated;
+    }else if(n.gate)n.tonnes=n.sold||n.consumed||n.incoming;
+    else if(n.level===0)n.tonnes=n.incoming+n.received;
+    else n.tonnes=n.incoming+n.received||n.outgoing+n.sold+n.offsite;
   }
   for(const n of nodes)if(n.terminal&&!nodes.some(p=>p!==n&&p.terminal&&p.group===n.group&&p.material===n.material))
     n.short=nodeGrade(n.material);

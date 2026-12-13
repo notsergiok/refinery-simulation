@@ -16,7 +16,13 @@ const pos=n=>Number(n.toFixed(2));
 const tone=(c,text)=>'<i class="sk-dot" style="--tone:'+c+'"></i>'+esc(text);
 const field=(k,v)=>'<div><dt>'+esc(k)+'</dt><dd>'+v+'</dd></div>';
 const endpoint=n=>n.material==null?n.label:n.label+' · '+gradeName(n.material);
-const role=n=>n.level===0?'Приём':n.level===6?n.offsite?'Отвод':'Отгрузка':n.incoming+n.received?'Поступило':'Выпуск';
+function role(n){
+  if(n.allocated)return 'Распределено';
+  if(n.gate)return n.sold?'Отгрузка':'Израсходовано';
+  if(n.level===0)return 'Приём';
+  if(n.level===6||n.level===8)return n.offsite?'Отвод':'Отгрузка';
+  return n.incoming+n.received?'Поступило':'Выпуск';
+}
 const fullNode=n=>endpoint(n)+' · '+n.group;
 const lineName=(l,nodes)=>nodes.get(l.source).short+' → '+nodes.get(l.target).short;
 const lineAmount=l=>Math.max(l.sent,l.delivered);
@@ -28,7 +34,7 @@ function metrics(t){
   const data=[
     ['Поступило',amount(t.received),'#ffb96d'],
     ['Отгружено',amount(t.sold),'#58e9c8'],
-    ['Собственные нужды и отвод',amount(t.offsite+t.removed),'#c1aaff'],
+    ['Отвод и удаление',amount(t.offsite+t.removed),'#c1aaff'],
     ['Изменение при переработке',Math.abs(t.conversion)<.00005?'0<small> т</small>':sign(t.conversion)+amount(t.conversion),'#8bb6fc'],
     ['Изменение запасов',Math.abs(t.change)<.00005?'0<small> т</small>':sign(t.change)+amount(t.change),'#64dfff']
   ];
@@ -74,20 +80,22 @@ function chart(layout){
 
 function routeTable(graph,nodes){
   return '<table aria-label="Годовые показания на обоих концах линий"><thead><tr><th>Линия</th><th>Материал</th><th>Откуда</th><th>Куда</th><th>Подано, т</th><th>Принято, т</th><th>Δ в линии, т</th></tr></thead><tbody>'+
-    graph.links.map((l,k)=>'<tr data-sk-row="'+k+'"><td><button type="button" data-sk-select="'+k+'">'+esc(l.edgeId)+'</button></td>'+
+    graph.links.map((l,k)=>'<tr data-sk-row="'+k+'"><td><button type="button" data-sk-select="'+k+'">'+esc(l.allocation??l.edgeId)+'</button></td>'+
       '<td>'+tone(familyColor(l.material),MATERIALS[l.material])+'</td><td>'+esc(fullNode(nodes.get(l.source)))+'</td><td>'+esc(fullNode(nodes.get(l.target)))+'</td>'+
       '<td>'+exact.format(l.sent)+'</td><td>'+exact.format(l.delivered)+'</td><td>'+exact.format(l.sent-l.delivered)+'</td></tr>').join('')+'</tbody></table>';
 }
 function routeDetail(l,nodes){
   const from=nodes.get(l.source),to=nodes.get(l.target);
   const link=(n,tag,part)=>'<button class="sk-end" data-sk-owner="'+esc(n.id)+'"><b>'+esc(endpoint(n))+'</b><small>'+
-    esc(n.group+' · '+tag+' · '+part)+'</small></button>';
-  return '<small>Линия '+esc(l.edgeId)+'</small><h3>'+tone(familyColor(l.material),MATERIALS[l.material])+'</h3>'+
+    esc(l.allocation?n.group+' · '+part:n.group+' · '+tag+' · '+part)+'</small></button>';
+  return '<small>'+esc(l.allocation??'Линия '+l.edgeId)+'</small><h3>'+tone(familyColor(l.material),MATERIALS[l.material])+'</h3>'+
     link(from,l.from,l.fromLabel)+'<div class="sk-arrow">↓</div>'+link(to,l.to,l.toLabel)+
     (l.material!==l.accepted?'<p>Приём в составе потока «'+esc(MATERIALS[l.accepted])+'».</p>':'')+
+    (l.allocation?'<dl>'+field('Передано',tonnes(l.delivered))+'</dl>'+
+      '<p>Расчётное распределение на границе НПЗ. Отдельного трубопровода и запаса в пути нет.</p>':
     '<dl>'+field('Подано',tonnes(l.sent))+field('Принято',tonnes(l.delivered))+
     field('Δ запаса в трубе',signed(l.sent-l.delivered))+'</dl>'+
-    '<p>Толщина ленты у каждого конца соответствует годовому показанию на этом конце трубы. Разность остаётся в запасах линии.</p>';
+    '<p>Толщина ленты у каждого конца соответствует годовому показанию на этом конце трубы. Разность остаётся в запасах линии.</p>');
 }
 function nodeDetail(n,graph,nodes){
   const lines=(side,title)=>{
@@ -97,16 +105,20 @@ function nodeDetail(n,graph,nodes){
     return '<h4>'+title+'</h4>'+routes.map(([l,k])=>{
       const peer=nodes.get(inlet?l.source:l.target);
       return '<button class="sk-end" data-sk-select="'+k+'"><b>'+tone(familyColor(l.material),gradeName(l.material))+
-        ' · '+tonnes(inlet?l.delivered:l.sent)+'</b><small>'+esc(l.edgeId+' · '+peer.short+' · '+peer.group)+'</small></button>';
+        ' · '+tonnes(inlet?l.delivered:l.sent)+'</b><small>'+esc((l.allocation??l.edgeId)+' · '+peer.short+' · '+peer.group)+'</small></button>';
     }).join('');
   };
   return '<small>'+esc(n.group)+'</small><h3>'+esc(endpoint(n))+'</h3><dl>'+
     (n.received?field('Внешняя поставка',tonnes(n.received)):'')+
     (n.incoming?field('По входным линиям',tonnes(n.incoming)):'')+
-    (n.outgoing?field('По выходным линиям',tonnes(n.outgoing)):'')+
+    (n.outgoing?field(n.allocated?'Передано внутри НПЗ':'По выходным линиям',tonnes(n.outgoing)):'')+
+    (n.consumed?field('Израсходовано',tonnes(n.consumed)):'')+
+    (n.produced?field('Выпущено',tonnes(n.produced)):'')+
     (n.sold?field('Реализовано',tonnes(n.sold)):'')+
     (n.offsite?field('Отвод',tonnes(n.offsite)):'')+
-    field('Запас на начало',tonnes(n.opening))+field('Запас на конец',tonnes(n.closing))+'</dl>'+
+    (n.gate?'':field('Запас на начало',tonnes(n.opening))+field('Запас на конец',tonnes(n.closing)))+'</dl>'+
+    (n.allocated?'<p>Внутренняя передача исключена из отгрузки. В продажах учтён только остаток после распределения.</p>':'')+
+    (n.gate&&!graph.all?'<p>Видны только нефтяные потоки. Для сверки полного состава выберите «Все среды».</p>':'')+
     (n.tanks.length?'<h4>Хранение на конец года</h4>'+n.tanks.map(t=>'<p>'+esc(t.id+' · '+t.label)+
       '<br><strong>'+tonnes(t.closing)+'</strong> из '+tonnes(t.capacityT)+(t.capacityT?' · '+pct.format(100*t.closing/t.capacityT)+' %':'')+'</p>').join(''):'')+
     (n.boundary.length?'<h4>На границе НПЗ</h4>':'')+n.boundary.map(s=>'<p>'+esc(s.nodeLabel)+' · '+tonnes(s.tonnes)+'</p>').join('')+
@@ -121,7 +133,7 @@ function balanceDetail(t,all){
     field('Запас на конец',tonnes(t.closing))+field('Невязка',Math.abs(t.residual)<.00005?'&lt; 0,00005 т':tonnes(t.residual))+'</dl>'+
     (all?'':'<p>Граница включает нефтяные и синтетические углеводородные потоки, газовые смеси и кокс. У каждой смеси учитывается полная масса. Водород, вода, кислый газ, кислородсодержащие добавки и прочие среды доступны в режиме «Все среды».</p>')+
     '<p>Поступления и изменение массы выбранных потоков при переработке покрывают отгрузку, отвод и прирост запасов. Итоги включают оборудование и трубопроводы.</p>'+
-    '<p>На схеме указана масса на входе в установку или парк. Для терминалов показана фактическая отгрузка или отвод, для источников — внешнее поступление. На конечном узле без подачи из труб может быть показан выпуск из запасов.</p>'+
+    '<p>Установки и источники показывают суммарное поступление. Терминал распределяет поток между продажей, отводом и внутренними нуждами. В итоговую отгрузку входят только продажи, включая продукцию товарных пулов.</p>'+
     '<p>Цветная кромка блока охватывает все ленты с этой стороны. При возврате часть лент на одной стороне может двигаться навстречу остальным.</p>'+
     '<p>Стрелки указывают направление передачи. Двойные стрелки показывают обратное направление между колонками. Тонкие линии увеличены до одного пикселя. Промежуточные переделы нельзя суммировать с приёмом и отгрузкой.</p>';
 }
@@ -307,8 +319,9 @@ export function renderSankey(host,world,forecast){
       hover=item;
       const {link:l,node:n}=item;
       tip.innerHTML=l?
-        '<b>'+tone(families[l.family].color,MATERIALS[l.material])+'</b><span>'+esc(lineName(l,nodes))+'</span>'+tonnes(l.delivered)+' · '+esc(l.edgeId):
-        '<b>'+esc(endpoint(n))+'</b><span>'+esc(n.group)+' · '+role(n)+'</span>'+tonnes(n.tonnes);
+        '<b>'+tone(families[l.family].color,MATERIALS[l.material])+'</b><span>'+esc(lineName(l,nodes))+'</span>'+tonnes(l.delivered)+' · '+esc(l.allocation??l.edgeId):
+        '<b>'+esc(endpoint(n))+'</b><span>'+esc(n.group)+' · '+role(n)+'</span>'+tonnes(n.tonnes)+
+          (n.allocated?'<span>Внутри НПЗ '+tonnes(n.allocated)+' · '+(n.offsite?'Отвод '+tonnes(n.offsite):'Продано '+tonnes(n.sold))+'</span>':'');
       tip.hidden=false;illuminate();
     }
     const rect=sheet.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;

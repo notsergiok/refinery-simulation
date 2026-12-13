@@ -1,16 +1,14 @@
 import {M,MATERIALS} from '../scenario-data.mjs';
+import {gasolineFeeds,gasolineGate} from '../gasoline-receipts.mjs';
 
 const sum=(rows,fn)=>rows.reduce((s,r)=>s+fn(r),0);
 // Use delivered, not injected, quantities at the blend boundary. The plant
 // ledger keeps the original material on the incoming side of a regraded line.
 export function gasolineMeters(world,report){
   const groups=new Map(world.groups.map(g=>[g.id,g.type]));
-  const mixers=new Set(['blend','etherDosing','card:1.06']);
   const streams=report.streams;
   const readings=new Map();
-  for(const line of streams){
-    if(line.direction!=='incoming'||line.fromGroupId===line.toGroupId||
-      !mixers.has(groups.get(line.toGroupId))||mixers.has(groups.get(line.fromGroupId)))continue;
+  for(const line of gasolineFeeds(world,report)){
     const m=line.material,external=groups.get(line.fromGroupId)?.startsWith('import:')??false;
     const key=m+'|'+external;
     if(!readings.has(key))readings.set(key,{material:m,label:MATERIALS[m],external,delivered:0,
@@ -29,13 +27,25 @@ export function gasolineMeters(world,report){
   }
   if(total>0&&sales.every(s=>Number.isFinite(s.quality?.sulfurMgKg)))
     quality.sulfurPpm=sum(sales,s=>s.tonnes*s.quality.sulfurMgKg)/total;
-  const direct=streams.some(r=>r.direction==='incoming'&&r.material===M.sweetFccNaphtha&&
+  // Count each tonne of base gasoline only once, including off-grade
+  // gasoline reblended before shipment. A direct FCC base is reclassified
+  // on receipt rather than produced. Only its use in dosing is added back.
+  const direct=streams.filter(r=>r.direction==='incoming'&&r.material===M.sweetFccNaphtha&&
     groups.get(r.toGroupId)==='etherDosing'&&r.acceptedMaterial===M.gasoline);
-  const base=direct?(gasoline?.consumed??0)/1000:sum(streams.filter(r=>r.direction==='produced'&&r.material===M.gasoline&&
-    ['blend','card:1.06'].includes(groups.get(r.groupId))),r=>r.tonnes)/1000;
-  // An ether skid consumes base gasoline before re-making the same grade.
-  // Cancel that intermediate. A direct FCC base is reclassified on receipt.
-  const output=gasoline?(gasoline.produced-(direct?0:gasoline.consumed))/1000:0;
+  const recycled=sum(streams.filter(r=>r.direction==='incoming'&&r.material===M.gasoline&&
+    r.toGroupId===gasolineGate),r=>r.tonnes);
+  const consumed=streams.filter(r=>r.direction==='consumed'&&r.material===M.gasoline);
+  const directBase=consumed.length?sum(consumed,r=>{
+    const fresh=sum(direct.filter(d=>d.toGroupId===r.groupId),d=>d.tonnes);
+    if(!fresh)return 0;
+    // A common dosing header may also receive a previously metered blend.
+    const mixed=sum(streams.filter(d=>d.direction==='incoming'&&d.material===M.gasoline&&
+      d.fromGroupId!==r.groupId&&d.toGroupId===r.groupId),d=>d.tonnes);
+    return mixed?r.tonnes*fresh/(fresh+mixed):r.tonnes;
+  }):direct.length?Math.max(0,(gasoline?.consumed??0)-recycled):0;
+  const base=(directBase+sum(streams.filter(r=>r.direction==='produced'&&r.material===M.gasoline&&
+    ['blend','card:1.06'].includes(groups.get(r.groupId))),r=>r.tonnes))/1000;
+  const output=gasoline?(gasoline.produced-gasoline.consumed+directBase)/1000:0;
   return {base,output,metered:[...readings.values()].sort((a,b)=>b.delivered-a.delivered),
     quality,road:sum(sales.filter(s=>s.marketId==='roadGasoline'),r=>r.tonnes)/1000};
 }

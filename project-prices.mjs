@@ -1,5 +1,6 @@
 // Sparse price overrides belong to one site. Keep the original meter contracts
 // intact: resetting a project must restore each contract, including mixed ones.
+import {usesFuelDispatch} from './site-policy.mjs';
 import {M,PRICES} from './scenario-data.mjs';
 import {boundaryOptions} from './process-boundaries.mjs';
 
@@ -53,7 +54,7 @@ export function setProjectPrices(world,prices){
   else delete world.prices;
   return clean;
 }
-export function priceRows(world){
+export function priceRows(world,report){
   const sources=new Map(),sales=new Set();
   let process=false;
   for(const n of world.nodes??[]){
@@ -65,6 +66,12 @@ export function priceRows(world){
     }
     if(n.process==='sale')for(const m of n.inputs)sales.add(m);
   }
+  const utility=report?.gate?.utilities;
+  for(const r of utility?.purchases??[]){
+    if(!sources.has(r.material))sources.set(r.material,new Set());
+    sources.get(r.material).add(definitions.get(buys[r.material])?.base??PRICES[r.material]);
+  }
+  for(const r of report?.gate?.pools??[])sales.add(r.material);
   return catalog.map(row=>{
     let {base,note}=row;
     const {material:m,kind,id}=row;
@@ -80,6 +87,9 @@ export function priceRows(world){
           note='На площадке несколько тарифов ('+sorted.join(', ')+' ₽/т). Правка задаёт единую цену, сброс восстанавливает условия каждого узла.';
         }
       }
+    }else if(utility&&(id==='utility:fuel'||id==='utility:electricity'&&utility.mode==='chp')){
+      active=false;
+      note='В выбранном режиме снабжение учтено отбором топлива и внешними закупками. Изменение тарифа не влияет на результат.';
     }else if(kind==='sell')active=sales.has(m);
     else if(kind==='discount')active=discounts[id.slice(9)][2].some(i=>sales.has(i));
     return {...row,active,base,note,mixed:!!contracts,contracts,value:world.prices?.[id]??base};
@@ -119,6 +129,11 @@ export function operatingPrice(recipe,energy,prices,secondaryBlend=false){
   return secondaryBlend?delta:Math.max(0,base+delta);
 }
 
+export function netUtilityPrices(prices,mode){
+  if(!usesFuelDispatch(mode))return prices;
+  return {...prices,'utility:fuel':0,...(mode==='chp'?{'utility:electricity':0}:{})};
+}
+
 // Value the existing programme at a prospective price sheet. Keep each
 // measured sale lane, even when the average assay would cross a grade limit.
 export function repriceReport(world,report,draft={}){
@@ -140,7 +155,7 @@ export function repriceReport(world,report,draft={}){
     const meter=nodes.get(r.nodeId);
     // A commissioning delivery is metered at the receiving reactor. Restore
     // the delivered tariff on reset, just as for an import terminal.
-    const contract=meter?.recipe?definitions.get(buys[r.material])?.base:meter?.price;
+    const contract=(meter?.recipe||r.nodeId==='site-gate-energy-meter')?definitions.get(buys[r.material])?.base:meter?.price;
     const delta=r.tonnes*(purchasePrice(prices,r.material,contract)-purchasePrice(prior,r.material,contract));
     add(buys[r.material],-delta);
     purchases+=delta;
@@ -148,15 +163,17 @@ export function repriceReport(world,report,draft={}){
   // Revalue each meter separately so the zero lower bound on the process
   // charge is respected. A meter accumulates duties, so its base charge is
   // scaled by the measured extent exactly once, not once per apparatus.
-  const intermediate={...prior};
+  const mode=report.gate?.utilities?.mode;
+  const intermediate={...netUtilityPrices(prior,mode)};
+  const net=netUtilityPrices(prices,mode);
   const meters=(report.energy?.meters??[]).map(m=>{
     const node=nodes.get(m.nodeId);
     const recipe={cost:(node?.recipe?.cost??0)*m.thermalBasisT,meteredElectricity:node?.type==='card:6.07'};
     return {m,recipe};
-  });
+  }).filter(({m})=>m.nodeId!=='site-gate-energy-meter');
   for(const name of Object.keys(utilities)){
     const id='utility:'+name,base=utilities[name][0];
-    const rate=prices[id]??base,change=rate-(prior?.[id]??base);
+    const rate=net[id]??base,change=rate-(intermediate[id]??base);
     if(!change)continue;
     const revised={...intermediate,[id]:rate};
     let delta=change*(report.energy?.[name+'KWh']??0);

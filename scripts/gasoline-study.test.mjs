@@ -4,6 +4,7 @@ import {M} from '../scenario-data.mjs';
 import {componentMasses} from './calibrate-gasoline.mjs';
 import {gasolineTarget,reconcile} from './gasoline-study.mjs';
 import {gasolineMeters} from './gasoline-meters.mjs';
+import {gasolineReceipts} from '../gasoline-receipts.mjs';
 import {intakeMaterial} from '../feed-services.mjs';
 
 test('unknown additives, raw naphtha and diesel additives give no free gasoline',()=>{
@@ -56,4 +57,34 @@ test('intermediate gasoline is counted once and sales are screened by lot',()=>{
   const direct=gasolineMeters(w,report);
   assert.equal(direct.output,10);
   assert.equal(direct.base,9);
+});
+
+test('the final pool accepts fresh components once and cancels recycled gasoline after direct FCC dosing',()=>{
+  const gate='site-gate-gasoline';
+  const world={groups:[{id:'d',type:'etherDosing'},{id:'t',type:'dispatch:gasoline'}],
+    inputByMaterial:{},soldByMaterial:{}};
+  const quality={ron:95,densityKgM3:770,sulfurMgKg:5};
+  const line=(toGroupId,material,tonnes)=>({direction:'incoming',fromGroupId:'t',toGroupId,material,tonnes,quality});
+  const burn=(groupId,tonnes)=>({direction:'consumed',groupId,material:M.gasoline,tonnes});
+  const report={streams:[
+    {...line('d',M.sweetFccNaphtha,9000),acceptedMaterial:M.gasoline},
+    line(gate,M.gasoline,4000),line(gate,M.alkylate,1000),
+    {...line(gate,M.alkylate,1000),direction:'outgoing'},line('site-gate-diesel',M.sweetDiesel,600),
+    burn('d',9000),burn(gate,4000)],
+    materials:[{material:M.gasoline,produced:15000,consumed:13000}],
+    sales:[{material:M.gasoline,marketId:'roadGasoline',tonnes:11000,quality}]};
+  const result=gasolineMeters(world,report);
+  assert.equal(result.output,11);
+  assert.equal(result.road,11);
+  assert.equal(result.base,9);
+  assert.deepEqual(result.metered.map(m=>[m.material,m.delivered]),[[M.sweetFccNaphtha,9],[M.alkylate,1]]);
+  assert.deepEqual(gasolineReceipts(world,report).lots.map(l=>[l.material,l.available]),[
+    ['sweetFccNaphtha',9000],['alkylate',1000]]);
+  world.groups.push({id:'b',type:'blend'});
+  report.streams.push({...line('d',M.gasoline,1000),fromGroupId:'b'},
+    {direction:'produced',groupId:'b',material:M.gasoline,tonnes:1000});
+  report.materials[0].produced+=1000;
+  const combined=gasolineMeters(world,report);
+  assert.equal(combined.base,9.1);
+  assert.equal(combined.output,11.1);
 });
