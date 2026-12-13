@@ -5,6 +5,10 @@ import {renderSankey} from './sankey-view.mjs';
 import {renderPrices} from './prices-view.mjs';
 import {setProjectPrices} from './project-prices.mjs';
 import {openStreams} from './stream-explorer.mjs';
+import {createPrView} from './pr-view.mjs';
+import {runCommission} from './production-runner.mjs';
+import {activeProcesses} from './pr-commission.mjs';
+import {periodReport} from './game-ledger.mjs';
 import {openHookup} from './hookup-view.mjs';
 import {openInvestment} from './investment-view.mjs';
 import {openBlendPlanner} from './blend-planner-view.mjs';
@@ -218,6 +222,7 @@ function invalidateProgram(){
   drawnAnnual=disposeSankey=visiblePrices=undefined;
 }
 function changedScene(keepUndo=false,verified=null){
+  resetCommission();
   if(!keepUndo){
     delete world.productionUndo;
     const before=study.view;
@@ -256,19 +261,20 @@ const scene=createScene($('plant'),study.view,{onNode:clickNode,onGroup:clickGro
 });
 scene.select(selected);
 const arrangement=createLayoutControls(()=>world,(routes,keepCamera=false)=>{
+  resetCommission();
   syncDrawing(world,study.view);
   if(keepCamera)scene.geometryChanged();else scene.fit(routes);
   invalidateMap();save();
 });
 function isPlacement(mode){return Object.prototype.hasOwnProperty.call(GROUP_TYPES,mode)||isBlueprintType(mode);}
 function focusObject(id){pick(id);scene.focus(id);}
-function startConnections(group,direct=null){
+function startConnections(group,direct=null,reveal=true){
   construction=false;tool='select';origin=null;scene.setMode(tool);
   $('move-tool').classList.remove('selected');
   $('build-toggle').classList.remove('on');$('build-toggle').setAttribute('aria-pressed','false');
   $('build-toggle').setAttribute('aria-label','Добавить объект');
   $('build-toggle').querySelector('span').textContent='Добавить';$('map-hint').hidden=true;
-  selected=group.id;scene.select(selected);wizard={groupId:group.id,direction:'in',direct,firstOpen:true};showInspector(true);renderAside();
+  selected=group.id;scene.select(selected);wizard={groupId:group.id,direction:'in',direct,firstOpen:true};showInspector(reveal);renderAside();
 }
 function finishConnections(){wizard=null;renderAside();}
 function inspectPicked(id){pick(id);showInspector(true);}
@@ -318,6 +324,7 @@ function toast(message){
 }
 function pick(id){wizard=null;selected=id;markForSave();scene.select(id);renderAside();$('inspector').scrollTop=0;}
 function setTool(next,moveId=null,requestedCapacity){
+  if(commissioning)cancelCommission();
   if(next!==tool||requestedCapacity!=null)buildCapacity=requestedCapacity;
   if(next==='move')arrangement.cancel();
   wizard=null;tool=next;origin=null;scene.setMode(next,moveId);
@@ -349,7 +356,7 @@ function build(on){
   setTool('select');
 }
 function setView(next){
-  if(next!=='scheme')arrangement.cancel();
+  if(next!=='scheme'){arrangement.cancel();if(commissioning)cancelCommission();}
   view=next;
   if(next!=='scheme'&&study.playing)study.toggle();
   if(next==='balance'&&tool==='move')setTool('select');
@@ -388,14 +395,18 @@ function clickGround(x,y){
     guard(()=>{
       const design=sizingOptions(tool);
       const g=buildGroup(world,tool,x,y,design?{capacityTph:buildCapacity??design.defaultTph}:undefined);
-      build(false);focusObject(g.id);showInspector(true);
-      if(!g.qualitative)startConnections(g);
+      build(false);focusObject(g.id);
+      // The phone inspector is a sheet covering the map controls. Prepare
+      // manual connections there, but leave P.R. reachable after placement.
+      if(g.qualitative)showInspector(!smallScreen.matches);
+      else startConnections(g,null,!smallScreen.matches);
       toast('Размещено: '+g.label);
     });
   }else if(tool==='select'&&!construction)pick(null);
 }
 // Safari before 15.4 exposes <dialog> as a regular element.
 function openDialog(dialog) {
+  if(commissioning)cancelCommission();
   if (typeof dialog.showModal === 'function') {
     dialog.showModal();
     return;
@@ -958,7 +969,7 @@ async function openSite(id,{preserveCurrent=true}={}){
   id=site.id;
   if(!siteById(id)||id===activeSite)return;
   const nextWorld=browserDesign(design);
-  arrangement.reset();settleClock();
+  resetCommission();arrangement.reset();settleClock();
   if(preserveCurrent)save();
   stopScheduling();
   activeSite=id;
@@ -1108,6 +1119,76 @@ function selectedUnit(){
 }
 function pauseStudy(){
   if(study.playing)study.toggle();
+}
+// A candidate belongs to one revision of one site. No worker ever edits the
+// live design. On success keep its previous object for a single-step undo.
+let commissioning=null,prUndo=null;
+const prView=createPrView({run:commission,cancel:cancelCommission,undo:undoCommission,focus:focusObject});
+function resetCommission(){
+  commissioning?.stop?.();
+  commissioning=prUndo=null;
+  prView.reset();
+}
+function cancelCommission(){
+  commissioning?.stop?.();
+  commissioning=null;
+  prView.result({state:'info',title:'Расчёт прерван',summary:'Схема не изменена.',canUndo:!!prUndo});
+}
+function replaceDesign(design,selection,verified){
+  arrangement.reset();
+  periodView?.destroy();periodView=null;
+  world=browserDesign(design);
+  selected=selection;
+  wizard=removeId=null;
+  delete $('installation-select').dataset.revision;
+  changedScene(true,verified);
+  scene.setWorld(study.view);scene.select(selected);
+  renderAside();updateSiteControls();updateReadouts();scene.fit();
+}
+function commission(){
+  if(commissioning||switching)return;
+  pauseStudy();arrangement.cancel();build(false);
+  if(smallScreen.matches)showInspector(false);
+  const job={original:world};
+  commissioning=job;
+  prView.busy('Проверяю схему…');
+  const failed=error=>{
+    commissioning=null;
+    prView.result({state:'error',title:'Схема не изменена',summary:error,canUndo:!!prUndo});
+  };
+  try{
+    const activeIds=study.annual?activeProcesses(periodReport(study.annual,'year',0)):undefined;
+    job.stop=runCommission(world,{activeIds},message=>{
+      if(commissioning!==job||world!==job.original)return;
+      if(message.error)return failed(message.error);
+      if(!message.done)return prView.busy(message.value.message);
+      commissioning=null;
+      const {design,verified,report}=message.value;
+      if(design){
+        const previous={world,selected};
+        try{replaceDesign(design,selected,verified);}
+        catch(error){
+          replaceDesign(previous.world,previous.selected);
+          return failed(error.message);
+        }
+        prUndo=previous;
+        save();
+      }
+      prView.result({...report,canUndo:!!prUndo});
+    });
+  }catch(error){failed(error.message);}
+}
+function undoCommission(){
+  if(!prUndo||commissioning)return;
+  const previous=prUndo;
+  // Economic preferences can be saved from other views without a map edit.
+  for(const key of ['investment','programSettings']) {
+    if(key in world)previous.world[key]=world[key];
+    else delete previous.world[key];
+  }
+  build(false);
+  replaceDesign(previous.world,previous.selected);
+  save();toast('Восстановлена схема до нажатия «П.Р.»');
 }
 function hookup(id){
   pauseStudy();arrangement.cancel();
@@ -1372,7 +1453,7 @@ function resumeClock(){
   suspended=false;lastClock=performance.now();
   resetSamples();resetFps();preview.invalidate();invalidateMap();
 }
-window.addEventListener('pagehide',()=>{arrangement.cancel();suspendClock();});
+window.addEventListener('pagehide',()=>{if(commissioning)cancelCommission();arrangement.cancel();suspendClock();});
 window.addEventListener('pageshow',event=>{if(event.persisted && suspended)resumeClock();});
 document.addEventListener('visibilitychange',()=>document.hidden?suspendClock():resumeClock());
 function frame(now){

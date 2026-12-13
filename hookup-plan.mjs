@@ -16,7 +16,9 @@ import {planOutletRepair,terminalPosition} from './game-outlet-repair.mjs';
 
 const EPS=1e-9,HOUR=3600;
 const steady={includeInventory:false};
-const utilities=[M.hydrogen,M.steam,M.water,M.deminWater,M.fuelGas,M.leanAmine];
+// Start a boiler / CO₂ capture loop on condensate make-up. Buying steam
+// first still leaves the boiler without feedwater and the absorber without gas.
+const utilities=[M.hydrogen,M.steamCondensate,M.steam,M.water,M.deminWater,M.fuelGas,M.leanAmine];
 // A convertor may accept another convertor's heavy cut, but both cannot
 // operate on secondary products alone. A virgin primary charge breaks the loop.
 const startupPriority=[...utilities,M.atmosphericResidue,M.vacuumResidue,M.vgo,M.naphtha];
@@ -32,7 +34,10 @@ function studyCopy(world){
   // priorities, diesel lane reservations, costs and IDs must all be private.
   // Operation sizing only reads existing inventory and assay arrays.
   const site=Object.assign(createEmptyWorld(),{nextId:world.nextId,engineeringMode:true,reference:world.reference,
-    groups:world.groups.map(g=>({...g})),nodes:world.nodes.map(n=>({...n})),
+    groups:world.groups.map(g=>({...g})),
+    // Rebuilding the scratch graph reserves reactor holdup by adjusting
+    // individual inlet limits. A shallow node copy still shares those pairs.
+    nodes:world.nodes.map(n=>({...n,feedLimits:n.feedLimits?.map(pair=>[...pair])})),
     edges:world.edges.map(e=>({...e})),serviceDependencies:[...(world.serviceDependencies??[])]});
   getOperatingCase(site,null);
   return site;

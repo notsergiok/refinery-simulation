@@ -98,6 +98,10 @@ function makeNetwork(world,includeInventory=true) {
     }else if(edges?.length){
       ancestors.add(cacheKey);
       const total=edges.reduce((s,e)=>s+Math.min(e.throughput,capacity(nodes.get(dir==='inputs'?e.to:e.from),dir==='inputs'?receivedMaterial(e,m):donor(e,m),dir,ancestors)),0);
+      // A reactor can pass through more mass than its feed basis (air
+      // enters the furnace before flue gas crosses a heat exchanger).
+      // Match output() below or the planner leaves part of the gas trapped.
+      if(dir==='outputs'&&n.process!=='source')duty*=n.outputRateFactor||1;
       ancestors.delete(cacheKey);duty=Math.min(duty,total);
     }
     memo.set(cacheKey,duty);return duty;

@@ -1,12 +1,14 @@
 import './browser-compat.mjs';
 import {calculateStudy,studyReport} from './annual-study.mjs';
 
+import {commissionJob} from './pr-commission.mjs';
 import {productionJob} from './production-job.mjs';
 
 self.onmessage=event=>{
   try{
-    if(event.data.job==='production'){
-      const it=productionJob(event.data.design,event.data.request);
+    const {job,design,request}=event.data;
+    if(job==='production'||job==='commission'){
+      const it=(job==='commission'?commissionJob:productionJob)(design,request);
       for(;;){
         const next=it.next();
         self.postMessage(next);

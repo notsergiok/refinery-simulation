@@ -95,7 +95,28 @@
             <small id="layout-requirement" hidden>Для компоновки нужны хотя бы два объекта.</small><output id="layout-status" role="status" hidden></output>
           </div>
           <output id="fps-readout" hidden aria-live="off" title="Отрисованные кадры карты за секунду"></output>
-          <div class="map-zoom"><button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button><span id="zoom-value" class="mono">100%</span><button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button><button id="fit" title="Показать весь завод" aria-label="Показать весь завод"><i data-icon="fit"></i></button></div>
+          <div class="map-zoom">
+            <div class="zoom-controls"><button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button><span id="zoom-value" class="mono">100%</span><button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button><button id="fit" title="Показать весь завод" aria-label="Показать весь завод"><i data-icon="fit"></i></button></div>
+            <button type="button" id="pr-run" title="Пусть работает!" aria-label="П.Р. — Пусть работает!" aria-describedby="pr-help" aria-controls="pr-status" aria-busy="false"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.2 1 3 9h4l-.6 6L13 6.6H9z"/></svg>П.Р.</button>
+          </div>
+          <section id="pr-status" data-state="idle" hidden aria-label="Пусть работает!">
+            <div id="pr-report">
+              <div role="status" aria-atomic="true">
+                <strong id="pr-title"></strong>
+                <p id="pr-summary"></p>
+              </div>
+              <button type="button" id="pr-minimize" title="Свернуть итог" aria-label="Свернуть итог П.Р." aria-controls="pr-report">−</button>
+              <details id="pr-details" hidden>
+                <summary>Подробности</summary>
+                <ul></ul>
+              </details>
+            </div>
+            <div class="pr-report-actions">
+              <button type="button" id="pr-reopen" aria-controls="pr-report" hidden>Итог П.Р.</button>
+              <button type="button" id="pr-cancel" hidden>Прервать</button>
+              <button type="button" id="pr-undo" title="Вернуть схему до нажатия П.Р." hidden><i data-icon="undo" aria-hidden="true"></i>Отменить П.Р.</button>
+            </div>
+          </section>
           <div id="empty-site" hidden><h2>Пустая площадка</h2><p>Разместите первый комплект оборудования.</p><button id="empty-build" class="action">Добавить объект</button></div>
           <div id="map-hint" hidden><span id="hint-text"></span><button id="place-config" hidden>Мощность</button><button id="place-nearby" hidden>Разместить рядом</button></div>
         </div>
@@ -202,6 +223,7 @@
       <dt>Площадки</dt><dd>В меню слева над схемой доступны два НПЗ на Urals и расчётном аналоге конденсата Eagle Ford. Чтобы сравнить режимы, нажмите «Добавить площадку» и выберите нужную начальную схему. Создастся отдельный проект. Удаление личной копии примера возвращает исходную схему в меню.</dd>
       <dt>Осмотр</dt><dd>Выберите контур установки, аппарат или линию. Перейти к нужному участку можно также из списка над картой. В инспекторе установки перечислены её аппараты.</dd>
       <dt>Навигация</dt><dd>Сдвигайте схему одним пальцем. Разведите два пальца, чтобы приблизить участок, или сведите их, чтобы отдалить. Масштаб также меняется колесом мыши и кнопками + и −. При приближении видны названия установок и потоки у труб.</dd>
+      <dt>П.Р. — Пусть работает!</dt><dd id="pr-help">Нажмите «П.Р.» справа внизу схемы. Симулятор соединит совместимые установки, подберёт недостающие процессы и добавит объекты от приёма сырья до отгрузки. Раскройте «Подробности», чтобы проверить результат. До следующего изменения схемы или смены площадки можно нажать «Отменить П.Р.».</dd>
       <dt>Обвязка</dt><dd>Проверьте всю схему или одну установку. Мастер показывает подачу по входам, необходимые линии, внешние поставки и отгрузку. Перед применением проверьте новые объекты и предупреждения. Команда «Собрать ОЗХ» группирует хозяйства на чертеже, сохраняя отдельные потоки.</dd>
       <dt>Потоки</dt><dd>Выберите среду для просмотра её источников, получателей и допустимых замен. Допустимость сырья по каталогу нужно сверить с доступной подачей и конкретной рецептурой.</dd>
       <dt>Перемещение</dt><dd>В инспекторе установки нажмите «Переместить» и укажите новое место. На карте можно включить инструмент перемещения или зажать Shift и перетащить установку. Все аппараты и подключённые линии останутся с ней.</dd>

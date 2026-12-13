@@ -87,20 +87,21 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width:
 #inspect-toggle[aria-expanded="true"] { border-color: #795fb4; color: #d7cdff; background: var(--violet-soft) }
 .map-area { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--base) }
 #plant { display: block; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none }
-.map-tools,.map-zoom,.layout-buttons button { background: #121f31; box-shadow: 0 3px 10px #02071145 }
-.map-tools,.map-zoom { position: absolute; display: flex; align-items: center; padding: 3px; border: 1px solid #32465e; border-radius: 7px }
-.map-tools { left: 12px; top: 12px; flex-direction: column; gap: 2px }
-.map-zoom { right: 12px; bottom: 12px; gap: 2px }
-.map-tools button,.map-zoom button { width: 29px; height: 29px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--body); border-radius: 4px }
+.map-tools,.zoom-controls,.layout-buttons button { background: #121f31; box-shadow: 0 3px 10px #02071145 }
+.map-tools,.zoom-controls { display: flex; align-items: center; padding: 3px; border: 1px solid #32465e; border-radius: 7px }
+.map-tools { position: absolute; left: 12px; top: 12px; flex-direction: column; gap: 2px }
+.map-zoom { position: absolute; z-index: 1; right: 12px; bottom: 12px; display: flex; gap: 9px; align-items: center }
+.zoom-controls { gap: 2px }
+.map-tools button,.zoom-controls button { width: 29px; height: 29px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--body); border-radius: 4px }
 .map-tools button.selected { background: #204151; color: var(--accent) }
-.map-zoom button { font: 17px var(--sans) } .map-zoom #fit { margin-left: 3px; border-left: 1px solid var(--line); border-radius: 0 }
+.zoom-controls button { font: 17px var(--sans) } .zoom-controls #fit { margin-left: 3px; border-left: 1px solid var(--line); border-radius: 0 }
 #zoom-value { color: var(--ink); min-width: 40px; text-align: center; font-size: 11px }
 .layout-tools { position: absolute; top: 12px; right: 12px; max-width: calc(100% - 65px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none }
 .layout-buttons { display: flex; gap: 4px; pointer-events: auto }
 .layout-buttons button { gap: 5px; min-height: 31px; padding: 4px 8px; font-size: 11px; white-space: nowrap; border-color: #32465e }
 .layout-buttons i { color: var(--accent); width: 15px; height: 15px }
 #layout-status,#layout-requirement,#fps-readout { padding: 4px 7px; color: var(--body); background: #111d30f5; border: 1px solid var(--line); border-radius: 4px; font: 11px/1.35 var(--sans) }
-#fps-readout { position: absolute; right: 12px; bottom: 52px; pointer-events: none; font: 10px var(--mono) }
+#fps-readout { position: absolute; right: 12px; bottom: 58px; pointer-events: none; font: 10px var(--mono) }
 #map-hint { position: absolute; left: 59px; top: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: min(45%,355px); padding: 7px 9px; border: 1px solid #356575; border-radius: 6px; background: #10313df5; color: #d8f8fc; font-size: 12px; pointer-events: none }
 #place-nearby,#place-config { min-height: 26px; pointer-events: auto; font-size: 11px }
 #empty-site { position: absolute; left: 50%; top: 48%; transform: translate(-50%,-50%); width: 275px; max-width: 82%; padding: 21px 17px; text-align: center; background: #121f31f8; border: 1px solid #354c65; border-radius: 10px; box-shadow: 0 14px 40px #02071155 }
@@ -115,6 +116,58 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width:
 .live-rate { gap: 6px } .live-rate output { font-size: 11px; color: var(--ink) }
 #map-run-state[data-state="paused"] { color: var(--violet) }
 #map-run-state { color: var(--accent); border-left: 1px solid var(--line); padding-left: 12px; font-size: 10px }
+
+/* Automatic commissioning stays next to the zoom controls, inside the map. */
+#pr-run { height:40px; min-width:78px; gap:5px; color:#062b2b; background:var(--good); border-color:#8bf5d9; border-radius:8px; box-shadow:0 2px 14px #20d9ad29; font-size:15px; font-weight:750; letter-spacing:.02em }
+#pr-run svg { width:17px; height:17px; fill:currentColor }
+#pr-run:hover:not(:disabled) { background:#90f8dc }
+#pr-run:disabled { cursor:progress }
+#pr-status { --tone:var(--accent); position:absolute; z-index:2; right:12px; bottom:60px; width:min(340px,100% - 66px); max-height:min(430px,100% - 128px); display:flex; flex-direction:column; overflow:hidden; background:#101e30fa; border:1px solid #36556c; border-radius:10px; box-shadow:0 8px 34px #02081577; color:var(--body); font-size:12px; overflow-wrap:anywhere }
+#fps-readout:not([hidden]) ~ #pr-status { bottom:88px; max-height:min(430px,100% - 156px) }
+#pr-status[data-state=success] { --tone:var(--good) }
+#pr-status[data-state=partial] { --tone:#ffcb81 }
+#pr-status[data-state=error] { --tone:var(--danger) }
+#pr-report { position:relative; padding:13px 15px; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain }
+#pr-title { display:flex; align-items:center; gap:8px; padding-right:28px; line-height:1.35; font-size:13px; color:var(--tone) }
+#pr-title::before { content:""; width:7px; height:7px; border-radius:50%; flex:none; background:currentColor; box-shadow:0 0 9px #53e8eb33 }
+#pr-status[data-state=busy] #pr-title::before { width:10px; height:10px; background:none; border:2px solid #36556c; border-top-color:currentColor; animation:pr-spin .85s linear infinite }
+@keyframes pr-spin { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion:reduce) { #pr-status[data-state=busy] #pr-title::before { animation:none } }
+#pr-summary:not(:empty) { margin-top:6px; line-height:1.5 }
+#pr-minimize { position:absolute; top:5px; right:13px; padding:0; width:32px; color:var(--body); background:transparent; border-color:transparent; font-size:17px }
+#pr-minimize:hover { color:var(--ink); background:var(--panel-raised) }
+#pr-details { margin-top:8px; border-top:1px solid var(--line) }
+#pr-details summary { padding:10px 0 2px; color:var(--accent); font-weight:600 }
+#pr-details ul { list-style:none; padding:0; margin:4px 0 0 }
+#pr-details li { padding-top:7px; line-height:1.5 }
+#pr-details li+li { border-top:1px solid var(--line-soft); margin-top:7px }
+#pr-details b { display:block; color:var(--ink) }
+#pr-details button { display:flex; border:0; background:transparent; color:var(--accent); padding:0; min-height:26px; text-align:left; overflow-wrap:anywhere }
+#pr-details button::after { content:''; flex:none; width:5px; height:5px; border-top:1.5px solid; border-right:1.5px solid; transform:rotate(45deg) }
+#pr-details button:hover { text-decoration:underline }
+.pr-report-actions { display:flex; flex:none; gap:6px; align-items:center; justify-content:flex-end; padding:0 13px 12px }
+.pr-report-actions button { font-size:11px; gap:4px }
+.pr-report-actions i { width:14px; height:14px }
+#pr-status.pr-compact { width:auto; max-width:calc(100% - 24px) }
+.pr-compact .pr-report-actions { padding:3px }
+#pr-status:not([hidden]) ~ #map-hint { z-index:3 }
+#pr-reopen { background:transparent; border-color:transparent; color:var(--tone) }
+@media (max-width:740px) {
+  #pr-status { right:8px; bottom:56px; width:min(340px,100% - 60px); max-height:min(430px,100% - 124px) }
+  #fps-readout:not([hidden]) ~ #pr-status { bottom:82px; max-height:min(430px,100% - 150px) }
+}
+@media (max-height:740px) {
+  #pr-status:not([hidden]):not(.pr-compact) ~ #empty-site { display:none }
+}
+@media (max-height:480px) {
+  #pr-status { display:block; overflow:auto; overscroll-behavior:contain; max-height:calc(100% - 92px); bottom:52px }
+  #fps-readout:not([hidden]) ~ #pr-status { bottom:78px; max-height:calc(100% - 118px) }
+  #pr-report { padding:9px 11px; overflow:visible }
+  .pr-report-actions { padding:0 9px 6px }
+}
+@media (max-height:480px) and (min-width:540px) {
+  #pr-status, #fps-readout:not([hidden]) ~ #pr-status { right:266px; width:min(340px,100% - 320px); bottom:8px; max-height:calc(100% - 16px) }
+}
 
 /* The inspector keeps its own scroll position next to the live diagram. */
 .inspector { overflow: hidden; border-left: 1px solid var(--line); background: var(--panel) }
@@ -288,7 +341,7 @@ select,#installation-select {
   .legend details > div { max-height: 35vh } #map-run-state { display: none }
   #map-hint { top: 115px; left: 9px; max-width: 78%; font-size: 11px }
   .map-tools { top: 8px; left: 8px } .layout-tools { top: 8px; right: 8px } .layout-buttons button { padding: 4px 6px; font-size: 10px }
-  .map-zoom { bottom: 8px; right: 8px } #fps-readout { bottom: 48px; right: 8px }
+  .map-zoom { bottom: 8px; right: 8px } #fps-readout { bottom: 54px; right: 8px }
   .data-screen { padding: 15px 12px } .screen-heading { margin-bottom: 12px } .screen-heading h2 { font-size: 21px }
   .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px }
   .metric { padding: 9px 10px; gap: 6px } .metric strong { font-size: 21px } .metric label { gap: 5px; font-size: 11px }
