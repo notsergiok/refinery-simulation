@@ -22,7 +22,7 @@ dialog.source-review { width:1120px; max-width:96vw; font-size:13px }
 .sr-block { margin:20px 0 14px }
 .sr-pair { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start }
 .sr-table { overflow:auto; border:1px solid var(--line); border-radius:7px; margin-block:7px; scrollbar-width:thin; font-size:12px; background:var(--field) }
-.sr-table table { border-collapse:collapse; width:100%; text-align:left }
+.sr-table table { border-collapse:collapse; width:100%; text-align:left; font-size:inherit }
 .sr-table th { color:var(--muted); background:var(--panel-raised); font-weight:550; white-space:nowrap; font-size:11px }
 .sr-table td,.sr-table th { padding:8px 12px; vertical-align:middle }
 .sr-table td { border-top:1px solid var(--line-soft); color:var(--body); overflow-wrap:normal }
@@ -74,6 +74,16 @@ dialog.source-review { width:1120px; max-width:96vw; font-size:13px }
 .sr-filters { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 0 }
 .sr-filters button { min-height:28px; font-size:11px; font-weight:500 }
 .sr-filters button[aria-pressed=true] { border-color:#216274; color:var(--accent); background:var(--accent-soft) }
+.sr-gas-selector { margin-bottom:12px }
+.sr-gas-cards > div:last-child .sr-amount { color:var(--accent) }
+.sr-gas-links { display:flex; gap:5px; flex-wrap:wrap }
+.sr-gas-groups { max-height:50vh }
+.sr-gas-groups td:last-child { background:var(--accent-soft) }
+@media(max-width:560px) {
+  .sr-gas-cards > div { display:grid; grid-template-columns:1fr auto }
+  .sr-gas-cards small { display:block; grid-column:1 / -1 }
+  .sr-gas-links { flex-direction:column }
+}
 .source-review .eng-head form { margin-left:auto }
 .source-review .eng-head select:not([hidden]) ~ form { margin-left:0 }
 .sr-table td span.sr-load { display:flex; align-items:center; justify-content:space-between; gap:8px }

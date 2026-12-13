@@ -46,7 +46,7 @@ export function attachProcesses(world,graph,types) {
     if(n.calculationBasis && n.calculationBasis.mode===(op.group?.operatingMode??'normal')){
       const {mode,samples,ratio}=n.calculationBasis;
       try{
-        applyOperation(op,calculateGameProcess(op.type,op.key,samples,mode,mixerOptions(ratio)),samples,ratio);
+        applyOperation(op,calculateGameProcess(op.type,op.key,samples,mode,mixerOptions(op,ratio)),samples,ratio);
         op.mode=mode;
       }catch{ /* Re-evaluate old or incompatible saved assays against the current passport. */ }
     }
@@ -67,7 +67,8 @@ function inletSamples(op) {
   }
   return samples;
 }
-function mixerOptions(ratio){
+function mixerOptions(op,ratio){
+  if(op.type==='etherDosing')return {etherShare:op.nodes[0].etherShare};
   return ratio>0?{inputRatios:{[M.reformate]:1,[M.isomerate]:ratio}}:undefined;
 }
 function applyOperation(op,run,samples,ratio) {
@@ -85,7 +86,7 @@ function applyOperation(op,run,samples,ratio) {
     working.set(node,{outputs:outputSamples,energy:owner?duties(run.energy):null,
       maxLoadFraction:run.hydrotreating?.maxLoadFraction});
   }
-  op.samples=samples;op.ratio=ratio;op.result=run;op.problem=null;
+  op.samples=samples;op.ratio=ratio;op.etherShare=op.nodes[0].etherShare;op.result=run;op.problem=null;
   op.nodes[0].calculationBasis={mode:run.mode,samples,ratio:ratio??null};
 }
 export function refreshProcesses(graph,force=false) {
@@ -100,10 +101,10 @@ export function refreshProcesses(graph,force=false) {
         ?Math.max(.05,Math.min(12,stock[M.isomerate]/stock[M.reformate])):op.ratio??null;
     }
     const ratioStable=ratio===op.ratio || !fixed && ratio && op.ratio && Math.abs(ratio-op.ratio)<.0001*ratio;
-    if(!force && ratioStable && mode===op.mode && op.samples && op.inputSites.every(([i])=>sameAssay(samples[i],op.samples[i],0.00005)))continue;
+    if(!force && ratioStable && op.etherShare===op.nodes[0].etherShare && mode===op.mode && op.samples && op.inputSites.every(([i])=>sameAssay(samples[i],op.samples[i],0.00005)))continue;
     op.mode=mode;
     try{
-      const run=calculateGameProcess(op.type,op.key,samples,mode,mixerOptions(ratio));
+      const run=calculateGameProcess(op.type,op.key,samples,mode,mixerOptions(op,ratio));
       applyOperation(op,run,samples,ratio);
     }catch(error){
       // A custom assay can be chemically incompatible with the selected set

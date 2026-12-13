@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright, expect
 from profile_login import sign_in
 
 
-def verify(browser, url, owner, password, expected):
+def verify(browser, url, owner, password, expected, calibrated=False):
     context = browser.new_context(viewport={'width': 1440, 'height': 900})
     page = context.new_page()
     page.set_default_timeout(60000)
@@ -51,6 +51,17 @@ def verify(browser, url, owner, password, expected):
     loc('.sr-nav button').nth(3).click()
     expect(loc('.sr-image img')).to_be_visible()
     page.wait_for_function("document.querySelector('.sr-image img').naturalWidth > 0")
+    if calibrated:
+        loc('.sr-nav').get_by_role('button', name='Бензины', exact=True).click()
+        expect(loc('.sr-gas-cards')).to_be_visible()
+        expect(loc('.sr-panel')).to_contain_text('Компоненты по исходным документам')
+        loc('.sr-gas-selector button').last.click()
+        expect(loc('.sr-panel')).to_contain_text('WAPE после')
+        expect(loc('.sr-gas-groups .sr-link')).to_have_count(expected)
+        loc('.sr-gas-groups .sr-link').last.click()
+        expect(loc('.sr-gas-cards')).to_be_visible()
+        expect(loc('.sr-panel')).to_contain_text('Выпуск базовой смеси')
+        print('Gasoline shipment, component evidence and group reports OK', flush=True)
     click('.source-review .eng-head form button')
     click('#workspace-menu')
     second = loc('.site-choice').last
@@ -104,12 +115,13 @@ if __name__ == '__main__':
     parser.add_argument('count',type=int)
     parser.add_argument('--browser',choices=['webkit','chromium'],default='chromium')
     parser.add_argument('--executable')
+    parser.add_argument('--calibrated',action='store_true')
     args = parser.parse_args()
     secret = sys.stdin.readline().rstrip('\r\n')
     assert secret
     with sync_playwright() as pw:
         browser = getattr(pw,args.browser).launch(executable_path=args.executable)
         try:
-            verify(browser,args.url,args.owner,secret,args.count)
+            verify(browser,args.url,args.owner,secret,args.count,args.calibrated)
         finally:
             browser.close()

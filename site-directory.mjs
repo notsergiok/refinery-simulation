@@ -18,6 +18,12 @@ export function loadDirectory(storage){
   return defaults.map(s=>({...s}));
 }
 export const siteSaveKey=site=>'fraktsiya.world.'+site.scenario;
+// A review represents one source even if several local revisions are retained.
+export function reviewTarget(sites,id){
+  let target=sites.find(site=>site.id===id);
+  for(const site of sites)if(site.calibratedFrom===id&&site.calibrationVersion>(target?.calibrationVersion??0))target=site;
+  return target;
+}
 export function newSite(label,template='empty'){
   label=String(label??'').trim();
   if(!label||label.length>80||!['demo','empty'].includes(template))throw new Error('Введите название площадки (от 1 до 80 символов) и выберите начальную схему.');

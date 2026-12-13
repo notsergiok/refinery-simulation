@@ -6,6 +6,7 @@ import {periodReport} from '../game-ledger.mjs';
 import {M,MATERIALS} from '../scenario-data.mjs';
 import {totals} from '../engine.mjs';
 import {prepareDesign} from '../crude-intake.mjs';
+import {gasolineMeters} from './gasoline-meters.mjs';
 const [id,input,out]=process.argv.slice(2);
 if(!id||!input||!out||!/^[-a-zA-Z0-9]+$/.test(id))throw Error('site id required');
 mkdirSync(out,{recursive:true,mode:0o700});
@@ -21,6 +22,7 @@ for(const {day,measured} of calculateStudy(w)){
  stocks:(t.stored-t.initial)/1000,residualT:t.error,residualLedgerT:r?.balance?.residual,
  maxMaterialResidualT:Math.max(0,...(r?.materials??[]).map(x=>Math.abs(x.residual)))};
  const data={...summary,inputs:rows(w.inputByMaterial),outputs:rows(w.soldByMaterial),discharges:rows(w.offsiteByMaterial)};
+ if(day===360) data.gasoline=gasolineMeters(w,r);
  writeFileSync(out+'/'+id+'.json',JSON.stringify(data,null,2),{mode:0o600});
  if(day===360)console.log(JSON.stringify(summary));
 }

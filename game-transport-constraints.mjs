@@ -16,7 +16,7 @@ export function fitSaleGrades(net,columns) {
   for(const c of columns)if(c.node?.process==='sale' && traffic.has(c.m))watched.add(net.key(c.node,c.m));
   if(!watched.size)return;
   function add(c,node,i,factor,q,buyer) {
-    const key=net.key(node,i);
+    const key=net.key(node,i,c.store?.cell!=null||Boolean(c.recipe&&factor>0));
     if(!watched.has(key)||factor===0)return;
     if(!pools.has(key))pools.set(key,{rows:[],buyers:new Set()});
     const pool=pools.get(key);
@@ -27,12 +27,12 @@ export function fitSaleGrades(net,columns) {
     const n=c.node;
     if(c.store){
       const s=c.store,m=c.i;
-      if(watched.has(net.key(s.n,m)))add(c,s.n,m,-c.sign,c.sign>0?c.batch:inventoryQuality(s.owner,m,s.cell));
+      if(watched.has(net.key(s.n,m,s.cell!=null)))add(c,s.n,m,-c.sign,c.sign>0?c.batch:inventoryQuality(s.owner,m,s.cell));
     }else if(c.recipe){
       for(const [m,v] of c.recipe.inputs)
         if(watched.has(net.key(n,m)))add(c,n,m,-v,inventoryQuality(n,m));
       for(const [m,v] of c.recipe.outputs)
-        if(watched.has(net.key(n,m)))add(c,n,m,v,processWork(n)?.outputs?.[m]??passport(m));
+        if(watched.has(net.key(n,m,true)))add(c,n,m,v,processWork(n)?.outputs?.[m]??passport(m));
     }else if(watched.has(net.key(n,c.m))){
       if(n.process==='source')add(c,n,c.m,1,supplyQuality(n));
       else if(n.process==='sale')

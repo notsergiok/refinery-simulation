@@ -1,7 +1,7 @@
 import {fetchCollection} from './protected-sites.mjs';
 import {profiles} from './local-profiles.mjs';
 import {siteStore} from './site-save-store.mjs';
-import {ACTIVE_SITE_KEY,DIRECTORY_KEY,siteSaveKey} from './site-directory.mjs';
+import {ACTIVE_SITE_KEY,DIRECTORY_KEY,newSite,siteSaveKey} from './site-directory.mjs';
 
 const encoder=new TextEncoder(),decoder=new TextDecoder();
 function base64(bytes){
@@ -65,6 +65,12 @@ export async function localVault(session,storage,indexed,load=fetchCollection){
   // (even project names) or initialize dozens of large local saves at login.
   const items=await load(session);
   const templates=new Map(items.map(item=>[siteKey(item.site),item]));
+  const versions=new Map();
+  function originalRecord(item){
+    const record=item.record();
+    versions.set(item,record.world.calibrationVersion??0);
+    return record;
+  }
   const directory=async()=>await vault.read(directoryKey)??items.map(x=>x.site);
   let rows=await directory();
   return {...vault,protected:true,
@@ -78,10 +84,29 @@ export async function localVault(session,storage,indexed,load=fetchCollection){
     },
     async refreshDirectory(){rows=await directory();},
     async updateDirectory(next){await vault.write(directoryKey,JSON.stringify(next));rows=next;},
+    // A changed template must never overwrite an edited local project. Keep a
+    // separate save key for each requested revision, even across open tabs.
+    calibrationUpdate(site,world){
+      const source=site.calibratedFrom??site.id;
+      const item=templates.get(siteKey({scenario:source}));
+      if(!item||!rows.some(r=>r.id===site.id))return null;
+      if(!versions.has(item))originalRecord(item);
+      const version=versions.get(item);
+      if(!(version>(world.calibrationVersion??0)))return null;
+      return {
+        find:list=>list.find(s=>s.calibratedFrom===source&&s.calibrationVersion===version),
+        create(){
+          const suffix=' · Калибровка '+version;
+          const copy={...newSite(item.site.label.slice(0,80-suffix.length)+suffix),
+            calibratedFrom:source,calibrationVersion:version};
+          return {site:copy,record:{...originalRecord(item),scenario:copy.scenario}};
+        }
+      };
+    },
     async read(key){
       const original=templates.get(key);
       if(original&&!rows.some(r=>r.id===original.site.id))return null;
-      return await vault.read(key)??original?.record()??null;
+      return await vault.read(key)??(original?originalRecord(original):null);
     }
   };
 }

@@ -70,7 +70,7 @@ function readStages(world,group,nodes,installed,byGroup){
       // similarly named standalone card. Use its own equipment passport.
       if(!card)installed[processId]=template;
       unit={id:stageKey,process:processId,groupId:group.id,stageLabel:card?group.label:node.label,
-        type:node.type,key:node.key,mode:group.operatingMode??'normal',capacityTph:0,actualTph:0,online:false,
+        type:node.type,key:node.key,etherShare:node.etherShare,mode:group.operatingMode??'normal',capacityTph:0,actualTph:0,online:false,
         feedQuality:{},outputQuality:{},actualOutputs:{},outputSurplus:{},exportable:new Set()};
       stages.set(stageKey,unit);
     }
@@ -160,7 +160,7 @@ export function gamePlanningSnapshot(world){
 function installedBasis(raw,mode,qualities){
   if(!raw.key || !raw.type || raw.type.startsWith('card:'))return null;
   try{
-    const c=calculateGameProcess(raw.type,raw.key,qualities,mode);
+    const c=calculateGameProcess(raw.type,raw.key,qualities,mode,{etherShare:raw.etherShare});
     if(!c)return null;
     return {inputs:Object.fromEntries(c.inputs.map(([i,x])=>[keys[i],makeStream(keys[i],x,qualities[keys[i]])])),
       outputs:Object.fromEntries(c.outputs.map(([i,x])=>[keys[i],makeStream(keys[i],x,c.outputQuality[i])])),

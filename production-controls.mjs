@@ -1,6 +1,7 @@
 // Translate a steady-state network solution to an operating point without
 // rebuilding apparatus, replacing parcels or resizing transport links.
 import {invalidateOperatingPoint} from './engine.mjs';
+import {validEtherShare} from './scenario-recipes.mjs';
 import {validBlendRatio} from './game-transport-process.mjs';
 import {configureSupply} from './game-transport.mjs';
 
@@ -26,10 +27,17 @@ export function snapshotProductionControls(world){
     version:1,
     groups:world.groups.map(({id,type,operatingMode,dieselStrategy})=>({id,type,operatingMode,dieselStrategy})),
     nodes:world.nodes.map(n=>({id:n.id,groupId:n.groupId,type:n.type,nominalRate:n.nominalRate,setting:n.setting,
-      blendRatio:n.blendRatio,...(n.process==='source'?{assayName:n.assayName,sourceQuality:copy(n.sourceQuality)}:{})})),
+      blendRatio:n.blendRatio,etherShare:n.etherShare,...(n.process==='source'?{assayName:n.assayName,sourceQuality:copy(n.sourceQuality)}:{})})),
     edges:world.edges.map(e=>({id:e.id,from:e.from,to:e.to,throughput:e.throughput,
       materials:e.materials?.join(','),targets:copy(e.productionTargets)}))
   };
+}
+
+export function setEtherShare(world,groupId,share){
+  const mixer=world.nodes.find(n=>n.groupId===groupId&&n.type==='etherDosing'&&n.key==='mixer');
+  check(mixer&&validEtherShare(share),'Укажите массовую долю МТБЭ больше нуля и не выше 10 %.');
+  mixer.etherShare=share;
+  invalidateOperatingPoint(world);
 }
 
 export function checkProductionTargets(edge,targets){
@@ -132,6 +140,7 @@ export function restoreProductionControls(world,undo){
   const nodes=verifySnapshot(world.nodes,undo.nodes,(n,r)=>{
     check(n.type===r.type&&n.groupId===r.groupId&&n.nominalRate===r.nominalRate&&fraction(r.setting)===r.setting);
     if(r.blendRatio!==undefined)check(n.type==='blend'&&n.key==='mixer'&&validBlendRatio(r.blendRatio));
+    if(r.etherShare!==undefined)check(n.type==='etherDosing'&&n.key==='mixer'&&validEtherShare(r.etherShare));
     if(r.sourceQuality!==undefined){
       const sample=configureSupply({...n},r.sourceQuality);
       check(sample.material===r.sourceQuality.material&&r.sourceQuality.tph===1);
@@ -149,6 +158,7 @@ export function restoreProductionControls(world,undo){
   for(const [n,r] of nodes){
     n.setting=r.setting;
     reassign(n,'blendRatio',r.blendRatio);
+    reassign(n,'etherShare',r.etherShare);
     if(n.process==='source'){
       reassign(n,'assayName',r.assayName);
       reassign(n,'sourceQuality',copy(r.sourceQuality));

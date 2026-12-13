@@ -22,9 +22,15 @@ export function operatingControls(group,nodes) {
   if(!specs.length)return '';
   const spec=specs.find(s=>['card:2.04','card:1.02','card:3.01','card:3.02'].includes(s.id))??specs[0];
   const mode=group.operatingMode??'normal';
+  const doser=nodes.find(n=>n.type==='etherDosing'&&n.key==='mixer');
+  const dosing=doser?'<div class="feed-analysis"><form id="ether-dose">'+
+    '<label class="assay-bins">МТБЭ в готовой смеси на выходе дозатора, % масс.'+
+    '<input id="ether-percent" inputmode="decimal" required value="'+precision.format(100*(doser.etherShare??.05))+'"></label>'+
+    '<button type="submit">Применить дозировку</button></form>'+
+    '<p class="target-note">До 10 % на этой ступени. Подача эфира обязательна. Остальной бензин можно направить на отдельную отгрузку.</p></div>':'';
   return '<section class="model-section"><label class="model-field" for="process-mode">Режим всей установки<select id="process-mode">'+
     ['low','normal','high'].map(v=>'<option value="'+v+'" '+(v===mode?'selected':'')+'>'+escapeText(operatingTarget(spec,v).label)+'</option>').join('')+
-    '</select></label><p class="target-note">'+escapeText(operatingTarget(spec,mode).description)+'</p><div id="operating-readout"></div></section>';
+    '</select></label><p class="target-note">'+escapeText(operatingTarget(spec,mode).description)+'</p>'+dosing+'<div id="operating-readout"></div></section>';
 }
 
 function products(calc,node){

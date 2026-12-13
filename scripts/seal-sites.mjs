@@ -43,6 +43,13 @@ for(const entry of json('index.json'))for(const {site:code,parameters} of entry.
       summary.estimated=run.approx;
     }
   }
+  if(existsSync(join(study,'calibration',code+'.json'))){
+    const c=json('calibration',code+'.json');
+    if(c.hash!==simulation.run?.hash||!simulation.run||c.site!==code)throw Error('Сверка не соответствует годовому расчёту.');
+    simulation.calibration=c;
+    const {year,target,scenario,grouped,before,after,groupBefore,groupAfter,roadBefore,road,groupRoadBefore,groupRoad}=c;
+    summary.gasoline={year,target,scenario,grouped,before,after,groupBefore,groupAfter,roadBefore,road,groupRoadBefore,groupRoad};
+  }
   sets.push({site,summary,record,detail:{mapping,simulation,images,audit:a,parameters}});
 }
 const sealed=await sealCollection(session,sets);

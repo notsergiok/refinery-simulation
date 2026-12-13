@@ -34,26 +34,33 @@ function tieExtents(jobs) {
 function network(world, graph) {
   const count = world.soldByMaterial.length;
   const index = new Map(graph.stations.map(({node},i) => [node,i]));
-  const parents = new Int32Array(index.size * count).map((_,i)=>i);
+  // Keep fresh feed and converted stock on distinct vertices when their
+  // material code is identical. A net yield alone would let the cycle fit
+  // send fresh gasoline through the doser without consuming its ether.
+  const outlets=new Map();
+  for(const {node} of graph.stations)if(node.overlap?.length)outlets.set(node,index.size+outlets.size);
+  const size=index.size+outlets.size;
+  const outputIndex=(n,m)=>n.overlap?.includes(m)?outlets.get(n):index.get(n);
+  const parents = new Int32Array(size * count).map((_,i)=>i);
   function root(i) {
     while (i !== parents[i]) { parents[i]=parents[parents[i]]; i=parents[i]; }
     return i;
   }
-  const key = (n,m) => root(index.get(n)*count+m);
+  const key = (n,m,out=false) => root((out?outputIndex(n,m):index.get(n))*count+m);
   const stores = [], transactions = [], incoming=new Map();
   function store(stock, materials, capacity, n, finished,limits,owner=n,cell) {
     const indices = [...new Set(materials)];
-    stores.push({stock,indices,capacity,n,owner,cell,finished,limits,keys:indices.map(i => key(n,i))});
+    stores.push({stock,indices,capacity,n,owner,cell,finished,limits,keys:indices.map(i => key(n,i,cell!=null))});
   }
   for(const {edge,source,dest,materials} of graph.pipes) for(const m of materials)
-    parents[key(source,m)] = key(dest,receivedMaterial(edge,m));
+    parents[key(source,m,true)] = key(dest,receivedMaterial(edge,m));
   for(const {node:n} of graph.stations) {
     store(n.stock,[...n.inputs,...n.outputs],n.capacity,n,n.finished,n.compartmentLimits);
     if(n.recipe) {
       const basis=total(n.recipe.inputs.map(([,v])=>v));
       transactions.push({node:n,recipe:n.recipe,basis,limit:n.nominalRate*n.setting,
         meter:()=>n.reactionExtent??0,
-        terms:[...n.recipe.inputs.map(([m,v])=>[key(n,m),-v]),...n.recipe.outputs.map(([m,v])=>[key(n,m),v])]});
+        terms:[...n.recipe.inputs.map(([m,v])=>[key(n,m),-v]),...n.recipe.outputs.map(([m,v])=>[key(n,m,true),v])]});
     } else if(['source','sink','sale'].includes(n.process)) {
       const supply=n.process==='source';
       for(const m of (supply?n.outputs:n.inputs))
@@ -69,7 +76,7 @@ function network(world, graph) {
     incoming.get(pipe.dest).push(pipe);
   }
   tieExtents(transactions);
-  return {transactions,stores,graph,index,count,key,incoming};
+  return {transactions,stores,graph,index,count,key,incoming,outputIndex,size};
 }
 
 function sample(net) {
@@ -120,7 +127,7 @@ function profile(net,start,end,prev,period,allowStorage,prices) {
         c.assays=measured?.assays;
         c.basis=total(c.recipe.inputs.map(([,v])=>v));
         c.terms=[...c.recipe.inputs.map(([m,v])=>[net.key(c.node,m),-v]),
-          ...c.recipe.outputs.map(([m,v])=>[net.key(c.node,m),v]),
+          ...c.recipe.outputs.map(([m,v])=>[net.key(c.node,m,true),v]),
           ...tx.terms.filter(([key])=>typeof key==='string')];
       }else if(c.node.process==='sale'){
         c.lots=sampledSales(c.node,c.m);
@@ -145,7 +152,7 @@ function profile(net,start,end,prev,period,allowStorage,prices) {
           const energy=Object.fromEntries(Object.entries(c.energy??{}).map(([name,value])=>[name,value/totalFeed]));
           columns.push({...c,amount:amount*coefficient,basis:1,recipe,energy,secondaryBlend:!primary,
             limit:primary?c.limit:c.node.nominalRate*c.node.outputRateFactor,
-            terms:[[net.key(c.node,m),-1],[net.key(c.node,product),1]]});
+            terms:[[net.key(c.node,m),-1],[net.key(c.node,product,true),1]]});
         }
       }else columns.push(c);
       gross+=amount;
@@ -199,10 +206,10 @@ function profile(net,start,end,prev,period,allowStorage,prices) {
 // grade split and pipe capacity. An isolated branch can thus idle while an
 // independent, productive branch continues. Recalibrate after a short horizon.
 function localBalance(net,p,start,end,period,prices,cash) {
-  const key=(n,m)=>net.index.get(n)*net.count+m;
+  const key=(n,m,out=false)=>(out?net.outputIndex(n,m):net.index.get(n))*net.count+m;
   const jobs=p.columns.filter(c=>!c.store).map(c=>{
     const terms=c.recipe
-      ? [...c.recipe.inputs.map(([m,q])=>[key(c.node,m),-q]),...c.recipe.outputs.map(([m,q])=>[key(c.node,m),q])]
+      ? [...c.recipe.inputs.map(([m,q])=>[key(c.node,m),-q]),...c.recipe.outputs.map(([m,q])=>[key(c.node,m,true),q])]
       : [[key(c.node,c.m),c.node.process==='source'?1:-1]];
     return {...c,terms:[...terms,...(c.gradeTerms??[])]};
   });
@@ -210,7 +217,7 @@ function localBalance(net,p,start,end,period,prices,cash) {
   const financial=cycleCash(p,prices);
   if(financial.net<0 && cash<2*(financial.purchases+financial.operating)) {
     // At a cash boundary retain only campaigns able to finance themselves.
-    const currency=net.count*net.index.size;
+    const currency=net.count*net.size;
     for(const job of jobs) {
       const rate=job.recipe ? -operatingPrice(job.recipe,job.energy,prices,job.secondaryBlend) : job.node.process==='source'
         ? -purchasePrice(prices,job.m,job.node.price) : job.node.process==='sale'?job.salePrice:0;
@@ -223,7 +230,7 @@ function localBalance(net,p,start,end,period,prices,cash) {
     for(let k=0;k<flows.length;k++) if(flows[k]>1e-12) {
       const m=pipe.materials[k];
       lines.push({pipe,k,m,amount:flows[k],limit:pipe.edge.throughput*flows[k]/all,
-        terms:[[key(pipe.source,m),-1],[key(pipe.dest,receivedMaterial(pipe.edge,m)),1]]});
+        terms:[[key(pipe.source,m,true),-1],[key(pipe.dest,receivedMaterial(pipe.edge,m)),1]]});
     }
   });
   const variables=[...jobs,...lines];

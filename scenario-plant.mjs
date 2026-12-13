@@ -98,6 +98,13 @@ const blending=block('Комплекс смешения бензинов','1.06 
   apparatus('meter','Учёт бензиновой смеси','meter',185,0,['gasoline']),
 ],[pipe('iso','mixer'),pipe('ref','mixer'),pipe('mixer','meter')],['iso','ref'],['meter']);
 
+const etherDosing=block('Дозирование МТБЭ в бензин','1.06 · двухпоточное дозирование',540000,500,590,395,[
+  tank('base','Базовый бензин','productTank',-175,-75,['gasoline'],100),
+  tank('ether','Ёмкость МТБЭ','productTank',-175,65,['mtbe'],20),
+  conversion('mixer','Смеситель бензина и МТБЭ','mixer',25,0,R.etherDosing,R.etherDosing.source,{process:'blend'}),
+  apparatus('meter','Учёт смеси после дозирования','meter',185,0,['gasoline'],['gasoline'],{nominalRate:perSecond(500/.9)}),
+],[pipe('base','mixer'),pipe('ether','mixer'),pipe('mixer','meter')],['base','ether'],['meter']);
+
 const diesel=block('Гидроочистка и депарафинизация ДТ','2.04 · R14 · сценарная депарафинизация',2050000,250,850,420,[
   apparatus('feed','Печь сырья ГО ДТ','heater',-305,0,dieselFeed),
   conversion('hds','Реактор гидроочистки ДТ','reactor',-145,0,R.dieselHDS),
@@ -233,7 +240,7 @@ const hydrogenSupply=block('Закупка водорода','P03 · внешн�
 
 export const SCENARIO_GROUPS = {source:receipt,at:atmosphericTrain(false),elouAt:atmosphericTrain(true),avt,
   primaryStorage,primaryRail,finishedDieselPark,waterSupply,wastewater,hydrogenSupply,
-  intermediate,gasoline,blend:blending,coker,diesel,utility:utilities,offsites,tank:products,market:rail};
+  intermediate,gasoline,blend:blending,etherDosing,coker,diesel,utility:utilities,offsites,tank:products,market:rail};
 // A kerosene side stripper has first call on the 180–240 °C draw.
 // Only the unclaimed part can join the wider middle-distillate pool.
 // The return is a real, metered pipe, including its retained inventory.

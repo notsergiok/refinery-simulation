@@ -131,7 +131,7 @@ export function evaluateAssays(net,previous){
     let result=null;
     try{
       if(spec)result=calculateGameProcess(owner.type,owner.key,qualities,mode,ratio?
-        {inputRatios:{[M.reformate]:1,[M.isomerate]:ratio}}:{});
+        {inputRatios:{[M.reformate]:1,[M.isomerate]:ratio}}:{etherShare:owner.etherShare});
       else result={...owner.recipe,outputQuality:{},energy:null};
       result.qualities=qualities;
     }catch(error){

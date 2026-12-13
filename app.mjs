@@ -1,5 +1,5 @@
 import './browser-compat.mjs';
-import {clearProductionTargets} from './production-controls.mjs';
+import {clearProductionTargets,setEtherShare} from './production-controls.mjs';
 import {createProductionPage} from './production-view.mjs';
 import {renderSankey} from './sankey-view.mjs';
 import {renderPrices} from './prices-view.mjs';
@@ -42,7 +42,7 @@ import { sizingOptions,quoteProcessSize } from './game-sizing.mjs';
 import { equipmentPassport,configureSizeDialog } from './build-sizing-view.mjs';
 import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
 import { setHeaderPriority } from './engine.mjs';
-import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey } from './site-directory.mjs';
+import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, reviewTarget } from './site-directory.mjs';
 import {showSourceReview} from './source-review.mjs';
 import {enter,exitProfile} from './account-access.mjs';
 import { siteStore } from './site-save-store.mjs';
@@ -756,6 +756,15 @@ function renderAside(){
   if(construction || g || !n&&!e)attachAdvisor(panel,construction?null:g);
   const selector=$('process-mode');
   if(selector && selectedGroup)selector.onchange=()=>changeMode(selectedGroup.id,selector.value);
+  const dose=$('ether-dose');
+  if(dose&&selectedGroup)dose.onsubmit=event=>{
+    event.preventDefault();
+    guard(()=>{
+      const percent=Number($('ether-percent').value.trim().replace(',','.'));
+      setEtherShare(world,selectedGroup.id,percent/100);
+      renderAside();toast('Дозировка МТБЭ изменена');
+    });
+  };
   bindSourceControl(panel,world,(node,assay,props)=>guard(()=>{
     setSourceQuality(world,node.id,props);node.assayName=assay;
     renderAside();toast('Новый паспорт применяется к следующим поставкам');
@@ -880,17 +889,25 @@ try {
   }
 }catch { /* Browser storage can be disabled. */ }
 function reviewItems(){
-  return (repository.reviews??[]).filter(item=>siteById(item.id));
+  return (repository.reviews??[]).filter(item=>reviewTarget(sites,item.id));
 }
 function reviewSite(id){
   const items=reviewItems();
-  if(items.length)showSourceReview({id,items,openDialog,openSite:key=>openSite(key).catch(e=>toast(e.message))});
+  if(items.length)showSourceReview({id:siteById(id)?.calibratedFrom??id,items,openDialog,
+    openSite:key=>openSite(reviewTarget(sites,key)?.id).catch(e=>toast(e.message))});
 }
 $('review-site').onclick=()=>reviewSite(activeSite);
+const calibrationButton=document.createElement('button');
+calibrationButton.id='open-calibration';calibrationButton.value='calibration';
+calibrationButton.className='action';calibrationButton.hidden=true;
+calibrationButton.textContent='Открыть откалиброванную копию';
+$('review-all').before(calibrationButton);
 function updateSiteControls(){
   populateSites();
   const site=siteById(activeSite);
-  $('workspace-menu').textContent=(site.id==='demo'?'Площадки':site.label)+' ▾';
+  const old=!calibrationButton.hidden;
+  if(old)toast('Открыта схема до калибровки. Обновлённая копия доступна в меню площадок.');
+  $('workspace-menu').textContent=(old?'До калибровки · ':'')+(site.id==='demo'?'Площадки':site.label)+' ▾';
   $('workspace-menu').title='Выбрать площадку · '+site.label;
   $('scenario-description').textContent=site.template==='demo'?demoDescription:'Собственная схема НПЗ. Задайте параметры оборудования и соедините совместимые потоки.';
 }
@@ -934,7 +951,7 @@ async function editDirectory(edit){
     // Another tab may have created or removed sites since this dialog opened.
     await repository.refreshDirectory?.();
     const current=storage?.getItem(DIRECTORY_KEY)?loadDirectory(storage):sites;
-    const rows=edit(current);
+    const rows=await edit(current);
     await repository.updateDirectory?.(rows);
     if(storage)storage.setItem(DIRECTORY_KEY,JSON.stringify(rows));
     sites=rows;
@@ -946,7 +963,8 @@ async function editDirectory(edit){
 function populateSites(){
   const list=$('site-list');
   const imported=reviewItems();
-  $('review-site').hidden=!imported.some(r=>r.id===activeSite);
+  calibrationButton.hidden=!repository.calibrationUpdate?.(siteById(activeSite),world);
+  $('review-site').hidden=!imported.some(r=>r.id===(siteById(activeSite)?.calibratedFrom??activeSite));
   $('review-all').hidden=!imported.length;
   list.replaceChildren();
   for(const site of sites){
@@ -959,8 +977,9 @@ function populateSites(){
     const layout=button.disabled?world:sessionSaves.get(site.id)?.world;
     note.textContent=layout?(button.disabled?'Открыта':'Продолжить')+' · Установок '+layout.groups.length+' · Аппаратов '+layout.nodes.length:
       site.template==='demo'?'Стартовая схема · 5 000 тыс. т/год':'Собственная схема НПЗ';
-    const source=imported.find(r=>r.id===site.id)?.summary;
+    const source=imported.find(r=>r.id===(site.calibratedFrom??site.id))?.summary;
     if(source)note.textContent=(button.disabled?'Открыта · ':'')+source.mapped+' уст. по данным · '+source.status;
+    if(button.disabled&&!calibrationButton.hidden)note.textContent='Открыта версия до калибровки · Изменения останутся в этой схеме';
     button.append(label,note);
     const remove=document.createElement('button');remove.value='delete:'+site.id;remove.textContent='Удалить';
     remove.className='site-remove';remove.setAttribute('aria-label','Удалить площадку «'+site.label+'»');
@@ -971,9 +990,32 @@ function showSites(){
   populateSites();$('workspace-dialog').returnValue='cancel';openDialog($('workspace-dialog'));
 }
 $('workspace-menu').onclick=showSites;
+async function openCalibration(){
+  const source=activeSite;
+  const update=repository.calibrationUpdate?.(siteById(source),world);
+  if(!update||switching||!await save())return;
+  let target,created;
+  try{
+    await editDirectory(async current=>{
+      if(!current.some(s=>s.id===source))throw new Error('Площадка уже удалена.');
+      target=update.find(current);
+      if(target)return current;
+      const {site,record}=update.create();
+      if(!readSavedWorld(record,site.scenario))throw new Error('Не удалось открыть обновлённую схему.');
+      await repository.write(projectKey(site),record);
+      created=target=site;
+      return [...current,site];
+    });
+  }catch(error){
+    if(created)await repository.remove(projectKey(created));
+    throw error;
+  }
+  if(activeSite===source)await openSite(target.id);
+}
 let deletingSite;
 $('workspace-dialog').addEventListener('close',()=>{
   const action=$('workspace-dialog').returnValue;
+  if(action==='calibration'){openCalibration().catch(e=>toast(e.message));return;}
   if(action==='review'){reviewSite(null);return;}
   if(action==='new'){
     $('site-name').value='';$('site-template').value='empty';

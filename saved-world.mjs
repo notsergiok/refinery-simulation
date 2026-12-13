@@ -1,5 +1,6 @@
 import {MATERIALS, upgradeCardGroup, validReceiptMapping, transportable} from './engine.mjs';
 
+import {validEtherShare} from './scenario-recipes.mjs';
 import {setProjectPrices} from './project-prices.mjs';
 import {checkProductionTargets} from './production-controls.mjs';
 import {upgradeProductParks} from './park-upgrade.mjs';
@@ -33,6 +34,7 @@ export function readSavedWorld(record, scenario){
     if(!validId(n.id) || (n.groupId && !groups.has(n.groupId)) || !Number.isFinite(n.x) || !Number.isFinite(n.y) || !validSitePoint(n)
        || !port(n.inputs) || !port(n.outputs) || !nonnegative(n.rate) || !nonnegative(n.setting) || n.setting>1)return null;
     if(!stock(n.stock) || (n.finished!=null && !stock(n.finished)) || (n.boundaryByMaterial!=null && !stock(n.boundaryByMaterial)))return null;
+    if(n.etherShare!==undefined&&(n.type!=='etherDosing'||n.key!=='mixer'||!validEtherShare(n.etherShare)))return null;
     ledgers.push(n.stock);
     if(n.finished)ledgers.push(n.finished);
     if(n.boundaryByMaterial)ledgers.push(n.boundaryByMaterial);

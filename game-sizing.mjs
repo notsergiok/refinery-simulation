@@ -25,6 +25,7 @@ const starter={
     section('reform refSep','3.01',naphthaYield*amount(RECIPES.split,'heavyNaphtha'))]},
   diesel:{primary:'distillate',sections:[section('feed hds strip','2.04'),section('dewax finish','dewax',amount(RECIPES.dieselHDS,'sweetDiesel'))]},
   blend:{primary:'reformate',model:'starterBlend'},
+  etherDosing:{primary:'gasoline',model:'etherDosing'},
 };
 const techKeys=new Set([...Object.keys(processes),...Object.keys(starter)]);
 const clean=x=>Number(x.toPrecision(10));
@@ -43,6 +44,11 @@ function design(section,capacityTph){
     const productTPerT=RECIPES.blend.outputs[0][1];
     const rating=200*.75/productTPerT,count=Math.max(1,Math.ceil(q/rating-1e-12));
     return {count,rating,installed:count*rating,method:'blendingSkids',source:'1.06, NPZ_I_data.json. Модули 200 м³/ч, проектная плотность смеси 0,75 т/м³. Учтена двухкомпонентная рецептура стартового завода.'};
+  }
+  if(card==='etherDosing'){
+    const rating=200*.75*.90,count=Math.max(1,Math.ceil(q/rating-1e-12));
+    return {count,rating,installed:count*rating,method:'blendingSkids',
+      source:'1.06 · модуль 200 м³/ч, расчётная плотность 0,75 т/м³. До 10 % массы выпуска приходится на ввод МТБЭ.'};
   }
   if(card==='receipt')return fixedSection(q,GROUP_TYPES.source.nominalRate*3600);
   if(card==='dewax')return fixedSection(q,GROUP_TYPES.diesel.nominalRate*3600*section.ratio);

@@ -47,7 +47,7 @@ function reconcile(balance, arcs) {
 }
 
 export function fittedPipeFlows(net,columns,start,end,period){
-  const balance=Array.from({length:net.count},()=>new Float64Array(net.index.size));
+  const balance=Array.from({length:net.count},()=>new Float64Array(net.size));
   const arcs=balance.map(()=>[]);
   // Only service codes actually joined by a line share a network solve.
   // Keep a separate vertex for each apparatus AND local material code.
@@ -58,7 +58,7 @@ export function fittedPipeFlows(net,columns,start,end,period){
     const n=net.index.get(c.node??c.store.n);
     if(c.store){
       const delta=c.sign*c.fitted;
-      balance[c.i][n]-=delta;
+      balance[c.i][c.store.cell!=null?net.outputIndex(c.store.n,c.i):n]-=delta;
       if(c.store.cell!=null){
         const edge=c.store.owner;
         if(!changes.has(edge))changes.set(edge,new Map());
@@ -67,7 +67,7 @@ export function fittedPipeFlows(net,columns,start,end,period){
       }
     }else if(c.recipe){
       for(const [m,q] of c.recipe.inputs)balance[m][n]-=q*c.fitted;
-      for(const [m,q] of c.recipe.outputs)balance[m][n]+=q*c.fitted;
+      for(const [m,q] of c.recipe.outputs)balance[m][net.outputIndex(c.node,m)]+=q*c.fitted;
     }else balance[c.m][n]+=(c.node.process==='source'?1:-1)*c.fitted;
   }
   net.graph.pipes.forEach((p,j)=>{
@@ -84,7 +84,7 @@ export function fittedPipeFlows(net,columns,start,end,period){
       const lo=Math.max(0,-delta),hi=Math.min(outMax,inMax-delta);
       const accepted=receivedMaterial(p.edge,m);
       families[family(m)]=family(accepted);
-      arcs[m].push({pipe:p,k,m,accepted,delta,measured:observed[k],lo,hi,a:net.index.get(p.source),b:net.index.get(p.dest)});
+      arcs[m].push({pipe:p,k,m,accepted,delta,measured:observed[k],lo,hi,a:net.outputIndex(p.source,m),b:net.index.get(p.dest)});
     }
   });
   const components=new Map();
@@ -97,8 +97,8 @@ export function fittedPipeFlows(net,columns,start,end,period){
   for(const grades of components.values()){
     let residual=balance[grades[0]],rows=arcs[grades[0]];
     if(grades.length>1){
-      residual=new Float64Array(grades.length*net.index.size);
-      const offset=new Map(grades.map((m,i)=>[m,i*net.index.size]));
+      residual=new Float64Array(grades.length*net.size);
+      const offset=new Map(grades.map((m,i)=>[m,i*net.size]));
       rows=[];
       for(const m of grades){
         residual.set(balance[m],offset.get(m));

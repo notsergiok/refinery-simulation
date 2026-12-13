@@ -10,6 +10,13 @@ function recipe(inputs, outputs, source, cost, distillation = false) {
   return { inputs, outputs, source, cost, distillation };
 }
 
+// Metering is specified as mass fraction of the final gasoline, not as
+// additive per tonne of base. The ceiling is a scenario limit on this skid.
+export const validEtherShare=x=>Number.isFinite(x)&&x>0&&x<=.10;
+export function etherPerBase(share=.05){
+  if(!validEtherShare(share))throw new RangeError('Массовая доля МТБЭ должна быть больше нуля и не выше 10 %.');
+  return share/(1-share);
+}
 const c = URALS_CUTS;
 const bottom = c.vgo + c.residue;
 export const lightNaphthaShare = 0.42;
@@ -38,6 +45,8 @@ export const RECIPES = {
   // Both ingredients from the starter train are available in these proportions.
   blend: recipe([feed('reformate'),feed('isomerate',iso/reformate)], [feed('gasoline',1+iso/reformate)],
     'Двухкомпонентная рецептура по массовому отношению выхода изомеризации и риформинга. Паспорт качества бензина требует отдельной модели.',200),
+  etherDosing: recipe([feed('gasoline'),feed('mtbe',etherPerBase())],[feed('gasoline',1+etherPerBase())],
+    'Дозирование МТБЭ по массовой доле в готовой партии. По умолчанию 5 %, до 10 % на этой ступени. Октановые числа смешиваются линейно по объёму. Для подтверждения марки нужен лабораторный анализ.',100),
   dieselHDS: recipe([feed('distillate'),feed('hydrogen',0.005)], [feed('sweetDiesel',0.991),feed('acidGas',0.0085),
     feed('naphtha',0.003),feed('fuelGas',0.002),feed('loss',0.0005)],
     'R14 · гидроочистка дизельного пула с расчётным расходом 0,5 т водорода на 100 т питания.',1450),

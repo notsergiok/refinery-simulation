@@ -4,7 +4,7 @@ import {randomBytes,pbkdf2Sync,createHash} from 'node:crypto';
 import {profiles} from './local-profiles.mjs';
 import {localVault,orderedVault,unlock} from './project-vault.mjs';
 import {sealCollection,unpackCollection} from './protected-sites.mjs';
-import {loadDirectory,newSite,DIRECTORY_KEY} from './site-directory.mjs';
+import {loadDirectory,newSite,DIRECTORY_KEY,reviewTarget} from './site-directory.mjs';
 
 test('a private collection cannot be opened with another key, owner or modified bytes',async t=>{
   const user='collection-example',password=randomBytes(30).toString('hex');
@@ -54,4 +54,43 @@ test('a private collection cannot be opened with another key, owner or modified 
   const next=await open();
   assert.deepEqual(loadDirectory(next.storage),[extra]);
   assert.equal(await next.read(id),null);
+});
+
+test('a newer calibration opens once under its own key and keeps the original edits and review',async t=>{
+  const user='revisions',key=randomBytes(32);
+  profiles[user]={collection:'sample.bin',salt:'example',verifier:createHash('sha256').update(key).digest('hex')};
+  t.after(()=>{delete profiles[user];});
+  const session={user,key:key.toString('base64'),expires:Date.now()+60000};
+  const storage=new Map(),api={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+  const site=newSite('Схема'.repeat(16));
+  const original={scenario:site.id,world:{equipment:'revised',calibrationVersion:1}};
+  const bundle=await sealCollection(session,[{site,record:original,detail:{},summary:{}}]);
+  const open=async()=>orderedVault(await localVault(session,api,null,s=>unpackCollection(s,bundle)));
+  const first=await open(),id=first.siteKey(site);
+  assert.deepEqual(await first.read(id),original);
+  assert.equal(first.calibrationUpdate(site,original.world),null);
+  assert.equal(first.calibrationUpdate(newSite('Другая'),{}),null);
+  const old={scenario:site.id,world:{equipment:'my changes'}};
+  await first.write(id,old);
+  const owner=await open();
+  assert.deepEqual(await owner.read(id),old);
+  const update=owner.calibrationUpdate(site,old.world);
+  const copy=update.create(),copyKey=owner.siteKey(copy.site);
+  assert.notEqual(copyKey,id);
+  assert.equal(copy.site.label.length,80);
+  assert.deepEqual(copy.record,{scenario:copy.site.id,world:original.world});
+  copy.record.world.equipment='updated edits';
+  await owner.write(copyKey,copy.record);
+  await owner.updateDirectory([site,copy.site]);
+  const reopened=await open(),rows=loadDirectory(reopened.storage);
+  assert.equal(rows.length,2);
+  assert.deepEqual(reopened.calibrationUpdate(site,old.world).find(rows),copy.site);
+  assert.equal(reopened.calibrationUpdate(copy.site,copy.record.world),null);
+  assert.deepEqual(reviewTarget(rows,site.id),copy.site);
+  assert.deepEqual(reviewTarget([copy.site],site.id),copy.site);
+  assert.deepEqual(reviewTarget([site],site.id),site);
+  assert.deepEqual(await reopened.read(id),old);
+  assert.deepEqual(await reopened.read(copyKey),copy.record);
+  assert.ok(!/Схема|my changes|updated edits|Калибровка/.test(JSON.stringify([...storage])));
+  assert.equal(reopened.reviews.length,1);
 });

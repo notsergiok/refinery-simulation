@@ -101,11 +101,36 @@ service('card:1.08','vgo','distillate',
 service('card:5.02','visResidue','sdaPitch',
   'Асфальт деасфальтизации занимает только долю модификатора остатка. Пенетрация и температура размягчения требуют испытаний.');
 
+// The stock blender accepts qualified products by default. A documented
+// component pool may also meter straight-run fractions and untreated FCC.
+// Preserve their real assay, including any sulfur that disqualifies the lot.
+const extraBlendFeeds=new Map([
+  [M.isomerate,[M.naturalGasoline,M.lightNaphtha,M.sweetNaphtha,M.aromaticRaffinate]],
+  [M.reformate,[M.fccNaphtha,M.toluene]]
+]);
+function additionalFeeds(node,target){
+  if(node?.type==='etherDosing'&&node.key==='base'&&target===M.gasoline&&node.fccBase===true)
+    return [M.sweetFccNaphtha];
+  if(node?.type!=='blend'||!Array.isArray(node.poolFeeds))return [];
+  return (extraBlendFeeds.get(target)??[]).filter(m=>node.poolFeeds.includes(m));
+}
+// Only an explicitly configured stabilizer at a combined CDU / gas plant
+// may receive the wide, unsplit overhead cut. Never widen other inlets.
+service('card:1.05:stabilizer','unstableNaphtha','naphtha',
+  'Часть широкой прямогонной нафты поступает на стабилизацию с сохранением свойств сырья. Наличие лёгких концов принято расчётно.');
+function feedOptions(node){
+  return alternatives.get(node?.type==='card:1.05' && node.key==='in:0' && node.stabilizerFeed===true
+    ?'card:1.05:stabilizer':node?.type);
+}
 export function substituteFeeds(node,inputMaterial){
-  return alternatives.get(node?.type)?.get(inputMaterial)?.keys()??[];
+  const additional=additionalFeeds(node,inputMaterial);
+  const standard=feedOptions(node)?.get(inputMaterial)?.keys()??[];
+  return additional.length?[...standard,...additional]:standard;
 }
 export function feedServiceReason(node,carried,accepted){
-  return alternatives.get(node?.type)?.get(accepted)?.get(carried)??null;
+  if(additionalFeeds(node,accepted).includes(carried))
+    return 'Компонент по рецептуре площадки. Рассчитываются фактические свойства, соответствие товарной марке проверяется отдельно.';
+  return feedOptions(node)?.get(accepted)?.get(carried)??null;
 }
 export function acceptsFeed(node,carried,accepted){
   return carried===accepted || feedServiceReason(node,carried,accepted)!==null;

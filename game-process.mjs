@@ -1,7 +1,7 @@
 // A batch always uses one tonne of the primary feed. Physical inventory and
 // coupling across apparatus are owned by the engine, which scales this result.
 import {M} from './scenario-data.mjs';
-import {RECIPES} from './scenario-recipes.mjs';
+import {RECIPES,etherPerBase} from './scenario-recipes.mjs';
 import {GROUP_TYPES} from './plant.mjs';
 import {EXAMPLES} from './balance-examples.mjs';
 import {processes} from './model/catalog.mjs';
@@ -40,6 +40,7 @@ bind(['gasoline/split'],R.split,'1.04','Сплиттер очищенной на
 bind(['gasoline/iso'],R.iso,'3.03','Изомеризация лёгкой нафты');
 bind(['gasoline/reform'],R.reform,'3.01','Полурегенеративный риформинг');
 bind(['blend/mixer'],R.blend,'1.06','Смешение бензина',{source:'Двухкомпонентная рецептура по фактическому совместному поступлению риформата и изомеризата. До получения обеих партий используется номинальное соотношение.',note:'Плотность, сера и исследовательское октановое число определяются по потокам изомеризата и риформата. Смешение октановых чисел принято линейным по объёму.'});
+bind(['etherDosing/mixer'],R.etherDosing,'1.06','Дозирование МТБЭ в бензин');
 bind(['diesel/hds'],R.dieselHDS,'2.04','Гидроочистка дизельного пула');
 const {distillate:cokerSideCut,...dryCoker}=named(R.coke.outputs);
 bind(['coker/drumA','coker/drumB'],R.coke,'4.07','Камера замедленного коксования',{
@@ -148,7 +149,12 @@ export function calculateGameProcess(type,key,inputQualities={},mode='normal',op
   if(!spec)return null;
   if(!Object.hasOwn(spec.modes,mode))throw new RangeError('Неизвестный технологический режим '+mode);
   const binding=bindings.get(`${type}/${key}`),operating=spec.modes[mode];
-  const internal=type==='blend'&&key==='mixer'?mixerSetting(spec,options.inputRatios):(binding?.internal??spec);
+  let internal=binding?.internal??spec;
+  if(type==='blend'&&key==='mixer')internal=mixerSetting(spec,options.inputRatios);
+  if(type==='etherDosing'&&key==='mixer'){
+    const mtbe=etherPerBase(options.etherShare);
+    internal={...spec,inputs:{gasoline:1,mtbe},outputs:{gasoline:1+mtbe}};
+  }
   const qualities=Object.fromEntries(Object.keys(internal.inputs).map(m=>{
     const state=inputQualities[M[m]]??inputQualities[m]??{};
     if(state.material!=null&&state.material!==m)throw new RangeError('Состав пробы не соответствует сорту '+m);
@@ -163,7 +169,7 @@ export function calculateGameProcess(type,key,inputQualities={},mode='normal',op
   // The blender's motor reference is specified per cubic metre of gasoline.
   // Metering a different ratio changes both the product volume and power.
   let energySpec=internal;
-  if(type==='blend'&&key==='mixer'){
+  if((type==='blend'||type==='etherDosing')&&key==='mixer'){
     const volume=Object.values(feeds).reduce((total,s)=>total+1000*s.tph/s.densityKgM3,0);
     energySpec={...internal,utilities:{...internal.utilities,electricityKWhPerT:.5*volume}};
   }

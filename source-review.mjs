@@ -277,6 +277,126 @@ function drawings(panel,s,{images=[]}){
   display(0);
 }
 
+// A group profile has one product total, even when several sites share it.
+// Use the frozen group run so hiding a site cannot change its siblings' error.
+export function gasolineStudy(items){
+  const periods=new Map();
+  for(const {summary:s,id,label} of items){
+    const r=s.gasoline;
+    if(!r)continue;
+    const period=r.year+'|'+!!r.scenario,code=s.group??s.site;
+    if(!periods.has(period))periods.set(period,{year:r.year,scenario:!!r.scenario,groups:new Map()});
+    const {groups}=periods.get(period);
+    if(!groups.has(code))groups.set(code,{code,sites:[],target:r.target,
+      before:r.grouped?r.groupBefore:r.before,after:r.grouped?r.groupAfter:r.after,
+      road:r.grouped?r.groupRoad:r.road,roadBefore:r.grouped?r.groupRoadBefore:r.roadBefore});
+    groups.get(code).sites.push({site:s.site,id,label});
+  }
+  const result=[];
+  for(const {year,scenario,groups} of periods.values()){
+    const rows=[...groups.values()];
+    const comparable=rows.filter(r=>[r.target,r.before,r.after].every(known));
+    const sum=fn=>comparable.length?comparable.reduce((total,row)=>total+fn(row),0):null;
+    const target=sum(r=>r.target);
+    const errors=key=>target>0?sum(r=>Math.abs(r[key]-r.target))/target*100:null;
+    const roadSum=key=>comparable.every(r=>known(r[key]))?sum(r=>r[key]):null;
+    result.push({year,scenario,rows,count:comparable.length,target,
+      roadBefore:roadSum('roadBefore'),road:roadSum('road'),
+      before:sum(r=>r.before),after:sum(r=>r.after),wapeBefore:errors('before'),wapeAfter:errors('after')});
+  }
+  return result.sort((a,b)=>a.year-b.year);
+}
+
+const periodTitle=r=>(r.scenario?'Сценарий':'Годовой профиль')+' · '+r.year;
+function gasolineOverview(panel,items,show){
+  const periods=gasolineStudy(items);
+  const percent=n=>tag('span',known(n)?number.format(Math.round(n*10)/10)+' %':'—');
+  panel.append(block('Отгрузка бензиновой смеси · тыс. т за 360 суток',
+    table(['Период','WAPE до','WAPE после','Групп в расчёте','Источник','До','После'],
+      periods.map(p=>[periodTitle(p),percent(p.wapeBefore),percent(p.wapeAfter),p.count+' из '+p.rows.length,
+        amount(p.target),amount(p.before),amount(p.after)])),
+    tag('p','WAPE — сумма абсолютных отклонений всех сопоставимых групп, делённая на их суммарный объём в источнике. Нулевой выпуск учтён. Группы без данных исключены из итогов. При нулевом общем объёме процент не рассчитывается.')));
+  panel.append(block('Проверка качества отгруженных партий',
+    table(['Период','Прошли до','Прошли после','Промышленный канал после'],
+      periods.map(p=>[periodTitle(p),amount(p.roadBefore),amount(p.road),amount(difference(p.after,p.road))])),
+    tag('p','В валовый объём смеси входят и промышленные партии. Для предварительной проверки АИ-92 применяются ИОЧ, сера и плотность. Полное соответствие стандарту по ним установить нельзя.')));
+  for(const period of periods){
+    const rows=period.rows.map(r=>{
+      const links=tag('div',null,'sr-gas-links');
+      for(const {site,label,id} of r.sites){
+        const link=button(site,()=>show(id),'sr-link');
+        link.title=label;links.append(link);
+      }
+      return [links,amount(r.target),amount(r.before),delta(difference(r.before,r.target)),
+        amount(r.after),delta(difference(r.after,r.target)),amount(r.road)];
+    });
+    const grid=table(['Площадки группы','Источник','До','Δ до','После','Δ после','Прошли после'],rows);
+    grid.classList.add('sr-all','sr-gas-groups');
+    panel.append(block(periodTitle(period),tag('p','Одна строка на группу. Δ = отгрузка модели − источник. Выберите площадку для проверки смешения.'),grid));
+  }
+}
+
+function gasoline(panel,s,{simulation:sim}){
+  const r=sim?.calibration;
+  if(!r){panel.append(tag('p','Для этой площадки нет результатов калибровки.'));return;}
+  const heading=tag('div',null,'sr-status');
+  heading.append(tag('b',periodTitle(r)+(r.grouped?' · Группа '+s.group:'')),tag('span','тыс. т за 360 суток'));
+  const totals=r.grouped?{before:r.groupBefore,after:r.groupAfter}:r;
+  const cards=tag('div',null,'sr-summary sr-gas-cards');
+  for(const [title,value,hint] of [
+    ['Автобензин в источнике',r.target,r.grouped?'Суммарно по группе':'Объём за год'],
+    ['Отгрузка до калибровки',totals.before],
+    ['Отгрузка после',totals.after]
+  ]){
+    const card=tag('div');
+    card.append(tag('span',title),amount(value),tag('small',hint??'Δ к источнику '+quantity(difference(value,r.target),true)));
+    cards.append(card);
+  }
+  panel.append(heading,cards,tag('p','Оба расчёта начинаются с пустой схемы. Здесь показаны результаты при создании проекта. Изменения рабочей схемы отражаются в «Балансе».'));
+  if(r.grouped)panel.append(tag('p','Источник даёт общий объём по группе. Ниже показан вклад площадки '+s.site+'.'));
+  const batch=block('Смешение на площадке '+s.site+' · расчёт после калибровки',
+    table(['Выпуск базовой смеси','Выпуск смеси, включая эфиры','Отгрузка до','Отгрузка после'],
+      [[amount(r.base),amount(r.output),amount(r.before),amount(r.after)]]),
+    tag('p','Базовая смесь входит в общий выпуск. Часть продукции может оставаться в ёмкостях и трубопроводах.'));
+  if(sim.run?.approx)batch.append(tag('p','Режим оценочный. Год рассчитан по средним расходам после пуска.','eng-warning'));
+  if(r.metered?.length)batch.append(
+    table(['Компонент','Источник','По документам','Закупка модели','В смеситель','Δ подачи','Продано отдельно'],r.metered.map(m=>[
+      m.label,m.external?'Извне':'С установки',amount(m.kt),amount(m.external?m.received:null),
+      amount(m.delivered),delta(difference(m.delivered,m.kt)),amount(m.shipped)])),
+    tag('p','Δ подачи сравнивает доставленный объём с доступным по документам. Прямые продажи указаны по площадке в целом и исключены из отгрузки смеси. Поступление в парк может отличаться от расхода из-за запасов.'));
+  else batch.append(tag('p','Нет показаний расходомеров на входе в смешение.'));
+  if(r.quality){
+    const q=r.quality;
+    batch.append(table(['Отгрузка','Вся смесь','Прошли проверку АИ-92','Промышленный канал'],
+      [['До',amount(r.before),amount(r.roadBefore),amount(difference(r.before,r.roadBefore))],
+       ['После',amount(r.after),amount(r.road),amount(difference(r.after,r.road))]]),
+      table(['Качество смеси','ИОЧ','Сера, мг/кг','Плотность, кг/м³'],
+      [['Среднее по отгрузке',amount(q.ron),amount(q.sulfurPpm),amount(q.density)]]),
+      tag('p','Проверка выполняется по каждой партии до усреднения. ИОЧ рассчитано по объёмным долям. Сера учитывается по массе. Трёх показателей недостаточно для подтверждения марки.'));
+  }
+  panel.append(batch);
+  if(r.notes?.length)panel.append(block('Что влияет на расхождение',messages(r.notes)));
+  const source=block('Компоненты по исходным документам',
+    tag('p','Объёмы по документам и показания модели приведены отдельно. Наличие компонента на площадке само по себе не подтверждает его дозировку.'));
+  const evidence={
+    'full-sum':'Сумма перечисленных потоков совпадает с годовым выпуском группы в пределах одной тонны. Совпадение по массе не доказывает состав каждой партии.',
+    'partial-sum':'Для совпадения с выпуском требуется оценить доли, которые ушли в другие продукты или на отдельную отгрузку.',
+    'unresolved':'Из доступных данных нельзя однозначно восстановить пропорции всех компонентов.'
+  }[r.coverage];
+  if(evidence)source.append(tag('p',evidence));
+  if(r.components?.length){
+    const showAvailable=r.components.some(x=>known(x.availableKt)&&x.availableKt!==x.kt);
+    source.append(table(['Внутренний поток','Ячейка',...(showAvailable?['Доступно']:[]),'Оценка для смеси','Основание'],
+      r.components.map(x=>[x.label,x.ref,...(showAvailable?[amount(x.availableKt)]:[]),amount(x.kt),
+        [x.formula?'='+x.formula:'',x.note].filter(Boolean).join(' · ')||'—'])));
+  }
+  if(r.imports?.length)source.append(table(['Внешняя поставка','Ячейка','Объём','Компонент','Комментарий'],
+    r.imports.map(x=>[x.label,x.ref,amount(x.kt),x.confidence==='confirmed'?'Подтверждён':'Не установлен',
+      [x.proxy?'Свойства аналога.':'',x.note].filter(Boolean).join(' ')||'—'])));
+  else source.append(tag('p','В источнике не выделены внешние поставки для бензинового смешения.'));
+  panel.append(source,tag('p','Прочерк означает отсутствие данных или неприменимый показатель.'));
+}
+
 export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.showModal()}){
   if(!items.length)return;
   const dialog=tag('dialog',null,'engineering-window source-review');
@@ -291,19 +411,33 @@ export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.sh
   const go=button('Открыть площадку',()=>{close.click();openSite(picker.value);},'action');
   head.append(tag('h2','Сверка с источником'),picker,go,form);
   const tabs=[[compare,'Сопоставление'],[streams,'Потоки'],[units,'Установки'],[drawings,'Схемы'],[overview,'Все площадки · '+items.length]];
+  if(items.some(x=>x.summary.gasoline))tabs.push([gasoline,'Бензины']);
   let tab=selected?compare:overview,current,request,revision=0;
-  for(const [view,label] of tabs)nav.append(button(label,()=>render(picker.value,view)));
+  for(const [view,label] of tabs)nav.append(button(label,()=>render(picker.value,
+    view===gasoline&&tab===overview?gasolineOverview:view)));
   async function render(key,view){
     const token=++revision;
+    const all=view===overview||view===gasolineOverview;
     tab=view;
     picker.value=key;
-    go.hidden=key===id||view===overview;
-    picker.hidden=view===overview;
+    go.hidden=key===id||all;
+    picker.hidden=all;
     panel.classList.toggle('sr-overview',view===overview);
-    for(const [i,control] of Array.from(nav.children).entries())control.setAttribute('aria-pressed',String(tabs[i][0]===view));
+    const active=view===gasolineOverview?gasoline:view;
+    for(const [i,control] of Array.from(nav.children).entries())control.setAttribute('aria-pressed',String(tabs[i][0]===active));
     panel.replaceChildren();
     panel.scrollTop=0;
+    function gasSelector(){
+      const choices=tag('div',null,'sr-filters sr-gas-selector');
+      for(const [page,label] of [[gasoline,'Площадка · '+items.find(x=>x.id===key).summary.site],[gasolineOverview,'Сводка по группам']]){
+        const toggle=button(label,()=>render(key,page));
+        toggle.setAttribute('aria-pressed',String(page===view));
+        choices.append(toggle);
+      }
+      panel.append(choices);
+    }
     if(view===overview){overview(panel,items,k=>render(k,compare));return;}
+    if(view===gasolineOverview){gasSelector();gasolineOverview(panel,items,k=>render(k,gasoline));return;}
     panel.append(tag('p','Загрузка данных…'));
     try{
       const item=items.find(x=>x.id===key);
@@ -311,6 +445,7 @@ export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.sh
       const data=await request;
       if(revision!==token||!dialog.hasAttribute('open'))return;
       panel.replaceChildren();
+      if(view===gasoline)gasSelector();
       view(panel,item.summary,data);
     }catch{
       if(revision!==token||!dialog.hasAttribute('open'))return;

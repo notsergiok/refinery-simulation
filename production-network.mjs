@@ -89,7 +89,7 @@ function mixerCosts(op,run,prices){
   return [owner.recipe.cost+both-secondary,secondary];
 }
 
-function compile(net,samples,options,road,seed){
+function compile(net,samples,options,road){
   const {world,operations,lines,nodes}=net,{hours}=options;
   const objective=[],constraints=[],upper=[],balances=new Map();
   const edges=new Map(),meters=[],processes=[],groups=new Map(),purchases=new Map(),sales=new Map();
@@ -154,9 +154,10 @@ function compile(net,samples,options,road,seed){
       const assay=sale?samples.saleAssays.get(n).get(m):null;
       const offer=sale?quoteSale(m,assay,world.prices):null;
       const price=sale?offer.pricePerTonne:source?purchasePrice(world.prices,m,n.price):0;
-      // The first LP of the grade-limited branch needs a start price.
-      // All reported sales and subsequent solves use the actual assay.
-      const premium=sale&&m===M.gasoline&&road&&seed;
+      // Retain the candidate price throughout the grade-constrained solve.
+      // A transient off-spec iteration must not shut down the very mixer
+      // being adjusted. The final comparison still uses actual sale assays.
+      const premium=sale&&m===M.gasoline&&road;
       const j=column(premium?salePrice(world.prices,m):source?-price:price,cap);
       mass(n,m,source?'out':'in',j,source?1:-1);
       if(source||sale)add(source?purchases:sales,m,[j,1]);
@@ -299,12 +300,12 @@ function report(problem,result,passes,converged){
 
 // A fixed LP has no nonlinear mixing. Rebuild its coefficients from the
 // solved inlet mass splits until the same physical routing is recovered.
-function evaluateProgram(net,bounds,road){
+function evaluateProgram(net,bounds,road,solver=solve){
   let previous;
   for(let pass=1;pass<=7;pass++){
     const samples=evaluateAssays(net,previous);
-    const problem=compile(net,samples,bounds,road,pass===1);
-    const result=solve(problem);
+    const problem=compile(net,samples,bounds,road);
+    const result=solver(problem);
     if(result.status!=='optimal')return {status:result.status==='infeasible'?'infeasible':'error',
       reason:statusMessages[result.status]??'Ошибка расчёта программы.'};
     const flows=result.solution.slice(0,net.lines.length);
@@ -318,6 +319,12 @@ function evaluateProgram(net,bounds,road){
       return report(problem,result,pass,!!stable);
     }
   }
+}
+
+// Offline studies can fit physical flow meters using the same graph,
+// mass equations and iterative assay updates as the economic optimizer.
+export function calibrateNetwork(world,options,solver){
+  return evaluateProgram(physicalNetwork(world),settings(world,options),false,solver);
 }
 
 export function optimizeNetwork(world,options={}){

@@ -7,7 +7,7 @@ function fixtures(links,taken=[],received=[],capacity=10){
   const index=new Map(nodes.map((n,i)=>[n,i]));
   const pipes=links.map(([i,j],k)=>({source:nodes[i],dest:nodes[j],materials:[0],
     edge:{throughput:capacity},samples:{in:[{mass:taken[k]??received[k]??0}]}}));
-  const net={count:1,index,graph:{pipes}};
+  const net={count:1,index,size:index.size,outputIndex:n=>index.get(n),graph:{pipes}};
   const start={deliveries:links.map(()=>[0])},end={deliveries:received.map(q=>[q])};
   const source=(node,q)=>({node:Object.assign(node,{process:'source'}),fitted:q,m:0});
   const sink=(node,q)=>({node:Object.assign(node,{process:'sale'}),fitted:q,m:0});
