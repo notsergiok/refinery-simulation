@@ -34,7 +34,7 @@ function dose(clean,lower,capA,capB){
   return {a:b/ratio,b};
 }
 
-export function planDieselDose(a,b,availableA,availableB,grade='diesel'){
+export function planDieselDose(a,b,availableA,availableB,grade='diesel',prices){
   if(![availableA,availableB].every(q=>Number.isFinite(q)&&q>=0))throw new RangeError('Некорректная доступная масса ДТ');
   const amounts=dose(a,b,availableA,availableB);
   let stream=null;
@@ -43,7 +43,7 @@ export function planDieselDose(a,b,availableA,availableB,grade='diesel'){
       ...(q.temperatureC!=null?{temperatureC:q.temperatureC}:{}),...(q.pressureBar!=null?{pressureBar:q.pressureBar}:{})});
     stream=mixStreams([sample(a,amounts.a),sample(b,amounts.b)]);
   }
-  return {...amounts,stream,quote:stream?quoteSale(grade,stream):null};
+  return {...amounts,stream,quote:stream?quoteSale(grade,stream,prices):null};
 }
 
 function parkNodes(world,g){
@@ -77,9 +77,9 @@ export function inspectProductPark(world,groupId,readQuality){
   const grade=grades[g.type],material=M[grade];
   const tanks=['dieselA','dieselB'].map(key=>{
     const n=nodes[key], tonnes=n.stock[material],quality=tonnes>0?readQuality(n,material):null;
-    return {key,label:n.label,tonnes,capacity:n.capacity,quality,quote:quality?quoteSale(material,quality):null};
+    return {key,label:n.label,tonnes,capacity:n.capacity,quality,quote:quality?quoteSale(material,quality,world.prices):null};
   });
-  const blend=planDieselDose(tanks[0].quality,tanks[1].quality,tanks[0].tonnes,tanks[1].tonnes,grade);
+  const blend=planDieselDose(tanks[0].quality,tanks[1].quality,tanks[0].tonnes,tanks[1].tonnes,grade,world.prices);
   return {grade,material,strategy:g.dieselStrategy??'separate',tanks,blend};
 }
 const discharge=(n,material)=>Math.min(n.stock[material]/n.residence,n.nominalRate*n.setting*n.outputRateFactor);

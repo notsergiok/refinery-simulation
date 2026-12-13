@@ -73,7 +73,7 @@ export function createStudyView({changed,report,save,icon,paintIcons}){
     summary();transport();show();
     report(updateLedger);
   }
-  function restart(world,settings,initialDemo=false){
+  function restart(world,settings,initialDemo=false,verified=null){
     cancel?.();
     if(settings!==undefined || !duration)duration=replayDuration(settings);
     $('time-duration').value=String(duration);
@@ -82,7 +82,10 @@ export function createStudyView({changed,report,save,icon,paintIcons}){
     display=makeDisplay(world);
     summary();transport();
     report(updateLedger);
-    cancel=runStudy(world,receive,initialDemo);
+    if(verified){
+      cancel=null;
+      receive({...verified,world:{...world,...verified.world}});
+    }else cancel=runStudy(world,receive,initialDemo);
   }
   function stop(){
     playing=false;day=null;transport();show();changed();
@@ -107,6 +110,9 @@ export function createStudyView({changed,report,save,icon,paintIcons}){
     get horizon(){return horizon;},
     get playing(){return playing;},
     get ready(){return progress===1;},
+    get annual(){return progress===1&&!error?forecast:null;},
+    get progress(){return progress;},
+    get error(){return error;},
     toggle(){
       playing=!playing;
       if(playing&&(day===360||day==null)){day=0;horizon='year';summary();}

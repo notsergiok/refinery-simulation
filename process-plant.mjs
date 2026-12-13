@@ -133,7 +133,9 @@ export function physicalCardSpec(card,model,processType='card:'+model.id+(model.
     const recipe=reaction ? {...model.recipe,inputs:[...reaction.inputs],outputs:[...reaction.outputs],
       source:model.source ?? model.recipe?.source,cost:point.key===central ? model.cost ?? model.recipe?.cost ?? 0 : 0,
       distillation:point.key===central && Boolean(model.distillation ?? model.recipe?.distillation),
-      coupled:true,primaryBasis:point.key===central?1:0,energyKWhPerT:point.key===central?model.energyKWhPerT:0} : null;
+      coupled:true,primaryBasis:point.key===central?1:0,
+      ...(processType==='card:6.07'&&point.key===central?{meteredElectricity:true}:{}),
+      energyKWhPerT:point.key===central?model.energyKWhPerT:0} : null;
     const duty=new Map();
     for(const m of new Set([...inlet.keys(),...outlet.keys()])) {
       duty.set(m,Math.max(inlet.get(m)??0,outlet.get(m)??0));

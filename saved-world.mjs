@@ -1,5 +1,7 @@
 import {MATERIALS, upgradeCardGroup, validReceiptMapping, transportable} from './engine.mjs';
 
+import {setProjectPrices} from './project-prices.mjs';
+import {checkProductionTargets} from './production-controls.mjs';
 import {upgradeProductParks} from './park-upgrade.mjs';
 
 export const SAVE_VERSION = 6;
@@ -19,6 +21,7 @@ export function readSavedWorld(record, scenario){
   const stock = a => Array.isArray(a) && a.length === count && a.every(nonnegative);
   const w = record.world;
   if(!w || !Array.isArray(w.nodes) || !Array.isArray(w.groups) || !Array.isArray(w.edges))return null;
+  if(w.prices!==undefined){try{setProjectPrices(w,w.prices);}catch{return null;}}
   if(!counters.every(k=>k==='cash' && w.engineeringMode===true ? Number.isFinite(w[k]) : nonnegative(w[k])))return null;
   const ledgers = [w.inputByMaterial,w.offsiteByMaterial,w.soldByMaterial];
   if(!ledgers.every(stock))return null;
@@ -37,6 +40,7 @@ export function readSavedWorld(record, scenario){
   for(const e of w.edges){
     if(!validId(e.id) || !nodes.has(e.from) || !nodes.has(e.to) || !Array.isArray(e.cells) || !e.cells.every(stock) ||
         !validReceiptMapping(e,nodes.get(e.from),nodes.get(e.to)))return null;
+    if(e.productionTargets!==undefined){try{checkProductionTargets(e,e.productionTargets);}catch{return null;}}
     ledgers.push(...e.cells);
   }
   const ids = [...w.groups,...w.nodes,...w.edges].map(o=>o.id);

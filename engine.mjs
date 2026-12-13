@@ -2,6 +2,7 @@ import {intakeMaterial,receivedMaterial} from './feed-services.mjs';
 import {makeSharedReceivers,allocateReceipts,updateHeaderPriority} from './plant-headers.mjs';
 import {dieselDispatchLanes,dieselService} from './diesel-routing.mjs';
 import {postMoney,availableFunds} from './game-money.mjs';
+import {purchasePrice,operatingPrice} from './project-prices.mjs';
 import {advanceCampaign,campaignSlice} from './campaign.mjs';
 import {inventoryQuality,rekeyAssay,receiveQuality,mixedAssay,rawQuality,productQuality,passport,supplyQuality,configureSupply} from './game-transport.mjs';
 import {attachProcesses,refreshProcesses,processWork,operatingCase,validBlendRatio} from './game-transport-process.mjs';
@@ -58,6 +59,9 @@ const inventory = world => world.nodes.reduce((total, node) => total + sum(node.
   + world.edges.reduce((total, edge) => total + edgeMass(edge), 0);
 const topology = new WeakMap();
 const pipeJournal = new WeakMap();
+// Forecast calibration is keyed to the graph. Batch changes to a set of
+// operating controls must also invalidate an already sampled campaign.
+export function invalidateOperatingPoint(world) { topology.delete(world); }
 
 function accepts(kind, material) {
   const phase = MATERIAL_PHASES[material];
@@ -752,7 +756,7 @@ function process(world, node, jointExtent, active) {
   node.rate = 0;
   if (node.process === 'source') {
     const i = node.outputs[0];
-    const price = node.price ?? PRICES[i];
+    const price = purchasePrice(world.prices,i,node.price);
     node.rate = Math.min(limit, Math.max(0, node.capacity - sum(stock)), price > 0 ? availableFunds(world) / price : Infinity);
     const bill = node.rate * price;
     receiveQuality(node,i,stock[i],supplyQuality(node),node.rate);
@@ -782,7 +786,7 @@ function process(world, node, jointExtent, active) {
         world.sold += amount;
         world.soldByMaterial[i] += amount;
         node.soldTonnes += amount;
-        const q=rawQuality(node,i), offer=saleOffer(i,q), revenue=amount*offer.pricePerTonne;
+        const q=rawQuality(node,i), offer=saleOffer(i,q,world.prices), revenue=amount*offer.pricePerTonne;
         postMoney(world,'cash',revenue);
         postMoney(world,'revenue',revenue);
         if(active.recording)recordTransaction(world,'sold',i,amount,revenue,node,offer,q);
@@ -790,13 +794,14 @@ function process(world, node, jointExtent, active) {
       }
     }
   } else if (node.recipe) {
-    const {inputs,outputs,cost=0,distillation} = node.recipe;
+    const {inputs,outputs,distillation} = node.recipe;
     if (node.drumPhase === 'unload') return;
+    const work=processWork(node);
+    const cost=operatingPrice(node.recipe,work?.energy,world.prices);
     const extent=jointExtent ?? Math.min(reactionLimit(node),cost>0?availableFunds(world)/cost:Infinity);
     node.rate = extent;
     if (extent <= 0) return;
     node.reactionExtent=(node.reactionExtent??0)+extent;
-    const work=processWork(node);
     const energy=work?.energy, legacy=work?0:(node.recipe.energyKWhPerT??0);
     world.generatedKWh=(world.generatedKWh??0)+extent*(energy?.generatedKWh??Math.max(0,legacy));
     world.consumedKWh=(world.consumedKWh??0)+extent*(energy?.electricityKWh??Math.max(0,-legacy));
@@ -956,6 +961,25 @@ function dispatch(targets,material,available,quality) {
     return amount;
   }
   let sent=0;
+  // A planning target is a metering request, never a change in pipe bore
+  // or storage capacity. During a shortage, allocate in the planned ratio.
+  // If a receiver is blocked or the feed is in excess, normal priorities
+  // still route the remaining material (including to an overflow branch).
+  let requested=0;
+  for(const edge of targets){
+    const tph=edge.productionTargets?.[material];
+    if(Number.isFinite(tph)&&tph>0)requested+=tph;
+  }
+  if(requested>0){
+    const scale=Math.min(1/3600,available/requested);
+    for(const edge of targets){
+      const tph=edge.productionTargets?.[material];
+      if(!Number.isFinite(tph)||tph<=0)continue;
+      const amount=Math.min(available-sent,tph*scale,inletRoom(edge,material));
+      if(amount>0){inject(edge,material,amount,quality);sent+=amount;}
+      if(sent>=available*(1-1e-14))return sent;
+    }
+  }
   for(const priority of priorities) {
     let room=0;
     for(const edge of targets) if((edge.priority??'normal')===priority)room+=inletRoom(edge,material);
@@ -1031,7 +1055,7 @@ function simulate(world,dtSeconds,recording) {
     for (const {node} of ordinary) process(world,node,undefined,active);
     for(const group of coupledGroups) {
       let extent=Infinity,cost=0;
-      for(const node of group) {extent=Math.min(extent,reactionLimit(node));cost+=node.recipe.cost??0;}
+      for(const node of group) {extent=Math.min(extent,reactionLimit(node));cost+=operatingPrice(node.recipe,processWork(node)?.energy,world.prices);}
       if(cost>0)extent=Math.min(extent,availableFunds(world)/cost);
       for(const node of group)process(world,node,extent,active);
     }
@@ -1062,14 +1086,14 @@ export function step(world,dtSeconds) {
 
 // Calendar-scale simulation retains the one-second solver for transients.
 export function advanceTime(world, seconds) {
-  return advanceLedgerTime(world,seconds,part=>advanceCampaign(world,part,graph(world),step,PRICES));
+  return advanceLedgerTime(world,seconds,part=>advanceCampaign(world,part,graph(world),step,world.prices));
 }
 
 // Keep browser commands responsive during recalibration. The CLI can still
 // integrate any interval synchronously with advanceTime.
 export function advancePlaybackSlice(world, due, exactLimit, force=false) {
   const until=DAY_SECONDS-world.time%DAY_SECONDS-world.remainder;
-  const seconds=campaignSlice(world,graph(world),Math.min(due,until),exactLimit,PRICES,force || due>=until);
+  const seconds=campaignSlice(world,graph(world),Math.min(due,until),exactLimit,world.prices,force || due>=until);
   if(!(seconds>0))return {seconds:0,exactSeconds:0};
   return {seconds,...advanceTime(world,seconds)};
 }

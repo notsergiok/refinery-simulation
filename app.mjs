@@ -1,4 +1,9 @@
 import './browser-compat.mjs';
+import {clearProductionTargets} from './production-controls.mjs';
+import {createProductionPage} from './production-view.mjs';
+import {renderSankey} from './sankey-view.mjs';
+import {renderPrices} from './prices-view.mjs';
+import {setProjectPrices} from './project-prices.mjs';
 import {openStreams} from './stream-explorer.mjs';
 import {openHookup} from './hookup-view.mjs';
 import {openInvestment} from './investment-view.mjs';
@@ -67,6 +72,8 @@ const sum = numbers => numbers.reduce((a,b) => a+b, 0);
 const amount = (n, unit) => (unit === '₽' ? money : fmt).format(n) + ' ' + unit;
 const pipeNames = {all:'Универсальная линия',gas:'Газопровод',liquid:'Жидкостная линия',heavy:'Линия тяжёлого продукта',solid:'Транспорт твёрдого продукта'};
 const iconPaths = {
+  sankey:'M3 4v16M21 3v7M21 14v7M3 6C13 6 11 5 21 5M3 10C13 10 11 8 21 8M3 13C12 13 12 16 21 16M3 17C12 17 12 19 21 19',
+  optimize:'M3 18l5-7 5 3 8-10M16 4h5v5M4 21h16',
   trend:'M3 3v18h18 M6 15l5-6 4 3 6-8 M16 4h5v5',
   streams:'M3 6h16 M15 2l4 4-4 4 M21 18H5 M9 14l-4 4 4 4',
   sample:'M8 3h8 M10 3v7L4 19q-.5 2 2 2h12q2.5 0 2-2l-6-9V3 M7 15h10',
@@ -128,7 +135,7 @@ function unmodifiedExample(site,record){
   // doesn't affect a new run, which always starts with a fresh ledger.
   const expected=prepareDesign(initialWorld(site));
   updateThermalState(expected);
-  const signature=({periodLedger,investment,...design})=>JSON.stringify(design);
+  const signature=({periodLedger,investment,programSettings,...design})=>JSON.stringify(design);
   return signature(expected)===signature(record.world);
 }
 const saved=await restore(siteById(activeSite));
@@ -158,19 +165,34 @@ function requestFrame(){
   if(frameId===null)frameId=requestAnimationFrame(frame);
 }
 function invalidateMap(){requestFrame();}
+let programPage, disposeSankey, drawnAnnual, visiblePrices;
 let wizard=null, inspectorOpen=false, periodView=null;
 const study=createStudyView({
-  report:publish=>publish(periodView),save,icon,paintIcons,
+  report:publish=>{publish(periodView);if(initialized)updatePlanning();},save,icon,paintIcons,
   changed(){
     if(!initialized)return;
     preview.invalidate();invalidateMap();updateReadouts();
   }
 });
 study.restart(world,saved?.timing,unmodifiedExample(siteById(activeSite),saved));
-function changedScene(){
+function invalidateProgram(){
+  programPage?.destroy();
+  programPage=undefined;
+  $('production').replaceChildren();
+  disposeSankey?.();
+  drawnAnnual=disposeSankey=visiblePrices=undefined;
+}
+function changedScene(keepUndo=false,verified=null){
+  if(!keepUndo){
+    delete world.productionUndo;
+    const before=study.view;
+    if(before.nodes.length!==world.nodes.length||before.edges.length!==world.edges.length||
+      world.edges.some((edge,i)=>edge.id!==before.edges[i].id))clearProductionTargets(world);
+  }
+  invalidateProgram();
   arrangement.topologyChanged();
   updateThermalState(world);
-  study.restart(world);
+  study.restart(world,undefined,false,verified);
   scene.replaceSnapshot(study.view);
   outletPlan=planOutletRepair(world);
   updateDesignControls();
@@ -294,9 +316,9 @@ function build(on){
 function setView(next){
   if(next!=='scheme')arrangement.cancel();
   view=next;
-  if(next==='balance'&&study.playing)study.toggle();
+  if(next!=='scheme'&&study.playing)study.toggle();
   if(next==='balance'&&tool==='move')setTool('select');
-  for(const name of ['scheme','balance']){
+  for(const name of ['scheme','balance','sankey','production','prices']){
     $(name==='scheme'?'workspace':name).hidden=name!==next;
     const tab=$(name+'-tab');
     tab.classList.toggle('active',name===next);
@@ -529,6 +551,7 @@ function renderObject(node,edge,group) {
   const nav=idx<0?'':'<div class="group-actions">'+
     (idx>0?'<button data-object="'+escapeText(members[idx-1].id)+'" aria-label="Предыдущий аппарат">← Назад</button>':'')+
     (idx+1<members.length?'<button data-object="'+escapeText(members[idx+1].id)+'" aria-label="Следующий аппарат">Далее →</button>':'')+'</div>';
+  const split=edge?.productionTargets?Object.entries(edge.productionTargets).map(([m,q])=>'<p class="quiet">Плановое распределение · '+escapeText(MATERIALS[m])+' · '+fmt.format(q*24)+' т/сут</p>').join(''):'';
   const stats=schematic?'':'<div class="group">'+heading('Параметры')+'<div id="object-stats"></div></div>';
   const load=node&&!schematic&&!(node.process==='source' && node.outputs[0]===M.crude)?'<div class="group">'+heading('Задание нагрузки','<span id="load-value"></span>')+'<input type="range" id="load" min="0" max="100" step="1" value="'+Math.round(node.setting*100)+'" aria-label="Задание нагрузки аппарата в процентах"></div>':'';
   const products=node&&!schematic?'<details class="recipe"><summary>Допустимые потоки</summary><p class="quiet">Вход · '+escapeText(node.inputs.map(i=>MATERIALS[i]).join(', ') || 'Поставка извне')+'</p><p class="quiet">Выход · '+escapeText(node.outputs.map(i=>MATERIALS[i]).join(', ') || 'Отгрузка за границы завода')+'</p></details>':'';
@@ -538,7 +561,7 @@ function renderObject(node,edge,group) {
   const cutaway=node||!edge.schematic?'<figure class="cutaway-panel"><canvas id="specimen" width="420" height="320" aria-label="'+caption+'"></canvas><figcaption>'+caption+'</figcaption></figure>':'';
   const offsite=node?.offsiteId && offsiteById(node.offsiteId);
   const calculation=schematic?'':(node&&group?'<button class="model-report-button" data-period-report>Баланс процесса</button>'+operatingControls(group,[node])+sourceControl([node]):'')+qualityPanel();
-  return back+title+intakeForm(group,node?[node]:[])+nav+cutaway+calculation+(node && group && !schematic?'<div class="group-actions">'+connectionControls(group)+'</div>':'')+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
+  return back+title+split+intakeForm(group,node?[node]:[])+nav+cutaway+calculation+(node && group && !schematic?'<div class="group-actions">'+connectionControls(group)+'</div>':'')+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
     (lineList?'<details class="recipe" '+(schematic?'open':'')+'><summary>'+(node?'Подключённые потоки':'Концы линии')+'</summary><div class="apparatus-list">'+lineList+'</div></details>':'');
 }
 function chooseBuild(type,capacityTph) {
@@ -671,7 +694,7 @@ function renderAside(){
     if($('component-list'))installComponents(n,e);
     if(n){
       if($('load')){
-        $('load').oninput=()=>{settleClock();setLoad(world,n.id,Number($('load').value)/100);changedScene();markForSave();updateReadouts();};
+        $('load').oninput=()=>{settleClock();if(world.programLimits)delete world.programLimits[n.id];setLoad(world,n.id,Number($('load').value)/100);changedScene();markForSave();updateReadouts();};
         $('load').onchange=save;
       }
     }
@@ -779,6 +802,7 @@ function updateReadouts(){
     study.updateLedger(periodView);
     return;
   }
+  if(view!=='scheme'){updatePlanning();return;}
   updateMapRates();
   if(!inspectorOpen || wizard || construction)return;
   const current=study.view;
@@ -873,6 +897,7 @@ async function openSite(id,{preserveCurrent=true}={}){
   stopScheduling();
   activeSite=id;
   try{storage?.setItem(ACTIVE_SITE_KEY,id);}catch{}
+  invalidateProgram();
   periodView?.destroy();periodView=null;
   world=prepareDesign(record?.world || initialWorld(site));
   study.restart(world,record?.timing??null,unmodifiedExample(site,record));
@@ -1042,6 +1067,47 @@ $('open-advisor').onclick=()=>{
   const details=$('game-advisor')?.querySelector('details');
   if(details){details.open=true;details.scrollIntoView({block:'nearest'});}
 };
+for(const name of ['production','prices','sankey'])$(name+'-tab').onclick=()=>setView(name);
+function updatePlanning(){
+  if(!['production','prices','sankey'].includes(view))return;
+  const forecast=study.annual,host=$(view);
+  if(view==='prices'){
+    if(visiblePrices===forecast)return;
+    visiblePrices=forecast;
+    renderPrices(host,world,forecast,{
+      onApply:prices=>{
+        setProjectPrices(world,prices);
+        changedScene();renderAside();return save();
+      },
+      onInvestment:()=>$('open-investment').click()
+    });
+    return;
+  }
+  if(view==='production'){
+    programPage??=createProductionPage(host,world,{
+      navigate:setView,
+      save,
+      changed(verified){
+        changedScene(true,verified);
+        renderAside();
+        return save();
+      },
+    });
+    programPage.update(forecast,study.progress,study.error);
+    return;
+  }
+  if(!forecast){
+    host.textContent=study.error||'Рассчитываем потоки за год · '+Math.floor(study.progress*100)+' %';
+    host.classList.add('plan-wait');return;
+  }
+  if(drawnAnnual!==forecast){
+    disposeSankey?.();
+    host.classList.remove('plan-wait');
+    host.replaceChildren();
+    disposeSankey=renderSankey(host,world,forecast);
+    drawnAnnual=forecast;
+  }
+}
 $('scheme-tab').onclick=()=>setView('scheme');
 $('balance-tab').onclick=()=>{setView('balance');periodView.selectHorizon(study.horizon);};
 $('inspect-study').onclick=()=>{

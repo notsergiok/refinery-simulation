@@ -1,6 +1,7 @@
 // Averaged production campaigns. Stoichiometric extents are fitted to measured
 // one-second operations subject to material conservation on each connected
 // material network. A positive storage trend can continue only to its limit.
+import {purchasePrice,operatingPrice} from './project-prices.mjs';
 import {postMoney,availableFunds} from './game-money.mjs';
 import {recordProcessing,recordTransaction} from './game-ledger.mjs';
 import {receivedMaterial} from './feed-services.mjs';
@@ -104,7 +105,7 @@ function incomingQuality(net,store,i) {
   }
   return batch??rawQuality(n,i);
 }
-function profile(net,start,end,prev,period,allowStorage) {
+function profile(net,start,end,prev,period,allowStorage,prices) {
   const columns=[];
   let gross=0;
   net.transactions.forEach((tx,j)=>{
@@ -125,7 +126,7 @@ function profile(net,start,end,prev,period,allowStorage) {
         c.lots=sampledSales(c.node,c.m);
         if(!c.lots.length){
           const batch=inventoryQuality(c.node,c.m);
-          c.lots=[{share:1,offer:saleOffer(c.m,batch),batch}];
+          c.lots=[{share:1,offer:saleOffer(c.m,batch,prices),batch}];
         }
         c.salePrice=total(c.lots.map(l=>l.share*l.offer.pricePerTonne));
       }
@@ -211,8 +212,8 @@ function localBalance(net,p,start,end,period,prices,cash) {
     // At a cash boundary retain only campaigns able to finance themselves.
     const currency=net.count*net.index.size;
     for(const job of jobs) {
-      const rate=job.recipe ? -(job.recipe.cost??0) : job.node.process==='source'
-        ? -(job.node.price??prices[job.m]) : job.node.process==='sale'?job.salePrice:0;
+      const rate=job.recipe ? -operatingPrice(job.recipe,job.energy,prices,job.secondaryBlend) : job.node.process==='source'
+        ? -purchasePrice(prices,job.m,job.node.price) : job.node.process==='sale'?job.salePrice:0;
       if(rate) job.terms.push([currency,rate]);
     }
   }
@@ -235,9 +236,9 @@ function localBalance(net,p,start,end,period,prices,cash) {
 function cycleCash(profile,prices) {
   let purchases=0,operating=0,revenue=0;
   for(const c of profile.columns) {
-    if(c.recipe) operating+=c.fitted*(c.recipe.cost??0);
+    if(c.recipe) operating+=c.fitted*operatingPrice(c.recipe,c.energy,prices,c.secondaryBlend);
     else if(c.node?.process==='sale') revenue+=c.fitted*c.salePrice;
-    else if(c.node?.process==='source') purchases+=c.fitted*(c.node.price??prices[c.m]);
+    else if(c.node?.process==='source') purchases+=c.fitted*purchasePrice(prices,c.m,c.node.price);
   }
   return {purchases,operating,revenue,net:revenue-purchases-operating};
 }
@@ -282,7 +283,7 @@ function apply(w,net,p,count,prices) {
       n.boundaryByMaterial[c.m]+=amount;
       if(n.process==='source') {
         w.input+=amount;w.inputByMaterial[c.m]+=amount;
-        recordTransaction(w,'received',c.m,amount,amount*(n.price??prices[c.m]),n,null,supplyQuality(n));
+        recordTransaction(w,'received',c.m,amount,amount*purchasePrice(prices,c.m,n.price),n,null,supplyQuality(n));
       }
       else if(n.process==='sale') {
         w.sold+=amount;w.soldByMaterial[c.m]+=amount;n.soldTonnes+=amount;
@@ -317,10 +318,10 @@ export function advanceCampaign(w,seconds,graph,step,prices) {
   let exactSeconds=0,projectedSeconds=0;
   if(!left) return {exactSeconds,projectedSeconds};
   let c=forecasts.get(w);
-  if(!c||c.net.graph!==graph||c.time!==w.time) {
+  if(!c||c.net.graph!==graph||c.time!==w.time||c.prices!==prices) {
     const net=network(w,graph);
     const connectedCard=graph.coupledGroups.length>0 && graph.pipes.some(p=>!p.edge.groupId && (p.source.cardId || p.dest.cardId));
-    c={net,observed:0,period:graph.cokerGroups.size?360:32,time:w.time,sinceEdit:w.time,connectedCard,start:sample(net),taken:0,attempts:0};
+    c={net,prices,observed:0,period:graph.cokerGroups.size?360:32,time:w.time,sinceEdit:w.time,connectedCard,start:sample(net),taken:0,attempts:0};
     forecasts.set(w,c);
   }
   while(left>0) {
@@ -346,7 +347,7 @@ export function advanceCampaign(w,seconds,graph,step,prices) {
     c.taken+=run;left-=run;exactSeconds+=run;
     if(c.taken<c.period) break;
     const end=sample(c.net);
-    let p=profile(c.net,c.start,end,c.previous,c.period,true);
+    let p=profile(c.net,c.start,end,c.previous,c.period,true,prices);
     c.observed+=c.period;
     // In a design study an unresolved loop can oscillate indefinitely. After
     // sampling at least 16 complete cycles and allowing time for line fill,
@@ -390,7 +391,7 @@ export function advanceCampaign(w,seconds,graph,step,prices) {
 // cycle, once available, can advance an entire interval in one bounded call.
 export function campaignSlice(w, graph, due, exactLimit, prices, force) {
   const c=forecasts.get(w);
-  if(c?.net.graph===graph && c.time===w.time && c.profile) {
+  if(c?.net.graph===graph && c.time===w.time && c.prices===prices && c.profile) {
     const cap=Math.min(c.validCycles,Math.floor((due+w.remainder)/c.period));
     if(cap>0) {
       const cycles=allowedCycles(w,c.profile,cap,prices);

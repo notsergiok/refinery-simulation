@@ -37,7 +37,7 @@ const worker = await build({
   format: 'iife', minify: true, target: 'safari14', charset: 'utf8', write: false,
 })
 
-const styles = ['style.css','ledger.css','engineering.css','blend-planner.css','investment.css']
+const styles = ['style.css','ledger.css','engineering.css','blend-planner.css','investment.css','prices.css','sankey.css','planning.css']
 const [html, css, bundle] = await Promise.all([
   readFile(path.join(root, 'index.html'), 'utf8'),
   Promise.all(styles.map(name => readFile(path.join(root, name), 'utf8'))),

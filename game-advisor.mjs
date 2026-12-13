@@ -192,7 +192,7 @@ function routeChoice(world,snapshot,plan,r,groupId){
     origin:'Проект линии',cost:r.cost,material:keys[r.material],
     action:{kind:'connect',groupId:groupId??to.id,from:r.from.id,to:r.to.id,material:r.material,routeKind:r.kind,planned:groupId?'unit':'site'}};
 }
-function currentDeliveries(snapshot,groupId){
+function currentDeliveries(snapshot,groupId,prices){
   // Already committed flows provide a navigable endpoint when a working
   // train has no extra output to assign to a new line.
   const deliveries=snapshot.transfers.filter(f=>f.from===groupId&&f.to!==groupId&&f.acceptedTph>.01)
@@ -201,7 +201,7 @@ function currentDeliveries(snapshot,groupId){
     const recipient=snapshot.groups.get(f.to),s=f.sample,grade=MATERIALS[M[f.material]];
     let reason='Получатель принимает '+formatDaily(f.acceptedTph)+' действующей подачи.';
     if(['diesel','finishedDiesel','gasoline'].includes(f.material) && s){
-      const o=quoteSale(f.material,s);
+      const o=quoteSale(f.material,s,prices);
       reason+=' По пробе линии: '+o.channel+', '+fmt.format(s.sulfurWtPct*10000)+' мг/кг серы, '+money.format(o.pricePerTonne)+' ₽/т.';
     }
     return {title:grade+' → '+recipient.label,reason,origin:'Действующая подача',material:f.material,action:{kind:'inspect',groupId:recipient.id}};
@@ -271,7 +271,7 @@ export function gameAdvice(world,groupId=null,measurements=world){
     }
     for(const r of lines.slice(3))take(r);
     if(items.length<6)for(const r of newProcesses(world,group,duties))take(r);
-    if(groupId)for(const r of currentDeliveries(snapshot,groupId))take(r);
+    if(groupId)for(const r of currentDeliveries(snapshot,groupId,world.prices))take(r);
   }
   const note=items.length?'Подключения учитывают занятые линии. Варианты строительства могут использовать одно и то же сырьё. Стоимость блока указана без внешних трубопроводов.':
     availableFunds(world)<=0?'Нет средств на доступные соединения и строительство.':'Сейчас доступных новых линий и обеспеченных вариантов строительства не найдено.';

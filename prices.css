@@ -1,0 +1,151 @@
+/* The price sheet and the analysis rail scroll independently on large screens. */
+#prices {
+  padding:clamp(14px,1.8vw,28px); overflow:auto; min-height:0; flex:1; color:var(--body);
+  --pr-gap:clamp(12px,1.25vw,20px); --pr-pad:clamp(13px,1.4vw,22px)
+}
+.pr-page { width:100%; height:100%; min-height:480px; max-width:1880px; margin:auto; display:flex; flex-direction:column; gap:var(--pr-gap) }
+.pr-title,.pr-outlook,.pr-bar-label,.pr-output,.pr-actions,.pr-filters,.pr-categories,.pr-series,.pr-benchmark {
+  display:flex; align-items:center; justify-content:space-between; gap:8px
+}
+.pr-title h2 { font-size:clamp(21px,2vw,29px); line-height:1.15; letter-spacing:-.04em; color:var(--ink); font-weight:650 }
+.pr-page p { color:var(--muted); font-size:12px; margin-top:6px }
+.pr-title button { flex:none; color:var(--accent) }
+.pr-panes { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) clamp(318px,28vw,455px); gap:var(--pr-gap) }
+.pr-editor,.pr-card { min-width:0; border:1px solid var(--line); border-radius:10px; background:var(--panel) }
+.pr-editor { display:flex; flex-direction:column; overflow:hidden }
+.pr-controls { flex:none; padding:13px var(--pr-pad) }
+.pr-categories { justify-content:flex-start; flex-wrap:wrap; gap:4px; margin:0 0 12px -5px }
+.pr-categories button { padding:5px 12px; min-height:30px; background:none; color:var(--muted); border-color:transparent }
+.pr-categories button[aria-pressed=true] { color:var(--accent); background:var(--accent-soft); border-color:#24515f }
+.pr-filters label { flex:1; min-width:0; position:relative }
+.pr-filters svg,.pr-reset svg { stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.6; fill:none; width:16px; height:16px }
+.pr-filters svg { position:absolute; top:10px; left:11px; color:var(--muted); pointer-events:none }
+.pr-filters :is(input[type=search],select) { background:var(--field); color:var(--ink); font-size:13px; height:36px }
+.pr-filters input[type=search] { width:100%; padding:5px 10px 5px 34px; min-width:0 }
+.pr-filters input::placeholder { color:var(--muted) }
+.pr-filters select { padding-inline:11px; flex:none }
+#price-hint { margin-top:10px }
+.pr-scroll,.pr-analysis { overflow:auto; min-height:0; scrollbar-color:#354c67 transparent; scrollbar-width:thin }
+.pr-scroll { flex:1; scroll-padding-top:38px }
+.pr-scroll table { width:100%; border-spacing:0; table-layout:fixed; text-align:right; font:12px var(--mono); font-variant-numeric:tabular-nums }
+.pr-scroll th,.pr-scroll td { padding:9px 8px; border-bottom:1px solid var(--line-soft); overflow-wrap:anywhere }
+.pr-scroll th { font:500 13px/1.35 var(--sans); color:var(--ink) }
+.pr-scroll th:first-child { text-align:left; padding-left:var(--pr-pad) }
+.pr-scroll thead th {
+  position:sticky; top:0; background:#132137; color:var(--muted);
+  padding-block:10px; z-index:1; font-size:11px; border-block:1px solid var(--line)
+}
+.pr-volume { width:16% }
+.pr-base { width:13%; color:var(--muted) }
+.pr-value { width:175px }
+.pr-scroll thead .pr-value { text-align:left }
+.pr-effect { width:18%; color:var(--muted) }
+.pr-reset { width:42px }
+.pr-scroll .pr-reset { padding-left:0; padding-right:12px }
+.pr-scroll tbody tr:hover,.pr-scroll tbody tr:focus-within { background:#122239 }
+.pr-scroll tbody tr.pr-edited { background:#102938 }
+.pr-scroll th small { display:block; color:var(--muted); font-size:11px; margin-top:2px }
+.pr-scroll th small i { font-style:normal; display:none }
+.pr-scroll [data-kind=buy] small span { color:var(--accent) }
+.pr-scroll [data-kind=sell] small span { color:var(--good) }
+.pr-scroll [data-kind=utility] small span { color:#ffbc75 }
+.pr-scroll [data-kind=discount] small span { color:var(--violet) }
+.pr-scroll .pr-contracts { color:#ffca8d }
+.pr-scroll .pr-problem,.pr-page .pr-loss { color:var(--danger) }
+.pr-page .pr-up { color:var(--good) }
+.pr-value label { display:grid; gap:6px; grid-template-columns:minmax(0,1fr) 54px; align-items:center; text-align:left; color:var(--muted); font:11px var(--sans) }
+.pr-value input {
+  width:100%; min-width:0; height:32px; padding:6px 8px; background:var(--field); color:var(--ink);
+  border:1px solid var(--line); border-radius:5px; font:13px var(--mono); text-align:right
+}
+.pr-value input:hover { border-color:#536c89 }
+.pr-custom input { border-color:#267083; color:var(--accent) }
+.pr-value input[aria-invalid=true] { color:var(--danger); border-color:var(--danger) }
+.pr-reset button { background:none; border:0; width:28px; min-height:28px; padding:4px; color:var(--muted) }
+.pr-reset button:disabled { opacity:.24 }
+#price-empty { padding:var(--pr-pad); text-align:center }
+.pr-actions { flex:none; padding:12px var(--pr-pad); border-top:1px solid var(--line); flex-wrap:wrap; background:#101c2f }
+.pr-actions > div { margin-right:auto; color:var(--muted); font-size:12px }
+#price-errors { margin-left:6px; padding:3px; min-height:0; color:var(--danger); background:none; border:0; text-decoration:underline }
+#price-reset { background:transparent; color:var(--body) }
+.pr-analysis { display:flex; flex-direction:column; gap:var(--pr-gap) }
+.pr-card { padding:var(--pr-pad); flex:none }
+.pr-card h3,.pr-card summary { color:var(--ink); font-size:15px; letter-spacing:-.01em; font-weight:600 }
+.pr-card summary { font-size:13px }
+#price-impact { margin-top:8px; font-size:13px; color:var(--muted) }
+.pr-output { flex-wrap:wrap; gap:3px 10px; margin-bottom:12px }
+.pr-output strong { font:500 clamp(20px,1.75vw,28px)/1.1 var(--mono); letter-spacing:-.05em; color:var(--ink); overflow-wrap:anywhere }
+.pr-output span { font:12px var(--mono) }
+.pr-bar-label { font-size:12px; color:var(--body) }
+.pr-bar-label b { font:12px var(--mono) }
+.pr-bar { height:3px; margin:5px 0 11px; background:var(--line-soft); border-radius:3px }
+.pr-bar i { display:block; height:100%; border-radius:inherit }
+.pr-outlook select { font:13px var(--mono); color:var(--ink) }
+#price-chart svg { display:block; width:100%; margin:6px 0 12px; cursor:crosshair }
+#price-chart text { fill:var(--muted); font:10px var(--mono) }
+.pr-series { font-size:12px; margin:5px 0 }
+.pr-series span { display:flex; align-items:center; gap:7px; margin-right:auto }
+.pr-series i { width:8px; height:8px; border-radius:2px }
+.pr-series b,.pr-economy b,.pr-benchmark b { font:12px var(--mono); color:var(--ink) }
+.pr-series b:last-child { min-width:27%; text-align:right }
+.pr-economy { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:14px 0 10px; padding:12px 0; border-block:1px solid var(--line); font-size:11px; color:var(--muted) }
+.pr-economy b { display:block; margin-top:3px; font-size:13px }
+.pr-benchmark { flex-wrap:wrap; gap:4px; border-top:1px solid var(--line-soft); padding-top:10px; margin-top:10px; font-size:12px }
+.pr-benchmark small { flex-basis:100%; color:var(--muted); font-size:11px }
+.pr-analysis p { font-size:11px; line-height:1.5 }
+@media(max-width:1200px) {
+  .pr-base { display:none }
+  .pr-scroll th small i { display:inline }
+  .pr-effect { width:19%; font-size:11px }
+  .pr-reset { width:34px }
+}
+@media(min-width:881px) and (max-width:1050px), (max-width:670px) {
+  .pr-volume { display:none }
+  .pr-effect { width:119px }
+  .pr-value { width:157px }
+  .pr-value label { grid-template-columns:minmax(0,1fr) 48px }
+  .pr-categories { gap:2px }
+  .pr-categories button { padding-inline:7px }
+  .pr-actions { gap:5px }
+  .pr-actions button { padding-inline:8px }
+}
+@media(max-width:880px) {
+  #prices { padding:12px }
+  .pr-page { height:auto }
+  .pr-panes { display:flex; flex-direction:column }
+  .pr-editor { height:calc(100vh - 168px); height:calc(100dvh - 168px); min-height:422px }
+  .pr-analysis { overflow:visible; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start }
+  .pr-analysis details { grid-column:1/-1 }
+}
+@media(max-width:670px) {
+  #prices { padding:10px }
+  .pr-analysis { display:flex; align-items:stretch }
+  .pr-title { align-items:flex-start }
+  .pr-title p { font-size:11px }
+  .pr-title button { padding:5px; font-size:11px }
+  .pr-page { --pr-pad:10px }
+  .pr-effect { width:119px }
+}
+@media(max-width:500px) {
+  .pr-effect { display:none }
+  .pr-title { flex-wrap:wrap }
+  .pr-title > div { display:contents }
+  .pr-title h2 { font-size:19px }
+  .pr-title p { order:3; margin:0 }
+  .pr-filters input[type=search],.pr-filters select { font-size:12px }
+  .pr-filters select { width:112px; padding-inline:4px }
+  .pr-categories { margin-bottom:7px; gap:1px }
+  .pr-categories button { font-size:11px; padding:4px; min-height:28px }
+  .pr-scroll th,.pr-scroll td { padding-inline:5px }
+  .pr-scroll th { font-size:12px }
+  .pr-scroll .pr-reset { padding-right:3px }
+  .pr-value { width:110px }
+  .pr-value label { display:block; text-align:right; font-size:10px }
+  .pr-value input { margin-bottom:2px; font-size:14px }
+  .pr-actions > div { flex-basis:100% }
+  .pr-actions button { font-size:11px; padding-inline:6px; flex:1; white-space:nowrap }
+  .pr-controls,.pr-actions { padding-block:8px }
+}
+@media(max-width:550px) {
+  .pr-editor { height:calc(100vh - 212px); height:calc(100dvh - 212px) }
+}

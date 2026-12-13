@@ -2,6 +2,7 @@ import {availableFunds} from './game-money.mjs';
 import {GROUP_TYPES} from './engine.mjs';
 import {offsites} from './catalog.mjs';
 import {PROCESS_TYPES,PROCESS_FEED_CLASSES,BUILTIN_BUILD_CLASSES} from './process-catalog.mjs';
+import {purchasePrice,salePrice} from './project-prices.mjs';
 import {boundaryOptions} from './process-boundaries.mjs';
 import {escapeText} from './inspector-notes.mjs';
 
@@ -70,8 +71,9 @@ export function createBuildMenu(){
         const current=available.find(o=>o.type===boundaryType);
         if(current){
           entries=[{type:current.type,label:current.infrastructure,cost:current.cost}];
-          const transaction=boundary==='dispatch' && !current.unitPrice?'Вывод без выручки':
-            (boundary==='import'?'Цена поставки':'Цена реализации')+' · '+money.format(current.unitPrice)+' ₽/т';
+          const unitPrice=boundary==='import'?purchasePrice(world.prices,current.material,current.unitPrice):salePrice(world.prices,current.material);
+          const transaction=boundary==='dispatch' && !unitPrice?'Вывод без выручки':
+            (boundary==='import'?'Цена поставки':'Цена реализации')+' · '+money.format(unitPrice)+' ₽/т';
           intro='<p class="quiet terminal-price">'+transaction+'</p>';
         }
       }else {
