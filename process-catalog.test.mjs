@@ -5,7 +5,7 @@ import {M,MATERIALS,MATERIAL_PHASES,COLORS,PRICES} from './scenario-data.mjs';
 import {PROCESS_MODELS,PROCESS_VARIANTS,PROCESS_TYPES,PROCESS_FEED_CLASSES,BUILTIN_BUILD_CLASSES} from './process-catalog.mjs';
 import {EXAMPLES} from './balance-examples.mjs';
 import {processes} from './model/catalog.mjs';
-import {makeStream,transform} from './model/quality.mjs';
+import {processCharge,transform} from './model/quality.mjs';
 import {buildGroup,connect,createEmptyWorld,portMaterials,step,totals} from './engine.mjs';
 import {CARD_LIGHT_PATHS} from './process-light-stages.mjs';
 
@@ -129,13 +129,16 @@ test('all installations and feed variants sustain their rated outlets with physi
   const keys=Object.keys(M);
   for(const [type,model] of Object.entries(PROCESS_TYPES)) {
     const passport=processes[type];
-    const laboratory=transform(passport,Object.fromEntries(Object.entries(passport.inputs).map(([m,q])=>[m,makeStream(m,q)])));
-    const expected={inputs:model.inputs,outputs:model.outputs.map(([m])=>[m,laboratory.outputs[keys[m]].tph])};
+    // A nominal run needs the actual H₂ dose at the reference assay. Using
+    // the static design dose here can throttle the laboratory batch alone.
+    const laboratory=transform(passport,processCharge(passport));
+    const expected={inputs:model.inputs.map(([m])=>[m,laboratory.consumed[keys[m]].tph]),
+      outputs:model.outputs.map(([m])=>[m,laboratory.outputs[keys[m]].tph])};
     const world=createEmptyWorld();
     world.cash=1e10;
     const plant=buildGroup(world,type,0,0);
     const apparatus=world.nodes.filter(n=>n.groupId===plant.id);
-    let target=model.nominalRate;
+    let target=model.nominalRate*Math.min(1,laboratory.hydrotreating?.maxLoadFraction??1);
     let cokerFeedMeter;
     for(const side of ['inputs','outputs']) {
       const importing=side==='inputs';

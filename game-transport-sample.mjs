@@ -1,6 +1,7 @@
 // Short-window process duties and lot receipts used for a repeated campaign.
 // Distinct retail and industrial lots on one meter retain their actual prices.
 import {assayBasis,addAssay,readAssay} from './game-history-assay.mjs';
+import {recordFuelSale} from './game-fuel-classes.mjs';
 const records=new WeakMap();
 
 // Aggregate long runs of identical parcels with one weighted addition.
@@ -61,9 +62,10 @@ export function meterSale(n,m,q,batch,offer) {
   const row=sales[m]??={};
   collectAssay(row,offer.marketId,batch,q);
   row[offer.marketId].offer=offer;
+  recordFuelSale(row[offer.marketId],m,batch,q);
 }
 export function sampledSales(n,m) {
   const lots=Object.values(records.get(n)?.[m]??{});
   const total=lots.reduce((a,l)=>a+l.mass,0);
-  return lots.map(l=>({share:l.mass/total,offer:l.offer,batch:sampleAssay(l)}));
+  return lots.map(l=>({share:l.mass/total,offer:l.offer,batch:sampleAssay(l),fuelClasses:l.fuelClasses}));
 }

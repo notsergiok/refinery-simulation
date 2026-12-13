@@ -47,7 +47,7 @@ export function blendTanks(world,id){
       const assay=n.quality?.[m]&&inventoryQuality(n,m);
       if(!measured(assay,index))continue;
       lots.push({material:key,label:MATERIALS[m],groupId:n.groupId,nodeId:n.id,nodeKey:n.key,
-        tank:n.label,available:mass,quality:{densityKgM3:assay.densityKgM3,sulfurWtPct:assay.sulfurWtPct,[index]:assay[index]}});
+        tank:n.label,available:mass,quality:{densityKgM3:assay.densityKgM3,sulfurWtPct:assay.sulfurWtPct,[index]:assay[index],...(Number.isFinite(assay.olefinsVolPct)&&{olefinsVolPct:assay.olefinsVolPct})}});
     }
   }
   return lots;

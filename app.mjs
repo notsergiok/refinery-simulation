@@ -1106,7 +1106,7 @@ $('open-streams').onclick=()=>{
 $('open-blends').onclick=()=>{
   pauseStudy();
   openBlendPlanner($('blend-dialog'),study.view,{
-    openDialog,groupId:selectedUnit(),
+    openDialog,groupId:selectedUnit(),annual:study.annual,
     onStrategy:(id,strategy)=>guard(()=>{
       changeParkStrategy(world,objectById(id),strategy);
       renderAside();toast('Стратегия отгрузки ДТ изменена');

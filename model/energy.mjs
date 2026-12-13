@@ -172,7 +172,7 @@ export function energyBalance(process,feeds,outputs,mode,options={}){
   const ins=materialLegs(feeds,true,opC,key,legs);
   const outs=materialLegs(outputs,false,opC,key,legs);
   // Scale the representative hydrogenation heat by actual fresh H₂ uptake.
-  const hydrogenScale=['card:2.04','card:2.05','game:dewax'].includes(process.id) && tph>0
+  const hydrogenScale=['card:2.02','card:2.04','card:2.05','game:dewax'].includes(process.id) && tph>0
     ? feeds.hydrogen.tph/(tph*process.inputs.hydrogen):1;
   const desorptionScale=process.id==='card:2.10:amine'&&tph>0
     ?outputs.acidGas.tph/(tph*process.outputs.acidGas):1;

@@ -1,3 +1,4 @@
+import {fuelLabels} from './model/fuel-classes.mjs';
 // A review is the immutable import study. Never infer a site's annual figures
 // from a combined group profile, and never turn missing measurements into zero.
 import {M,MATERIALS} from './scenario-data.mjs';
@@ -397,6 +398,137 @@ function gasoline(panel,s,{simulation:sim}){
   panel.append(source,tag('p','Прочерк означает отсутствие данных или неприменимый показатель.'));
 }
 
+
+const classNames=['К5','К4','К3','К2','вне классов',null];
+const classKeys=['K5','K4','K3','K2','outside','unknown'];
+const classHead=['К5','К4','К3','К2','Вне классов','Нет данных'];
+const fuels=[['gasoline','Автобензин'],['diesel','ДТ']];
+const sumBy=(rows,f)=>rows.reduce((s,r)=>s+f(r),0);
+const classValues=levels=>classKeys.map(k=>amount(levels[k]/1000));
+const fromSource=(grades,product)=>classNames.map(name=>sumBy(grades.filter(g=>g.product===product&&g.ecoClass===name),g=>g.kt));
+
+// Document grades are published at group level. Simulated sales and pools
+// stay within a site, including groups with more than one refinery.
+export function fuelStudy(items){
+  const periods=new Map();
+  for(const item of items){
+    const {gasoline:r,fuels:f,group,site}=item.summary;
+    if(!r||!f)continue;
+    const key=r.year+'|'+!!r.scenario;
+    if(!periods.has(key))periods.set(key,{year:r.year,scenario:!!r.scenario,groups:new Map(),sites:[]});
+    const p=periods.get(key);
+    if(!p.groups.has(group??site))p.groups.set(group??site,f.grades);
+    p.sites.push(item);
+  }
+  return [...periods.values()].map(({year,scenario,groups,sites})=>({
+    year,scenario,sites,grades:[...groups.values()].flat()
+  })).sort((a,b)=>a.year-b.year);
+}
+
+function fuelOverview(panel,items,show){
+  panel.append(tag('p','Тыс. т за год. В источнике каждая группа учтена один раз. Марка бензина и экологический класс проверяются раздельно. «Вне классов» и отсутствие данных сохранены как разные категории.'));
+  for(const {year,scenario,sites,grades} of fuelStudy(items)){
+    const source=fuels.map(([product,title])=>{
+      const values=fromSource(grades,product);
+      return [title,...values.map(amount),amount(sumBy(values,v=>v))];
+    });
+    const title=periodTitle({year,scenario});
+    const section=block(title+' · состав выпуска по документам',
+      table(['Продукт',...classHead,'Всего в строках'],source),
+      tag('p','Суммируются положительные строки источника. В сценариях без разбивки по классам весь указанный объём попадает в «Нет данных».'));
+    const exceptions=sites.filter(({summary:s})=>s.fuels.paired&&s.fuels.grades.some(g=>g.product==='gasoline'&&['К2','К3','К4'].includes(g.ecoClass)));
+    if(exceptions.length){
+      section.append(tag('h3','Как класс меняет достижимый выпуск бензина'),
+        table(['Площадка','Заказ К2–К4','Все марки К5','Классы из таблицы','Δ выпуска'],exceptions.map(({summary:s,id})=>{
+          const {k5,observed}=s.fuels.paired;
+          return [button(s.site,()=>show(id),'sr-link'),amount(sumBy(fromSource(s.fuels.grades,'gasoline').slice(1,4),x=>x)),
+            amount(k5/1000),amount(observed/1000),delta((observed-k5)/1000)];
+        })),
+        tag('p','Парный расчёт выполнен только для площадок, где в документах указаны К2–К4. Обе программы используют одинаковые компоненты и ограничения спроса по маркам. Оценка относится к смешению и не увеличивает физическую отгрузку модели.'));
+    }
+    const grid=table(['Площадка','Продукт','По документам К2–К4','Вне классов в источнике','Модель К5','Модель К2–К4','Прочие партии модели'],
+      sites.flatMap(({summary:s,id})=>fuels.map(([product,label])=>{
+        const q=s.fuels[product],src=fromSource(s.fuels.grades,product),single=!s.gasoline.grouped&&sumBy(src,x=>x)>0&&!src[5];
+        return [button(s.site,()=>show(id),'sr-link'),label,amount(single?src[1]+src[2]+src[3]:null),amount(single?src[4]:null),
+          amount(q.K5/1000),amount((q.K4+q.K3+q.K2)/1000),amount((q.outside+q.unknown)/1000)];
+      })));
+    grid.classList.add('sr-all','sr-gas-groups','sr-fuel-sites');
+    section.append(tag('h3','По площадкам · предварительная оценка проданных партий'),grid,
+      tag('p','В модели учтены доступные критерии класса, плотность и ИОЧ ≥ 92 либо ЦЧ ≥ 51. Прочерк в источнике означает, что положительной разбивки для отдельной площадки нет. Выберите код, чтобы увидеть ячейки и причины отклонений.'));
+    panel.append(section);
+  }
+}
+
+function fuelReview(panel,s,{simulation:sim}){
+  const c=sim.calibration,f=c?.fuels,run=sim.run;
+  if(!f||!run?.classes){panel.append(tag('p','Нет расчёта по классам.'));return;}
+  const headline=tag('div',null,'sr-status');
+  headline.append(tag('b',periodTitle(c)+' · '+s.site),tag('span','тыс. т за 360 суток'));
+  panel.append(headline,tag('p','Сверка зафиксирована при калибровке. Текущие продажи и результат изменения схемы доступны в «Балансе». Класс по неполным анализам не подтверждает право на реализацию топлива на АЗС.'));
+  const doc=block('Марки и классы в источнике'+(c.grouped?' · вся группа '+s.group:''));
+  if(f.grades.length)doc.append(table(['Продукт','Марка или сезон','Экокласс','Объём','Ячейка'],f.grades.map(g=>[
+    g.product==='gasoline'?'Автобензин':'ДТ',g.grade,g.ecoClass??'Не указан',amount(g.kt),g.ref])));
+  else doc.append(tag('p','В источнике нет положительных объёмов с разбивкой по маркам.'));
+  if(c.grouped)doc.append(tag('p','Распределение групповых объёмов между площадками неизвестно. Все расчёты ниже относятся только к выбранной площадке.'));
+  if(f.notes?.length)doc.append(messages(f.notes));
+  panel.append(doc);
+  if(f.contracts){
+    const {k5,observed}=f.contracts;
+    const plan=block('Одинаковая подача · два задания на смешение',table(['Доступно','Только К5','Классы из таблицы','Разница'],
+      [[amount(observed.available/1000),amount(k5.total/1000),amount(observed.total/1000),delta((observed.total-k5.total)/1000)]]),
+      table(['Цель из источника','Предел спроса','Расчёт по классам','Не покрыто'],
+        observed.grades.map(g=>['АИ-'+g.ron+' · К'+g.ecoClass.slice(1),amount(g.cap/1000),amount(g.tonnes/1000),amount((g.cap-g.tonnes)/1000)])),
+      tag('p','Один и тот же набор компонентов распределён между заказами в пределах объёмов по маркам. «ОЧ 95 и выше» проверяется по минимальным требованиям АИ-95. Топливо вне классов в задание не входит. Масса, доступная для смешения, остаётся неизменной.'));
+    if(observed.grades.some(g=>g.ecoClass!=='K5')&&run.receipts.lots.length){
+      const detail=tag('details');
+      detail.append(tag('summary','Какие компоненты удалось вовлечь при изменении класса'),
+        table(['Компонент','Источник','Сера, мг/кг','Доступно','Только К5','По заказам','Δ вовлечения'],
+          run.receipts.lots.map((l,i)=>[l.label,l.tank,amount(l.quality.sulfurMgKg),amount(l.available/1000),
+            amount(k5.used[i]/1000),amount(observed.used[i]/1000),delta((observed.used[i]-k5.used[i])/1000)])),
+        tag('p','Отбор приведён за год по входным линиям смесителей. При нескольких оптимальных рецептурах распределение отдельных компонентов может меняться.'));
+      plan.append(detail);
+    }
+    panel.append(plan);
+  }
+  const rows=[];
+  for(const [product,title] of fuels){
+    const q=run.classes[product];
+    for(const [field,text] of [['sulfur','по сере'],['screened','по анализам'],['indicative','с условиями по марке']])
+      rows.push([title+' · '+text,...classValues(q[field]),amount(q.totalT/1000)]);
+  }
+  const check=block('Что отгрузила модель · все каналы',
+    table(['Проверка',...classHead,'Всего'],rows),
+    tag('p','В каждой строке партия учтена один раз в самом высоком подходящем классе. Строки между собой не складываются. «По анализам» охватывает известные свойства по ТР ТС 013/2011 для лета. Последняя строка дополнительно проверяет плотность и ИОЧ ≥ 92 или ЦЧ ≥ 51. Показатели зимнего ДТ требуют отдельной проверки.'));
+  if(run.approx)check.append(tag('p','Годовой режим оценочный. Использовано распределение партий в измеренном окне после пуска.','eng-warning'));
+  for(const [product,title] of fuels){
+    const q=run.classes[product];
+    if(!q.totalT)continue;
+    const fields=[...new Set([...Object.keys(q.failed),...Object.keys(q.missing)])];
+    const details=tag('details');
+    details.append(tag('summary',title+' · отклонения от К5 и пробелы в анализах'),
+      tag('p','Массы по показателям могут пересекаться. Класс предварительно определён по неполному анализу для '+quantity(q.partialT/1000)+' тыс. т.'),
+      table(['Показатель','Отклонение','Нет измерения'],fields.map(key=>[fuelLabels[key]??(key==='densityKgM3'?'Плотность, кг/м³':key),amount((q.failed[key]??0)/1000),amount((q.missing[key]??0)/1000)])));
+    check.append(details);
+  }
+  panel.append(check);
+  if(f.plan){
+    const plan=f.plan;
+    panel.append(block('Программа по четырём маркам К5 без лимита спроса',
+      tag('p','Доступно '+quantity(plan.available/1000)+' тыс. т, в смесь направлено '+quantity(plan.total/1000)+', остаток '+quantity(plan.left/1000)+'. Исключено из-за неполного анализа '+quantity(f.excludedT/1000)+' тыс. т.'),
+      table(['Марка','Выпуск','ИОЧ','МОЧ','Сера, мг/кг','Бензол','Ароматика','Олефины','Кислород','ДНП, кПа'],
+        plan.grades.map(g=>['АИ-'+g.ron,amount(g.tonnes/1000),...['ron','mon','sulfurMgKg','benzeneVolPct','aromaticsVolPct','olefinsVolPct','oxygenWtPct','vaporPressureKPa'].map(k=>amount(g.quality?.[k]))])),
+      tag('p','Вариант с общим парком и условными индексами цен. Олефины, ароматика и бензол даны в % об., кислород в % масс. Для части свойств использованы оценки. Сезон, марки и закупку можно изменить в окне «Смешение продуктов».')));
+  }
+  const routes=run.routes.filter(r=>r.tonnes>.001&&r.material!==M.hydrogen);
+  if(routes.length){
+    const unit=type=>GROUP_TYPES[type]?.label??GROUP_TYPES[type]?.name??type;
+    panel.append(block('ГФУ, алкилирование и бензин КК · подача между установками',
+      table(['Поток','Откуда','Куда','Получено','Сера, мг/кг','ИОЧ','Олефины, % об.'],routes.map(r=>[
+        MATERIALS[r.material],unit(r.from),unit(r.to),amount(r.tonnes/1000),amount(r.quality.sulfurMgKg),amount(r.quality.ron),amount(r.quality.olefinsVolPct)])),
+      tag('p','Показания на входе получателя включают рециклы и не суммируются с выпуском товарной продукции.')));
+  }
+}
+
 export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.showModal()}){
   if(!items.length)return;
   const dialog=tag('dialog',null,'engineering-window source-review');
@@ -412,32 +544,34 @@ export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.sh
   head.append(tag('h2','Сверка с источником'),picker,go,form);
   const tabs=[[compare,'Сопоставление'],[streams,'Потоки'],[units,'Установки'],[drawings,'Схемы'],[overview,'Все площадки · '+items.length]];
   if(items.some(x=>x.summary.gasoline))tabs.push([gasoline,'Бензины']);
+  if(items.some(x=>x.summary.fuels))tabs.push([fuelReview,'Классы и марки']);
   let tab=selected?compare:overview,current,request,revision=0;
   for(const [view,label] of tabs)nav.append(button(label,()=>render(picker.value,
-    view===gasoline&&tab===overview?gasolineOverview:view)));
+    tab===overview&&view===gasoline?gasolineOverview:tab===overview&&view===fuelReview?fuelOverview:view)));
   async function render(key,view){
     const token=++revision;
-    const all=view===overview||view===gasolineOverview;
+    const all=view===overview||view===gasolineOverview||view===fuelOverview;
     tab=view;
     picker.value=key;
     go.hidden=key===id||all;
     picker.hidden=all;
     panel.classList.toggle('sr-overview',view===overview);
-    const active=view===gasolineOverview?gasoline:view;
+    const active=view===gasolineOverview?gasoline:view===fuelOverview?fuelReview:view;
     for(const [i,control] of Array.from(nav.children).entries())control.setAttribute('aria-pressed',String(tabs[i][0]===active));
     panel.replaceChildren();
     panel.scrollTop=0;
-    function gasSelector(){
+    function selector(single,multiple){
       const choices=tag('div',null,'sr-filters sr-gas-selector');
-      for(const [page,label] of [[gasoline,'Площадка · '+items.find(x=>x.id===key).summary.site],[gasolineOverview,'Сводка по группам']]){
+      for(const [page,label] of [[single,'Площадка · '+items.find(x=>x.id===key).summary.site],[multiple,'Сводка по группам']]){
         const toggle=button(label,()=>render(key,page));
         toggle.setAttribute('aria-pressed',String(page===view));
         choices.append(toggle);
       }
       panel.append(choices);
     }
+    if(view===fuelOverview){selector(fuelReview,fuelOverview);fuelOverview(panel,items,k=>render(k,fuelReview));return;}
     if(view===overview){overview(panel,items,k=>render(k,compare));return;}
-    if(view===gasolineOverview){gasSelector();gasolineOverview(panel,items,k=>render(k,gasoline));return;}
+    if(view===gasolineOverview){selector(gasoline,gasolineOverview);gasolineOverview(panel,items,k=>render(k,gasoline));return;}
     panel.append(tag('p','Загрузка данных…'));
     try{
       const item=items.find(x=>x.id===key);
@@ -445,7 +579,8 @@ export function showSourceReview({id,items,openSite,openDialog=dialog=>dialog.sh
       const data=await request;
       if(revision!==token||!dialog.hasAttribute('open'))return;
       panel.replaceChildren();
-      if(view===gasoline)gasSelector();
+      if(view===gasoline)selector(gasoline,gasolineOverview);
+      if(view===fuelReview)selector(fuelReview,fuelOverview);
       view(panel,item.summary,data);
     }catch{
       if(revision!==token||!dialog.hasAttribute('open'))return;

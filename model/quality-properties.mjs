@@ -64,6 +64,14 @@ group('demulsifier dieselAdditive',928);group('sortingReject filterDust',1550,.0
 group('polyolefinWaste',920,.003);group('polymerChar',1300,.06);group('heavyWax polymerPitch',932,.035,'vgo');
 group('pyroOil',801,.018,'naphtha');group('treatedPyroOil',780,.001,'naphtha');
 
+// Scenario olefin fractions for gasoline feedstocks, % by reference volume.
+// Leave an externally supplied finished blend uncharacterised until analysed.
+for(const name of ['isomerate','reformate','alkylate','lightNaphtha','naturalGasoline','sweetNaphtha',
+  'aromaticRaffinate','toluene','xylenes','mtbe','ethanol'])properties.get(name).olefinsVolPct=0;
+properties.get('fccNaphtha').olefinsVolPct=30;
+properties.get('sweetFccNaphtha').olefinsVolPct=20;
+properties.get('oligomerGasoline').olefinsVolPct=85;
+
 export function materialQuality(material,phase) {
   const values=properties.get(material);
   if(!values)throw new RangeError('Отсутствует паспорт качества сорта '+material+' ('+phase+')');

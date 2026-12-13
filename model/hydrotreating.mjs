@@ -3,7 +3,52 @@
 const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
 const target=severity=>severity<1?50:severity>1?5:8;
 const H2S_PER_S=34/32;
+// Selective HDS of FCC gasoline, on one tonne of whole cracked naphtha.
+// Parameters and the scope of the sulfur pool are recorded in hydrotreating.md.
+function selectiveGasolinePlan(process,feed,mode){
+  const normal=process.modes.normal;
+  const sulfur=feed.sulfurWtPct/100,inletSulfurMgKg=1e6*sulfur;
+  const targetSulfurMgKg=target(mode.severity);
+  const temperatureK=273.15+(mode.temperatureC??normal.temperatureC);
+  const pressure=(mode.pressureBar??normal.pressureBar)/normal.pressureBar;
+  const activation=28500/8.314*(1/(273.15+normal.temperatureC)-1/temperatureK);
+  const resistance=clamp((feed.densityKgM3-754)/115,-.2,1.6);
+  const k=5.6*Math.sqrt(pressure)*Math.exp(activation-resistance);
+  const needed=Math.log(Math.max(1,inletSulfurMgKg/(.98*targetSulfurMgKg)));
+  const minLoad=mode.minLoad??normal.minLoad,maxLoad=mode.maxLoad??normal.maxLoad;
+  const maxLoadFraction=clamp(needed?k/needed:maxLoad,minLoad,maxLoad);
+  const contactFactor=1/maxLoadFraction;
+  const remaining=sulfur*Math.exp(-Math.min(needed,k*contactFactor));
+  const removedSulfur=sulfur-remaining;
+  // Competing mono-olefin hydrogenation, C7H14 + H2 -> C7H16.
+  const inletOlefinsVolPct=feed.olefinsVolPct??30;
+  const saturationFraction=1-Math.exp(-.38*Math.exp(activation)*pressure*contactFactor);
+  const saturated=inletOlefinsVolPct*saturationFraction;
+  const saturationHydrogenKgPerT=10*saturated*720/feed.densityKgM3*2/98;
+  // Thiophene equivalent C4H4S + 4 H2 -> C4H10 + H2S. Trace makeup
+  // covers light end saturation even for an olefin-free, sulfur-free feed.
+  const sulfurHydrogenKgPerT=250*removedSulfur;
+  const lightEndsHydrogenKgPerT=.05;
+  const hydrogenKgPerT=sulfurHydrogenKgPerT+saturationHydrogenKgPerT+lightEndsHydrogenKgPerT;
+  const dryGas=removedSulfur*H2S_PER_S,carrier=process.outputs.sourGas*.4;
+  const liquid=1+hydrogenKgPerT/1000-carrier-dryGas;
+  if(liquid<=remaining)throw new RangeError('Невозможен баланс серы селективной гидроочистки');
+  const productSulfurMgKg=1e6*remaining/liquid;
+  const targetAchieved=productSulfurMgKg<=targetSulfurMgKg;
+  const productDensityKgM3=Math.max(1,feed.densityKgM3-.3*saturated);
+  const productOlefinsVolPct=clamp((inletOlefinsVolPct-saturated)*productDensityKgM3/feed.densityKgM3/liquid,0,100);
+  const productRon=feed.ron==null?null:Math.max(0,feed.ron-.19*saturated);
+  const ronLoss=productRon==null?null:feed.ron-productRon;
+  const note=!targetAchieved?'Цель по сере недостижима даже при минимальной загрузке. Проверьте подготовку сырья каткрекинга и режим очистки.':
+    maxLoadFraction<1?'Подача ограничена для увеличения времени контакта с катализатором.':'';
+  return {inletSulfurMgKg,targetSulfurMgKg,productSulfurMgKg,targetAchieved,note,
+    inletOlefinsVolPct,productOlefinsVolPct,saturationFraction,ronLoss,productRon,productDensityKgM3,
+    maxLoadFraction,contactFactor,hydrogenKgPerT,sulfurHydrogenKgPerT,saturationHydrogenKgPerT,
+    lightEndsHydrogenKgPerT,removedSulfur,dissolved:0,dryGas,carrier};
+}
+
 export function hydrotreatingPlan(process,feeds,mode){
+  if(process.id==='card:2.02')return selectiveGasolinePlan(process,feeds.fccNaphtha,mode);
   if(!['card:2.04','card:2.05'].includes(process.id))return null;
   const feed=feeds.distillate;
   const kero=process.inputs.kerosene??0;

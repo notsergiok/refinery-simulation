@@ -28,7 +28,7 @@ export function sameAssay(a,b,tol=1e-10) {
   if(a===b)return true;
   if(!a||!b || a.material!==b.material)return false;
   const close=(x,y)=>x===y || (x!=null && y!=null && Math.abs(x-y)<=tol*Math.max(1e-3,Math.abs(x),Math.abs(y)));
-  for(const key of ['sulfurWtPct','densityKgM3','ron','cetane','temperatureC','pressureBar'])
+  for(const key of ['sulfurWtPct','densityKgM3','ron','cetane','olefinsVolPct','temperatureC','pressureBar'])
     if(!close(a[key],b[key]))return false;
   for(const key of ['tbpFractions','tbpSulfurWtPct','tbpDensityKgM3']) {
     const x=a[key],y=b[key];
@@ -45,6 +45,7 @@ export function changingAssay(a,b) {
   const changedSulfur=(x,y)=>Math.abs(x-y)>.002*Math.max(.001,x,y);
   const changedDensity=(x,y)=>Math.abs(x-y)>.001*Math.max(x,y);
   if(changedSulfur(a.sulfurWtPct,b.sulfurWtPct)||changedDensity(a.densityKgM3,b.densityKgM3)
+      ||Math.abs((a.olefinsVolPct??-1)-(b.olefinsVolPct??-1))>.05
       ||Math.abs(a.ron-b.ron)>.05||Math.abs(a.cetane-b.cetane)>.05)return true;
   if(!a.tbpFractions||!b.tbpFractions)return Boolean(a.tbpFractions)!==Boolean(b.tbpFractions);
   const checkDensity=a.tbpDensityKgM3||b.tbpDensityKgM3;
@@ -66,6 +67,7 @@ export function mixedAssay(a,ma,b,mb) {
   return {material:a.material,tph:1,phase:a.phase,temperatureC:mix(a.temperatureC,b.temperatureC),
     pressureBar:Math.min(a.pressureBar,b.pressureBar),densityKgM3:1/mix(1/a.densityKgM3,1/b.densityKgM3),
     sulfurWtPct:mix(a.sulfurWtPct,b.sulfurWtPct),ron:volume(a.ron,b.ron),cetane:volume(a.cetane,b.cetane),
+    ...(a.olefinsVolPct!=null&&b.olefinsVolPct!=null?{olefinsVolPct:volume(a.olefinsVolPct,b.olefinsVolPct)}:{}),
     ...blendCuts([a,b],[ma,mb])};
 }
 

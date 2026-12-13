@@ -189,7 +189,7 @@ function reprice(d){
       gain-=v;
       size+=Math.abs(v);
     }
-    if(gain>best&&gain>PRICE*size){best=gain;col=j;}
+    if(gain>best&&gain>d.priceTolerance*size){best=gain;col=j;}
   }
   return col;
 }
@@ -201,7 +201,7 @@ function simplex(d,objective){
     let col=-1;
     for(let j=1;j<=width;j++){
       if(!Number.isFinite(objective[j]))return 'numerical';
-      if(objective[j]>=-PRICE)continue;
+      if(objective[j]>=-d.priceTolerance)continue;
       if(col<0||(bland?free[j]<free[col]:objective[j]<objective[col]))col=j;
     }
     if(col<0&&objective===d.cost)col=reprice(d);
@@ -209,7 +209,7 @@ function simplex(d,objective){
     let row=-1,ratio=Infinity;
     for(let i=0;i<height;i++){
       const a=table[i][col];
-      if(a<=PIVOT)continue;
+      if(a<=d.pivotTolerance)continue;
       const t=Math.max(0,table[i][0])/a;
       if(t<ratio||(t===ratio&&row>=0&&(bland?basis[i]<basis[row]:a>table[row][col]))){
         row=i;ratio=t;
@@ -252,7 +252,7 @@ function phaseOne(d){
     a[0]=0;
     let col=1;
     for(let j=2;j<=d.width;j++)if(Math.abs(a[j])>Math.abs(a[col]))col=j;
-    if(Math.abs(a[col])<=PIVOT)return 'numerical';
+    if(Math.abs(a[col])<=d.pivotTolerance)return 'numerical';
     if(d.iterations>=d.limit)return 'limit';
     pivot(d,row,col);d.iterations++;
   }
@@ -289,12 +289,20 @@ function extract(model,d){
 
 export function solveLP(options){
   const model=readModel(options);
+  const pivotTolerance=options.pivotTolerance??PIVOT;
+  if(!(Number.isFinite(pivotTolerance)&&pivotTolerance>0&&pivotTolerance<=FEASIBLE))
+    throw new RangeError('Некорректный порог выбора опорного элемента.');
   let iterations=0;
   const failure=status=>({status,iterations,value:null,solution:null});
   if(model.infeasible)return failure('infeasible');
-  for(const ranged of [true,false]){
+  for(const ranged of options.scaleByRange===false?[false]:[true,false]){
     const d=dictionary(model,ranged);
     d.limit=model.limit;
+    // For normalized dense, degenerate models, avoid tiny pivots and
+    // reduced costs dominated by tableau round-off. Keep the strict
+    // tolerances for networks with physically meaningful trace flows.
+    d.pivotTolerance=pivotTolerance;
+    d.priceTolerance=Math.max(PRICE,pivotTolerance/10);
     d.iterations=iterations;
     let status=balances(d);
     if(status==='optimal')status=phaseOne(d);

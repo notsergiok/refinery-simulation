@@ -1,5 +1,6 @@
 import {escapeText as esc} from './inspector-notes.mjs';
 import {blendGrades,blendPlan,blendRatio,blendTanks,optimizeBlend} from './blend-planner.mjs';
+import {mountMultigrade} from './multigrade-view.mjs';
 import {createProductParkControls} from './game-product-park.mjs';
 
 const amount=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:4});
@@ -54,14 +55,16 @@ function renderQuality(grade,plan){
 
 // The open dialog takes an immutable snapshot of tank assays. Only a named
 // physical controller may be changed, never inventories or historical reports.
-export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onRatio}){
+export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onRatio,annual}){
   const parks=createProductParkControls(world).map(c=>c.group);
   const mixers=world.groups.filter(g=>g.type==='blend'&&world.nodes.some(n=>n.groupId===g.id&&n.key==='mixer'));
   let grade=blendGrades[mixers.some(m=>m.id===groupId)?1:0],scope=groupId;
   let lots=[],all=[],seq=0,result=null,action=null;
   dialog.innerHTML='<div class="bp-head"><div><small>ОТГРУЗКА · СНИМОК НА '+Math.floor(world.time/86400)+' СУТ.</small>'+
     '<h2 id="blend-title">Смешение продуктов</h2></div><form method="dialog"><button value="cancel" type="submit">Закрыть</button></form></div>'+
-    '<div class="bp-filters">'+label('Целевая марка','<select id="blend-grade">'+blendGrades.map(g=>option(g.id,g.label)).join('')+'</select>')+
+    '<div class="bp-tabs"><button type="button" id="bp-single" aria-pressed="true">Проба партии</button>'+
+    '<button type="button" id="bp-many" aria-pressed="false">Программа АИ-92–100</button></div><div id="mg-program" hidden></div>'+
+    '<div id="bp-batch"><div class="bp-filters">'+label('Целевая марка','<select id="blend-grade">'+blendGrades.map(g=>option(g.id,g.label)).join('')+'</select>')+
     label('Партии в резервуарах','<select id="blend-scope"></select>')+'</div>'+
     '<div class="bp-grid"><section class="bp-panel"><div class="bp-head"><h3>Компоненты</h3><button type="button" id="blend-add">+ Расчётная проба</button></div>'+
     '<p id="blend-info"></p><div id="blend-rows"></div>'+
@@ -72,8 +75,17 @@ export function openBlendPlanner(dialog,world,{openDialog,groupId,onStrategy,onR
     '<section id="blend-control"></section><details><summary>Как использовать расчёт</summary>'+
     '<p>В подбор попадают только доступные резервуары с известной пробой. Отключённые ёмкости, запасы труб и аппаратов не учитываются. Общий расчёт по разным паркам предполагает возможность перекачки. Для её проверки откройте мастер обвязки.</p>'+
     '<p>Подбор максимизирует массу партии по выбранным критериям без технологического запаса. Для добавляемых МТБЭ, толуола и ксилолов принят общий проектный лимит 10 мас. %. Требуются проверки кислорода и давления паров. Можно изменить отбор каждой партии вручную. Ноль исключает её из пробы до следующего подбора. Остатки остаются раздельными.</p>'+
-    '<p>Расчётная проба позволяет оценить возможную закупку. Закрытие окна сбрасывает её. Схема меняется только при применении настроек конкретного узла. Для бензина отдельно проверьте ароматические соединения, бензол, летучесть и МОЧ, для ДТ — вязкость, вспышку и фильтруемость.</p></details>';
+    '<p>Расчётная проба позволяет оценить возможную закупку. Закрытие окна сбрасывает её. Схема меняется только при применении настроек конкретного узла. Для бензина отдельно проверьте ароматические соединения, бензол, летучесть и МОЧ, для ДТ — вязкость, вспышку и фильтруемость.</p></details></div>';
   const find=s=>dialog.querySelector(s);
+  const batch=find('#bp-batch'),program=find('#mg-program');
+  function switchPanel(many){
+    find('#bp-single').setAttribute('aria-pressed',String(!many));
+    find('#bp-many').setAttribute('aria-pressed',String(many));
+    program.hidden=!many;batch.hidden=many;
+    if(many&&!program.childElementCount)mountMultigrade(program,world,annual);
+  }
+  find('#bp-single').onclick=()=>switchPanel(false);
+  find('#bp-many').onclick=()=>switchPanel(true);
   const product=find('#blend-grade'),area=find('#blend-scope'),rows=find('#blend-rows'),control=find('#blend-control');
   const note=find('#blend-alert'),solve=find('#blend-solve'),full=find('#blend-all');
   product.value=grade.id;

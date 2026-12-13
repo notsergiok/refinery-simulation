@@ -187,3 +187,36 @@
 .working-ledger .ledger-check[data-state=shared] {color:var(--book-violet)}
 .working-ledger .ledger-residual {flex-wrap:wrap}
 .working-ledger .ledger-residual small {flex-basis:100%}
+
+/* Each column is a separate screen of the same sold batches. */
+.working-ledger .fuel-class-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,550px),1fr));gap:14px 0;margin:15px 0}
+.working-ledger .fuel-class-grid section{min-width:0}
+.working-ledger .fuel-class-grid h4{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;justify-content:space-between;font-size:14px;margin:0 17px}
+.working-ledger .fuel-class-grid h4 span{font:12px var(--mono,monospace);color:var(--book-cyan)}
+.working-ledger .fuel-class-grid .period-table {max-height:none;margin-bottom:9px}
+.working-ledger .fuel-class-grid details summary{cursor:pointer;padding:6px 17px;font-size:12px;color:var(--book-body)}
+.working-ledger .fuel-class-grid [data-fuel-class=K5] td:last-child,
+#period-ledger .fuel-class-grid [data-fuel-class=K5] td:last-child{color:var(--book-mint)}
+.working-ledger .fuel-class-grid [data-fuel-class=outside] td:last-child,
+#period-ledger .fuel-class-grid [data-fuel-class=outside] td:last-child{color:#ffc089}
+.working-ledger .fuel-class-grid .period-table thead th,#period-ledger .fuel-class-grid .period-table thead th{white-space:normal}
+.working-ledger .fuel-class-grid [data-fuel-check] th,#period-ledger .fuel-class-grid [data-fuel-check] th{white-space:normal;min-width:14ch}
+@media(max-width:550px){
+  .working-ledger .fuel-class-grid h4{margin:0 10px}
+  .working-ledger .fuel-class-grid details summary{padding:6px 10px}
+}
+
+.working-ledger .fractionation-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));
+  gap:8px;margin:4px 16px 12px
+}
+.working-ledger .fractionation-grid section{border:1px solid var(--book-line);border-radius:6px;background:var(--book-pane);padding:10px}
+.working-ledger .fractionation-grid h4{font-size:12px;color:var(--book-body)}
+.working-ledger .fractionation-grid strong{display:block;color:var(--book-cyan);font:15px var(--mono,monospace);margin:5px 0}
+.working-ledger .fractionation-grid p{font-size:11px;line-height:1.4;color:var(--book-muted)}
+.working-ledger [data-ledger-c4-routes] td:not(:last-child),#period-ledger [data-ledger-c4-routes] td:not(:last-child){
+  font-family:inherit;text-align:left;white-space:normal;min-width:15ch;max-width:28ch
+}
+.working-ledger [data-ledger-c4-routes] thead th:not(:last-child),#period-ledger [data-ledger-c4-routes] thead th:not(:last-child){text-align:left}
+.working-ledger [data-ledger-c4-routes] tr[data-recycle] th,#period-ledger [data-ledger-c4-routes] tr[data-recycle] th{color:var(--book-mint)}
+@media(max-width:550px){.working-ledger .fractionation-grid{margin:4px 10px 10px}}

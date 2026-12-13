@@ -1,4 +1,6 @@
 import {attachEnergyPanel} from './game-ledger-energy-view.mjs';
+import {attachFuelClasses} from './game-ledger-fuel-view.mjs';
+import {attachFractionation} from './game-ledger-fractionation-view.mjs';
 import {attachProductStandards} from './game-product-standards-view.mjs';
 import {attachStreamTable} from './game-ledger-stream-view.mjs';
 import {renderProductionComparison} from './production-monitor.mjs';
@@ -246,7 +248,11 @@ export function renderLedger(container,initialWorld){
   const tanks=table(tankBox,'tanks','Физические резервуары',['Резервуар','Парк','Продукт','Запас, т','Сера, мг/кг','Цетановое','Октановое','Плотность, кг/м³']);
   const salesBox=details('Отгрузки, качество и рынки');
   const saleNote=el('p','Цена и анализы партии взвешены по фактической отгрузке одного сорта с одного поста одному рынку.');saleNote.className='period-note';salesBox.append(saleNote);
-  const sales=table(salesBox,'sales','Проданные партии',['Продукт / пост','Рынок','Месяц','Объём, т','Сера, мг/кг','Цетановое','Октановое','Плотность, кг/м³','₽/т','Выручка, ₽']);
+  const sales=table(salesBox,'sales','Проданные партии',['Продукт / пост','Рынок','Месяц','Объём, т','Сера, мг/кг','Цетановое','Октановое','Плотность, кг/м³','Олефины, % об.','₽/т','Выручка, ₽']);
+  const fractionationBox=details('Газофракционирование и контур C₃–C₅');
+  const updateFractionation=attachFractionation(fractionationBox,{el,table,replaceRows,unit});
+  const fuelBox=details('Классы отгруженного топлива · К2–К5');
+  const updateFuelClasses=attachFuelClasses(fuelBox,{el,table,replaceRows,unit});
   const standardsBox=details('Спецификации и ориентиры цен');
   standardsBox.className='spec-panel';
   const updateStandards=attachProductStandards(standardsBox,{el,select:mkSelect,options,table,replaceRows,unit,pct});
@@ -261,7 +267,7 @@ export function renderLedger(container,initialWorld){
     energyBox.scrollIntoView({block:'nearest'});
   }});
   const impactBox=details('Изменение выпуска после переключения оборудования'),impact=el('div');impactBox.append(impact);
-  breakdown.append(flowBox,energyBox,lineBox,qualityBox,tankBox,salesBox,standardsBox,cashBox,impactBox);
+  breakdown.append(flowBox,energyBox,lineBox,fractionationBox,qualityBox,tankBox,salesBox,fuelBox,standardsBox,cashBox,impactBox);
 
   function showScopeControls(){
     const groups=scopes.filter(s=>s.level==='installation'||s.kind==='group');
@@ -303,7 +309,7 @@ export function renderLedger(container,initialWorld){
         ['Изменение денег',c.netCash],['На конец периода',c.closingCash],['Невязка',c.residual]].map(([l,v])=>({cells:[l,unit(v)]})));
     }
   }
-  function render(r,reset){
+  function render(r,reset,source){
     report=r;
     content.hidden=!r;
     if(!r){
@@ -361,7 +367,9 @@ export function renderLedger(container,initialWorld){
     replaceRows(sales,visibleSales.sort((a,b)=>b.revenue-a.revenue).map(l=>({attrs:{material:l.material,market:l.marketId,grade:l.grade},
       tip:[gradeName[l.grade],l.reason].filter(Boolean).join(' · '),
       cells:[MATERIALS[l.material]+' · '+l.terminal,l.channel,Number.isFinite(l.monthIndex)?l.monthIndex%12+1:'—',unit(l.tonnes),pct(l.quality?.sulfurMgKg),
-        unit(l.quality?.cetane),unit(l.quality?.ron),unit(l.quality?.densityKgM3),unit(l.unitPrice),unit(l.revenue)]})),'За этот период зарегистрированных отгрузок не было.');
+        unit(l.quality?.cetane),unit(l.quality?.ron),unit(l.quality?.densityKgM3),pct(l.quality?.olefinsVolPct),unit(l.unitPrice),unit(l.revenue)]})),'За этот период зарегистрированных отгрузок не было.');
+    updateFuelClasses(visibleSales,local);
+    updateFractionation(r,source.groups,scopes);
     updateStandards({...r,sales:visibleSales},lastKey);
     updateEnergy(r,hours);operatingAccounts(r);
     impactBox.hidden=mode!=='archive'||local||!world.productionComparison;
@@ -424,7 +432,7 @@ export function renderLedger(container,initialWorld){
     const cached=lastReport&&lastKey===key&&(closed&&lastReport.end>=lastReport.periodEnd||lastReadTime===source.time);
     if(cached&&!reset){content.hidden=false;return;}
     const r=exists&&available?periodReport(source,kind,chosen,id):null;
-    lastKey=key;lastReport=r;lastReadTime=source.time;contextKey=ctx;render(r,reset);
+    lastKey=key;lastReport=r;lastReadTime=source.time;contextKey=ctx;render(r,reset,source);
     if(!r&&isForecast)info.textContent='Для выбранного объекта расчётных материальных операций нет.';
   }
   let activeKind=basis.value;

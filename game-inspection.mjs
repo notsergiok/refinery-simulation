@@ -44,6 +44,13 @@ function products(calc,node){
       kv('Вход → расчётный выход',num.format(h.inletSulfurMgKg)+' → '+num.format(h.productSulfurMgKg)+' мг/кг')+'</div>',
       kv('Предельная загрузка по контакту',val(h.maxLoadFraction*100,'%')),
       kv('Время контакта при этой загрузке',val(h.contactFactor,'× ном.')));
+    if(h.saturationFraction!=null){
+      details.push(kv('Олефины · вход → выход',num.format(h.inletOlefinsVolPct)+' → '+num.format(h.productOlefinsVolPct)+' % об.'),
+        kv('Доля насыщенных олефинов',val(100*h.saturationFraction,'%')),
+        kv('Потеря ИОЧ',val(h.ronLoss,'ед.')),
+        kv('H₂ на насыщение олефинов',val(h.saturationHydrogenKgPerT,'кг/т')),
+        kv('H₂S в газе на тонну сырья',val(h.dryGas*1000,'кг/т')));
+    }
     if(!h.targetAchieved||h.note)details.push('<p class="target-warning">'+escapeText(h.note||'Цель по сере недостижима при заданных условиях.')+'</p>');
   }
   if(h||d)details.push(kv('H₂ на тонну основного сырья',val((h??d).hydrogenKgPerT,'кг/т')));
@@ -76,6 +83,9 @@ export function operatingReadout(world,group,nodes) {
         rows.push(kv('Загрузка · паспортный диапазон',actual+' % · '+num.format(100*point.minLoad)+'–'+num.format(100*point.maxLoad)+' %'));
       }
     }
+    if(['4.01','4.02','4.03'].includes(spec.cardId)){
+      rows.push('<p class="target-note">В бензин переходит 4 % серы сырья. Газ крекинга содержит H₂S до очистки. В модели он учтён в общем выходе газа.</p>');
+    }
     if(calc?.error)rows.push('<p class="quiet">'+escapeText(calc.error)+'</p>');
     if(calc?.outputs?.length){
       rows.push('<p class="target-note">Основные выходы · % к основному сырью и темп за сутки</p>',products(calc,node));
@@ -104,6 +114,7 @@ export function sourceControl(nodes) {
     field('density','Плотность, кг/м³',q.densityKgM3,'any',1,2500)+
     (q.cetane!=null?field('cetane','Цетановое число',q.cetane,'any',0,120):'')+
     (q.ron!=null?field('ron','Октановое число (ИОЧ)',q.ron,'any',0,150):'')+
+    (q.olefinsVolPct!=null?field('olefinsVolPct','Олефины, % об.',q.olefinsVolPct,'any',0,100):'')+
     (i===M.crude?'<label class="assay-bins">Выходы TBP, мас. % <small>до 100 / 180 / 240 / 360 / 540 °C и остаток</small><span>'+
       q.tbpFractions.map((f,j)=>'<input aria-label="Разрез TBP '+(j+1)+'" type="number" min="0" max="100" step="any" name="cut'+j+'" value="'+Number((f*100).toFixed(5))+'" required>').join('')+'</span></label>':'')+
     (i===M.crude?'<label class="profile-choice"><input name="profiles" type="checkbox">Задать серу и плотность каждой фракции</label>'+
@@ -145,6 +156,7 @@ export function bindSourceControl(panel,world,apply,openDialog) {
     const props={sulfurWtPct:input.sulfur.valueAsNumber/10000,densityKgM3:input.density.valueAsNumber};
     if(input.cetane)props.cetane=input.cetane.valueAsNumber;
     if(input.ron)props.ron=input.ron.valueAsNumber;
+    if(input.olefinsVolPct)props.olefinsVolPct=input.olefinsVolPct.valueAsNumber;
     if(input.cut0){
       const fractions=Array.from({length:6},(_,j)=>input['cut'+j].valueAsNumber/100);
       const total=fractions.reduce((a,b)=>a+b,0);
@@ -180,6 +192,7 @@ export function qualityReadout(node,edge) {
       kv('Сера',val(q.sulfurWtPct*10000,'мг/кг'))+kv('Плотность при 15 °C',val(q.densityKgM3,'кг/м³'))+
       kv('Состояние', (phase[q.phase]??'')+' · '+val(q.temperatureC,'°C')+' · '+val(q.pressureBar,'бар абс.'))+
       (q.cetane!=null?kv('Цетановое число',num.format(q.cetane)):'')+(q.ron!=null?kv('ИОЧ',num.format(q.ron)):'')+
+      (q.olefinsVolPct!=null?kv('Олефины',val(q.olefinsVolPct,'% об.')):'')+
       cutTable(q)+'</article>');
   }
   return rows.join('') || '<p class="quiet">Для анализа нужна партия в этом аппарате или линии.</p>';

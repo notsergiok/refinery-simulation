@@ -21,7 +21,7 @@ for(const entry of json('index.json'))for(const {site:code,parameters} of entry.
   const content=readFileSync(join(study,'final',code+'.json'));
   const {record,mapping,simulation,summary}=JSON.parse(content);
   if(entry.observations)simulation.note=entry.observations+" "+simulation.note;
-  if(mapping.reserveOfftake)simulation.issues.unshift('Для пуска предусмотрено резервное направление на отгрузку. Минимальная заявка на этих ветвях составляет 2 % от расхода, с ограничением по пропускной способности.');
+  if(mapping.reserveOfftake)simulation.issues.unshift('Для пуска предусмотрено резервное направление на отгрузку. Минимальная заявка на этих ветвях составляет '+Number(((mapping.reserveShare??.02)*100).toFixed(4)).toLocaleString('ru-RU')+' % от расхода, с ограничением по пропускной способности.');
   const profile=parameters.find(p=>p.label==='Профиль')?.value;
   const title=profile?code+' · '+profile:code;
   const id='site-'+createHmac('sha256',Buffer.from(session.key,'base64')).update('collection/site/'+code).digest('hex').slice(0,32);
@@ -48,6 +48,11 @@ for(const entry of json('index.json'))for(const {site:code,parameters} of entry.
     if(c.hash!==simulation.run?.hash||!simulation.run||c.site!==code)throw Error('Сверка не соответствует годовому расчёту.');
     simulation.calibration=c;
     const {year,target,scenario,grouped,before,after,groupBefore,groupAfter,roadBefore,road,groupRoadBefore,groupRoad}=c;
+    if(c.fuels)summary.fuels={
+      grades:c.fuels.grades.map(({product,ecoClass,kt})=>({product,ecoClass,kt})),
+      gasoline:simulation.run.classes.gasoline.indicative,diesel:simulation.run.classes.diesel.indicative,
+      paired:c.fuels.contracts?{k5:c.fuels.contracts.k5.total,observed:c.fuels.contracts.observed.total}:null
+    };
     summary.gasoline={year,target,scenario,grouped,before,after,groupBefore,groupAfter,roadBefore,road,groupRoadBefore,groupRoad};
   }
   sets.push({site,summary,record,detail:{mapping,simulation,images,audit:a,parameters}});

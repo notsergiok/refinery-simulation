@@ -95,7 +95,7 @@ function route({ sources, specs, lines }, outputs) {
 function operate(spec, received, left) {
   const { id, process, mode, operating, capacity, load, online } = spec;
   const supply = blend(received);
-  const hydrotreating=supply.distillate && hydrotreatingPlan(process,supply,operating);
+  const hydrotreating=supply[process.primary] && hydrotreatingPlan(process,supply,operating);
   const demands = Object.entries(hydrotreating?
     {...process.inputs,hydrogen:hydrotreating.hydrogenKgPerT/1000}:process.inputs);
   const available = Math.min(...demands.map(([m, ratio]) => (supply[m]?.tph ?? 0) / ratio));

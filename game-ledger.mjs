@@ -2,6 +2,7 @@
 // [opening, closing). World inventories and cash are measured independently of
 // the transaction journal so a failed account shows up as a residual.
 import {M,MATERIALS} from './scenario-data.mjs';
+import {recordFuelSale,mergeFuelSales} from './game-fuel-classes.mjs';
 import {recordEnergy,reportEnergy,mergeEnergyByProcess} from './game-energy-ledger.mjs';
 import {inventoryQuality} from './game-transport.mjs';
 
@@ -31,14 +32,19 @@ function takeSample(sample,q,mass){
   if(!(Number.isFinite(q.densityKgM3)&&q.densityKgM3>0))return;
   const volume=mass/q.densityKgM3;
   sample.volume+=volume;sample.densityWeight+=mass;
+  if(Number.isFinite(q.olefinsVolPct)){
+    sample.olefinsSum=(sample.olefinsSum??0)+q.olefinsVolPct*volume;
+    sample.olefinsMass=(sample.olefinsMass??0)+mass;
+  }
   for(const name of ['ron','cetane'])if(Number.isFinite(q[name])){
     sample[name+'Sum']+=q[name]*volume;sample[name+'Weight']+=volume;
   }
 }
-function sampleValues(s){
+function sampleValues(s,tonnes=s?.mass){
   const mean=(sum,weight)=>weight>0?sum/weight:null;
   const sulfurWtPct=mean(s?.sulfurMass,s?.sulfurWeight);
   return {sulfurWtPct,sulfurMgKg:sulfurWtPct==null?null:sulfurWtPct*10000,densityKgM3:mean(s?.densityWeight,s?.volume),
+    ...(s?.olefinsMass>0&&s.olefinsMass>=tonnes*(1-1e-9)?{olefinsVolPct:mean(s.olefinsSum,s.volume)}:{}),
     ron:mean(s?.ronSum,s?.ronWeight),cetane:mean(s?.cetaneSum,s?.cetaneWeight)};
 }
 function capture(world){
@@ -85,10 +91,16 @@ function mergePlant(dst,src,legacyMonth){
     const monthIndex=source.monthIndex??legacyMonth,key=monthIndex+'|'+source.key;
     let index=lotIndexes.get(dst);if(!index){index=new Map();lotIndexes.set(dst,index);}
     let lot=index.get(key);
-    if(!lot){lot={...source,monthIndex,sample:{...source.sample}};dst.sales.push(lot);index.set(key,lot);continue;}
+    if(!lot){
+      const {fuelClasses,...commercial}=source;
+      lot={...commercial,monthIndex,sample:{...source.sample}};
+      mergeFuelSales(lot,fuelClasses);
+      dst.sales.push(lot);index.set(key,lot);continue;
+    }
+    mergeFuelSales(lot,source.fuelClasses);
     lot.tonnes+=source.tonnes;lot.revenue+=source.revenue;
     lot.minPrice=Math.min(lot.minPrice,source.minPrice);lot.maxPrice=Math.max(lot.maxPrice,source.maxPrice);
-    for(const [k,q] of Object.entries(source.sample))lot.sample[k]+=q;
+    for(const [k,q] of Object.entries(source.sample))credit(lot.sample,k,q);
   }
 }
 function mergeData(dst,src){mergePlant(dst.plant,src.plant);mergeScopeBucket(dst.scope,src.scope);mergeEnergyByProcess(dst,src);}
@@ -173,7 +185,7 @@ function lotFor(month,material,node,quote,monthIndex){
   }
   return lot;
 }
-export function recordTransaction(world,category,material,tonnes,rubles=0,node=null,quote=null,stream=null){
+export function recordTransaction(world,category,material,tonnes,rubles=0,node=null,quote=null,stream=null,fuelClasses=null){
   if(!(tonnes>0))return;
   const data=current(world),month=data.plant;
   recordScopeTransaction(world,world.periodLedger.scopes,data.scope,category,material,tonnes,node,stream??quote?.quality);
@@ -185,6 +197,8 @@ export function recordTransaction(world,category,material,tonnes,rubles=0,node=n
   const price=rubles/tonnes;
   lot.minPrice=lot.minPrice==null?price:Math.min(price,lot.minPrice);
   lot.maxPrice=lot.maxPrice==null?price:Math.max(price,lot.maxPrice);
+  if(fuelClasses)mergeFuelSales(lot,fuelClasses,tonnes);
+  else recordFuelSale(lot,material,stream??quote?.quality,tonnes);
   takeSample(lot.sample,stream??quote?.quality,tonnes);
 }
 export function recordProcessing(world,node,extent,energyPerT,assays){
@@ -294,7 +308,7 @@ export function periodReport(world,kind='month',index,scopeId='plant'){
     for(const [i,q] of Object.entries(month.purchaseRubles??{}))purchaseRubles[i]+=q;
     for(const l of month.sales)sales.push({material:l.material,marketId:l.marketId,channel:l.channel,grade:l.grade,reason:l.reason,
       terminal:l.terminal,terminalId:l.terminalId,monthIndex:l.monthIndex,tonnes:l.tonnes,revenue:l.revenue,
-      unitPrice:l.revenue/l.tonnes,minPrice:l.minPrice,maxPrice:l.maxPrice,quality:sampleValues(l.sample),
+      unitPrice:l.revenue/l.tonnes,minPrice:l.minPrice,maxPrice:l.maxPrice,quality:sampleValues(l.sample,l.tonnes),fuelClasses:l.fuelClasses??null,
       sampledTonnes:l.sample.mass});
   }
   const scoped=detail?reportScope(book.scopes,'plant',detail.opening.scope,detail.closing.scope,detail.data.map(d=>d.scope)):null;

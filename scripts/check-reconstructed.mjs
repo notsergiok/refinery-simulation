@@ -6,6 +6,8 @@ import {periodReport} from '../game-ledger.mjs';
 import {M,MATERIALS} from '../scenario-data.mjs';
 import {totals} from '../engine.mjs';
 import {prepareDesign} from '../crude-intake.mjs';
+import {fuelClassBreakdown} from '../game-fuel-classes.mjs';
+import {gasolineReceipts} from '../gasoline-receipts.mjs';
 import {gasolineMeters} from './gasoline-meters.mjs';
 const [id,input,out]=process.argv.slice(2);
 if(!id||!input||!out||!/^[-a-zA-Z0-9]+$/.test(id))throw Error('site id required');
@@ -22,7 +24,15 @@ for(const {day,measured} of calculateStudy(w)){
  stocks:(t.stored-t.initial)/1000,residualT:t.error,residualLedgerT:r?.balance?.residual,
  maxMaterialResidualT:Math.max(0,...(r?.materials??[]).map(x=>Math.abs(x.residual)))};
  const data={...summary,inputs:rows(w.inputByMaterial),outputs:rows(w.soldByMaterial),discharges:rows(w.offsiteByMaterial)};
- if(day===360) data.gasoline=gasolineMeters(w,r);
+ if(day===360){
+   data.gasoline=gasolineMeters(w,r);
+   data.classes=fuelClassBreakdown(r.sales);
+   data.receipts=gasolineReceipts(w,r);
+   const keys=['nButane','iButane','c4OlefinCut','c4Raffinate','alkylate','fccNaphtha','sweetFccNaphtha','hydrogen','mtbe'];
+   const types=new Map(w.groups.map(g=>[g.id,g.type]));
+   data.routes=r.streams.filter(x=>x.direction==='incoming'&&x.fromGroupId!==x.toGroupId&&keys.some(k=>M[k]===x.material))
+     .map(x=>({from:types.get(x.fromGroupId),to:types.get(x.toGroupId),material:x.material,tonnes:x.tonnes,quality:x.quality}));
+ }
  writeFileSync(out+'/'+id+'.json',JSON.stringify(data,null,2),{mode:0o600});
  if(day===360)console.log(JSON.stringify(summary));
 }

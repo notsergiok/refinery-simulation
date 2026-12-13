@@ -294,7 +294,7 @@ function apply(w,net,p,count,prices) {
       }
       else if(n.process==='sale') {
         w.sold+=amount;w.soldByMaterial[c.m]+=amount;n.soldTonnes+=amount;
-        for(const lot of c.lots)recordTransaction(w,'sold',c.m,amount*lot.share,amount*lot.share*lot.offer.pricePerTonne,n,lot.offer,lot.batch);
+        for(const lot of c.lots)recordTransaction(w,'sold',c.m,amount*lot.share,amount*lot.share*lot.offer.pricePerTonne,n,lot.offer,lot.batch,lot.fuelClasses);
       }
       else {w.offsite+=amount;w.offsiteByMaterial[c.m]+=amount;recordTransaction(w,'offsite',c.m,amount,0,n,null,c.offsiteAssay);}
     }

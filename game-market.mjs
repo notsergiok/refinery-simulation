@@ -26,6 +26,8 @@ export function quoteSale(material,stream,prices) {
     const value=stream?.[name];
     quality[name]=Number.isFinite(value)&&value>=min&&value<=max?value:null;
   }
+  if(Number.isFinite(stream?.olefinsVolPct)&&stream.olefinsVolPct>=0&&stream.olefinsVolPct<=100)
+    quality.olefinsVolPct=stream.olefinsVolPct;
   const base=salePrice(prices,key);
   const offer=(marketId,channel,eligible,reason)=>{
     const pricePerTonne=salePrice(prices,key,marketId);

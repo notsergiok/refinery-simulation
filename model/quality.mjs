@@ -7,7 +7,7 @@ import {enthalpyKJkg,thermalProperties} from './energy-properties.mjs';
 const H2S_S=32/34;
 const supplyState={steam:[184,10],hpSteam:[350,40],steamCondensate:[90,1.01325]};
 const cutDensities=[665,743,799,845,928,1013];
-const streamFields=new Set(['phase','temperatureC','pressureBar','densityKgM3','sulfurWtPct','ron','cetane','tbpFractions','tbpSulfurWtPct','tbpDensityKgM3','material','tph']);
+const streamFields=new Set(['phase','temperatureC','pressureBar','densityKgM3','sulfurWtPct','ron','cetane','olefinsVolPct','tbpFractions','tbpSulfurWtPct','tbpDensityKgM3','material','tph']);
 const sum=values=>values.reduce((a,b)=>a+b,0);
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const sulfurFlow=s=>s.tph*s.sulfurWtPct/100;
@@ -120,6 +120,7 @@ export function makeStream(material,tph,overrides={}) {
   }
   return {material,tph,phase,temperatureC:temperature(q.temperatureC??supplyState[material]?.[0]??15),pressureBar:pressure(q.pressureBar??supplyState[material]?.[1]??1.01325),
     densityKgM3,sulfurWtPct,tbpDensityKgM3,
+    ...(q.olefinsVolPct==null?{}:{olefinsVolPct:number(q.olefinsVolPct,'Олефины, % об.',0,100)}),
     ron:q.ron===null?null:number(q.ron,'Исследовательское октановое число',0,150),
     cetane:q.cetane===null?null:number(q.cetane,'Цетановое число',0,120),tbpFractions,tbpSulfurWtPct};
 }
@@ -158,7 +159,8 @@ function mixedQuality(streams,material) {
     return sum(flowing.map(s=>(volumeBasis?volume(s):s.tph)*s[name]))/(volumeBasis?volumeSum:throughput);
   };
   const result=makeStream(material,throughput,{temperatureC:prop('temperatureC'),pressureBar:Math.min(...flowing.map(s=>s.pressureBar)),
-    densityKgM3:throughput/volumeSum,sulfurWtPct:prop('sulfurWtPct'),ron:prop('ron',true),cetane:prop('cetane',true),...blendCuts(flowing,flowing.map(s=>s.tph))});
+    densityKgM3:throughput/volumeSum,sulfurWtPct:prop('sulfurWtPct'),ron:prop('ron',true),cetane:prop('cetane',true),
+    olefinsVolPct:prop('olefinsVolPct',true),...blendCuts(flowing,flowing.map(s=>s.tph))});
   result.temperatureC=equalEnthalpyTemperature(flowing,result);
   return result;
 }
@@ -229,7 +231,7 @@ function splitNaphtha(process,feed,mode){
   }));
 }
 const hydroRemoval={
-  '2.01':.985,'2.02':.96,'2.03':.985,'2.06':.975,'2.07':.91,'2.08':.72,
+  '2.01':.985,'2.03':.985,'2.06':.975,'2.07':.91,'2.08':.72,
   // Full conversion includes upstream hydrotreating. At 2 wt% feed sulfur
   // the reference retains about 5 mg S per kg of feed across the products.
   '4.04':.99975,'4.05':.9,'4.06':.85,'6.02':.985
@@ -283,7 +285,7 @@ function assignSulfur(id,charge,yields,severity,hds) {
     locked.sludge=organic;
     locked.stripperAcidGas=stripped;
   }else if(hds) {
-    const basis=charge.distillate.tph;
+    const basis=(charge.distillate??charge.fccNaphtha).tph;
     const receiver=own(yields,'acidGas')?'acidGas':'sourGas';
     const liquids=organicProducts(yields);
     redistribute(yields,receiver,(hds.carrier+hds.dryGas)*basis,liquids);
@@ -291,6 +293,19 @@ function assignSulfur(id,charge,yields,severity,hds) {
     locked[receiver]=(hds.removedSulfur-hds.dissolved)*basis;
     if(own(yields,'sourWater'))locked.sourWater=hds.dissolved*basis;
     return locked;
+  }else if(['4.01','4.02','4.03'].includes(id)){
+    // FCC is a sulfur conversion process. The old reference-spec weighting
+    // assigned virtually no S to the wet gas and overstated gasoline sulfur.
+    // Shares of incoming elemental sulfur, see hydrotreating.md. The existing
+    // gas outlet contains the H2S lump before downstream amine treatment.
+    locked.fccNaphtha=.04*sulfurIn;
+    // JRC REF BREF §3.5 p.169, 45 % gaseous H2S, 5 % regenerator
+    // SO2. For residual cracking assume 20 % to the regenerator.
+    locked.fuelGas=Math.min(.45*sulfurIn,yields.fuelGas*H2S_S);
+    locked.flueGas=(id==='4.02'?.20:.05)*sulfurIn;
+    if(own(yields,'sourWater'))locked.sourWater=Math.min(.01*sulfurIn,yields.sourWater*.02);
+    // The balance is assigned by cut mass and reference sulfur to gas oils,
+    // slurry and trace carryover into recovered C3/C4.
   }else if(own(hydroRemoval,id)) {
     const solvent=charge.leanAmine,solventS=solvent?sulfurFlow(solvent):0;
     const donorS=sulfurIn-solventS;
@@ -398,7 +413,7 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
     consumed[k]={...stream,tph};remaining[k]={...stream,tph:Math.max(0,stream.tph-tph)};
   }
   const yields=Object.fromEntries(outputs.map(k=>[k,process.outputs[k]*extent])),result={};
-  if(hydrotreating)yields.sweetDiesel+=(demand.hydrogen-process.inputs.hydrogen)*extent;
+  if(hydrotreating)yields[id==='2.02'?'sweetFccNaphtha':'sweetDiesel']+=(demand.hydrogen-process.inputs.hydrogen)*extent;
   const isColumn=id==='1.02'||id==='1.03';
   const conversionShiftTph=changeConversion(id,process,consumed,yields,severity);
   if(extent===0) {
@@ -440,6 +455,11 @@ export function transform(process,feeds,mode=process?.modes?.normal) {
         for(const [key,sensitivity] of [['ron',-1.6],['cetane',1.8]])
           if(productRef[key]!=null && feed[key]!=null && feedRef[key]!=null)
             q[key]=clamp(productRef[key]+(feed[key]-feedRef[key])*.8+sensitivity*(severity-1),0,key==='ron'?150:120);
+      }
+      if(hydrotreating&&k==='sweetFccNaphtha'){
+        q.ron=hydrotreating.productRon;
+        q.olefinsVolPct=hydrotreating.productOlefinsVolPct;
+        q.densityKgM3=hydrotreating.productDensityKgM3;
       }
       if(hydrotreating&&k==='sweetDiesel'){
         q.cetane=hydrotreating.productCetane;

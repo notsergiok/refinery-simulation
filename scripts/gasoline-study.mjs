@@ -4,6 +4,7 @@ import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {M,MATERIALS} from '../scenario-data.mjs';
+import {classStudy} from './class-study.mjs';
 import {gasolineStudy} from '../source-review.mjs';
 
 const sum=(rows,fn)=>rows.reduce((s,r)=>s+fn(r),0);
@@ -50,6 +51,7 @@ export function reconcile(components,imports,measured){
 export function assembleStudy(source,study){
   const audit=json(study,'audit','report.json'),recipes=json(study,'recipes','internal.json');
   const imports=json(study,'evidence','imports.json'),details=[];
+  const classes=existsSync(join(study,'evidence','classes.json'))?json(study,'evidence','classes.json'):null;
   const coverage=existsSync(join(study,'recipes','cross.json'))?json(study,'recipes','cross.json'):{};
   mkdirSync(join(study,'calibration'),{recursive:true,mode:0o700});
   for(const {group,sites} of json(study,'index.json')){
@@ -60,7 +62,7 @@ export function assembleStudy(source,study){
       const before=sold(original),after=sold(run),gas=run.gasoline;
       if(!gas||!record.world.calibrationVersion||!close(run.target,original.target))
         throw Error('Нельзя сопоставить прогоны '+site);
-      let roadBefore=before?null:0;
+      let roadBefore=original.gasoline?.road??(before?null:0);
       if(before&&existsSync(join(study,'before',site+'.json'))){
         const previous=json(study,'before',site+'.json');
         if(previous.day!==360||previous.hash!==original.hash||!close(sold(previous),before))
@@ -80,6 +82,7 @@ export function assembleStudy(source,study){
       const c={...gas,year:entry.year,scenario:!!entry.partial,target,grouped,before,after,roadBefore,
         components,imports:sourced,metered:meters,notes:[...new Set(comments)],coverage:coverage[group]?.coverage,
         hash:run.hash,baseline:original.hash,site};
+      if(classes)c.fuels=classStudy(run,classes[group],{grouped,target});
       return c;
     });
     const totals={groupBefore:sum(sets,c=>c.before),groupAfter:sum(sets,c=>c.after),

@@ -14,6 +14,7 @@ import {readSavedWorld} from '../saved-world.mjs';
 import {applySchemeLayout} from '../scheme-optimizer.mjs';
 import {layoutCandidates} from '../auto-layout.mjs';
 import {connectAlkylation} from './c4-recovery.mjs';
+import {constrainC4Startup} from './upgrade-c4.mjs';
 
 const hours=360*24,ktHour=1000/hours;
 const sum=rows=>rows.reduce((s,r)=>s+r.tonnes,0)/1000;
@@ -245,7 +246,9 @@ export function configurePool(w,mapping,rows,imports,notes,review={}){
   return goals;
 }
 
-function fitMeters({model,net:{lines},volume},goals){
+function fitMeters(problem,goals,startup){
+  if(startup)constrainC4Startup(problem,startup);
+  const {model,net:{lines},volume}=problem;
   // Calibration meters belong to the *incoming* lines. A transfer across a
   // common header retains its original material and its source. Never insert
   // a virtual supply or turn a target into a forced product sale.
@@ -275,17 +278,29 @@ export function calibrate(input,recipe,imports){
   const goals=configurePool(w,mapping,recipe.components,imports,notes,recipe.review);
   s.calibrationNotes=notes;
   if(!goals)return input;
-  const lp=calibrateNetwork(w,{hours,maxCrudeT:s.targetCrude*1000,objective:'throughput'},p=>fitMeters(p,goals));
+  return refitPool(input,recipe,goals);
+}
+
+export function refitPool(input,recipe,goals,previous){
+  const {record,mapping,simulation:s,summary}=input,w=record.world;
+  const startup=w.calibrationVersion>=2?{previous,inferred:new Set(mapping.units
+    .filter(u=>u.inferred&&u.type==='card:3.04').map(u=>u.groupId))}:null;
+  const lp=calibrateNetwork(w,{hours,maxCrudeT:s.targetCrude*1000,objective:'throughput'},p=>fitMeters(p,goals,startup));
   if(lp.status!=='optimal'||!sum(lp.purchases))throw Error(lp.reason??'Пустой план');
   applyProductionControls(w,lp.controls,{applyBlends:true});
   if(recipe.review?.reserveOfftake)mapping.reserveOfftake=true;
-  if(mapping.reserveOfftake)reserveOfftake(w);
+  if(mapping.reserveOfftake){
+    const share=recipe.review?.reserveShare??mapping.reserveShare??.02;
+    if(!Number.isFinite(share)||share<=0||share>1)throw Error('Проверьте долю резервного отбора.');
+    if(share!==.02||mapping.reserveShare!=null)mapping.reserveShare=share;
+    reserveOfftake(w,share);
+  }
   const primary=massKt(lp.purchases,M.crude);
   Object.assign(s,{primary,inputs:recordFlows(lp.purchases),outputs:recordFlows(lp.sales),offsite:sum(lp.offsite),
     discharges:recordFlows(lp.offsite),inventory:0,converged:lp.converged,
     issues:[...new Set([...lp.warnings,...lp.groups.filter(g=>g.load<=1e-9).map(g=>g.label+' · нет загрузки в стационарном плане.')])],
     groups:lp.groups.map(({id,label,throughputT,load})=>({id,label,throughputT,load}))});
-  s.note+=' При калибровке после максимизации приёма нефти минимизированы абсолютные отклонения подачи компонентов. Итоговая отгрузка бензина не задана.';
+  if(!s.note.includes('минимизированы абсолютные отклонения подачи'))s.note+=' При калибровке после максимизации приёма нефти минимизированы абсолютные отклонения подачи компонентов. Итоговая отгрузка бензина не задана.';
   Object.assign(summary,{primary,modelFeed:sum(lp.purchases),modelProducts:sum(lp.sales)+sum(lp.offsite),modelGap:lp.residualT/1000,
     status:!lp.converged?'Проверить свойства':primary<s.targetCrude*.999?'Ограничена подача':'Сырьё принято'});
   delete w.periodLedger;
