@@ -6,6 +6,7 @@ import { designGroupSpec, isBlueprintType } from './blueprint.mjs';
 import { layoutPipes } from './pipe-routing.mjs';
 import { offsiteFrames } from './offsite-layout.mjs';
 import { relocationIssue } from './group-relocation.mjs';
+import { bindMapInput } from './map-input.mjs';
 import { createMapLayers, createDetailLayer, MapDamage } from './map-layers.mjs';
 import { createPipeFlows, markUnderpasses } from './map-flow.mjs';
 import { inheritFlowPhase } from './flow-fields.mjs';
@@ -127,7 +128,6 @@ export function createScene(canvas,world,handlers={}) {
   let cx=0, cy=0, scale=1, autoFit=true, mode='select', selected=null;
   let hover=null, lastPointer=null, press=null, pinch=null, focusId=null;
   let movingId=null;
-  const pointers = new Map();
   const miniatureSize=()=>1+clamp((.39-scale)*3,0,.44);
   const screenToWorld = (x,y) => ({x:cx+(x-width/2)/scale,y:cy+(y-height/2)/scale});
 
@@ -148,7 +148,7 @@ export function createScene(canvas,world,handlers={}) {
     }
     flowDamage.resize(width,height);overlayDamage.resize(width,height);
     sceneDirty=true;overlayDirty=true;
-    if (autoFit) frameAll(focusId);
+    if (autoFit && !press && !pinch) frameAll(focusId);
   }
 
   function frameAll(id=null) {
@@ -759,7 +759,7 @@ export function createScene(canvas,world,handlers={}) {
   function draw(interpolationSeconds=world.remainder ?? 0,presentation=world.time+interpolationSeconds) {
     updateSize();
     if(!width || !height) return false;
-    if(updateRoutes() && autoFit) frameAll(focusId);
+    if(updateRoutes() && autoFit && !press && !pinch) frameAll(focusId);
     if(!sceneDirty && cached && plantStateChanged(cached)) sceneDirty=true;
     const subtick=clamp(Number.isFinite(interpolationSeconds)?interpolationSeconds:0,0,1);
     const time=world.time+subtick;
@@ -771,26 +771,31 @@ export function createScene(canvas,world,handlers={}) {
     if(rebuilt || painted) stats.frames++;
     return rebuilt || painted;
   }
-  function mousePoint(event) {
-    const rect=canvas.getBoundingClientRect();
-    return {x:event.clientX-rect.left,y:event.clientY-rect.top};
-  }
-  function pinchStart() {
-    const [a,b]=pointers.values();
+  function beginPinch(a,b) {
     const x=(a.x+b.x)/2, y=(a.y+b.y)/2;
     pinch={anchor:screenToWorld(x,y), dist:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)), scale};
-    press=null;
+    press=null;lastPointer=null;hover=null;autoFit=false;
+    invalidate();
   }
-  canvas.style.touchAction='none';
-  canvas.addEventListener('pointerdown',e=>{
-    if (e.button!==0 && e.button!==1 && e.button!==2) return;
-    const p=mousePoint(e);
-    pointers.set(e.pointerId,p);
+  function pinchMove(a,b) {
+    if(!pinch)return;
+    scale=clamp(pinch.scale*Math.hypot(b.x-a.x,b.y-a.y)/pinch.dist,Math.min(fitScale,MIN_SCALE),MAX_SCALE);
+    cx=pinch.anchor.x-((a.x+b.x)/2-width/2)/scale;
+    cy=pinch.anchor.y-((a.y+b.y)/2-height/2)/scale;
+    invalidate();handlers.onZoom?.(scale);
+  }
+  function resumePan(p) {
+    // Anchor to the final pinch position. Lifting the remaining finger
+    // cannot select, build or relocate anything, even in construction mode.
+    pinch=null;lastPointer=p;
+    press={p,cx,cy,drag:true};
+    canvas.style.cursor='grabbing';
+  }
+  function startPress(p,button,shiftKey){
+    pinch=null;
     if(placement || movingId) invalidateOverlay();
-    canvas.setPointerCapture(e.pointerId);
-    if (pointers.size===2) {pinchStart(); return;}
-    press={p,cx,cy,drag:false,button:e.button};
-    if(e.button===0 && (mode==='move' || (mode==='select' && e.shiftKey && handlers.onMove))) {
+    press={p,cx,cy,drag:false,button};
+    if(button===0 && (mode==='move' || (mode==='select' && shiftKey && handlers.onMove))) {
       const at=screenToWorld(p.x,p.y);
       const group=movingId?world.groups.find(g=>g.id===movingId):lotAt(at);
       if(group){
@@ -799,18 +804,10 @@ export function createScene(canvas,world,handlers={}) {
         lastPointer=p;
       }
     }
-  });
-  canvas.addEventListener('pointermove',e=>{
-    const p=mousePoint(e);lastPointer=p;
+  }
+  function movePointer(p) {
+    lastPointer=p;
     if(placement) invalidateOverlay();
-    if (pointers.has(e.pointerId)) pointers.set(e.pointerId,p);
-    if (pinch && pointers.size>=2) {
-      const [a,b]=pointers.values();
-      scale=clamp(pinch.scale*Math.hypot(b.x-a.x,b.y-a.y)/pinch.dist,Math.min(fitScale,MIN_SCALE),MAX_SCALE);
-      cx=pinch.anchor.x-((a.x+b.x)/2-width/2)/scale;
-      cy=pinch.anchor.y-((a.y+b.y)/2-height/2)/scale;
-      autoFit=false;invalidate();handlers.onZoom?.(scale); return;
-    }
     if (press) {
       const dx=p.x-press.p.x,dy=p.y-press.p.y;
       if (Math.hypot(dx,dy)>4) press.drag=true;
@@ -833,19 +830,20 @@ export function createScene(canvas,world,handlers={}) {
       hover=next;
       canvas.style.cursor=mode==='move'?(next.group?'move':'grab'):mode==='pan'?'grab':mode==='select'?(hover.node || hover.edge || hover.group?'pointer':'grab'):'crosshair';
     }
-  });
-  function release(e,fire) {
-    if (!pointers.has(e.pointerId)) return;
-    pointers.delete(e.pointerId);
-    if(placement) invalidateOverlay();
-    if (pinch) {
-      if (pointers.size<2) pinch=null;
-      lastPointer=null;invalidateOverlay();
-      press=null; return;
-    }
+  }
+  function cancelPress() {
+    press=null;pinch=null;lastPointer=null;hover=null;
+    canvas.style.cursor=mode==='select'||mode==='pan'?'grab':mode==='move'?'move':'crosshair';
+    invalidate();
+  }
+  function release(p) {
+    if(!press){cancelPress();return;}
+    if(placement)invalidateOverlay();
+    // Some browsers coalesce a short drag into a down/up pair.
+    if(!press.drag && Math.hypot(p.x-press.p.x,p.y-press.p.y)>4)movePointer(p);
     if(press?.move){
       const {move,drag}=press;
-      const target=fire && moveTarget(mousePoint(e));
+      const target=moveTarget(p);
       press=null;lastPointer=null;hover=null;
       canvas.style.cursor=mode==='move'?'move':'grab';
       invalidate();
@@ -857,34 +855,33 @@ export function createScene(canvas,world,handlers={}) {
       else handlers.onMove?.(move.id,target.x,target.y);
       return;
     }
-    const click=fire && press && !press.drag && press.button===0 && mode!=='pan';
+    const click=!press.drag && press.button===0 && mode!=='pan';
     press=null;
     canvas.style.cursor=mode==='select' || mode==='pan'?'grab':'crosshair';
     if (!click || mode==='move') return;
-    const p=mousePoint(e), w=screenToWorld(p.x,p.y), hit=pick(w);
+    const w=screenToWorld(p.x,p.y), hit=pick(w);
     if (placement) handlers.onGround?.(w.x,w.y);
     else if (hit.node!==undefined) handlers.onNode?.(hit.node);
     else if (hit.edge!==undefined && !TYPES[mode] && mode!=='build') handlers.onEdge?.(hit.edge);
     else if (hit.group!==undefined) handlers.onGroup?.(hit.group);
     else handlers.onGround?.(w.x,w.y);
   }
-  canvas.addEventListener('pointerup',e=>release(e,true));
-  canvas.addEventListener('pointercancel',e=>release(e,false));
-  canvas.addEventListener('lostpointercapture',e=>release(e,false));
-  canvas.addEventListener('pointerleave',()=>{lastPointer=null;if(hover || placement)invalidate();hover=null;});
-  canvas.addEventListener('dblclick',e=>{
-    if(mode!=='select') return;
-    const p=mousePoint(e),hit=pick(screenToWorld(p.x,p.y));
-    if (hit.node!==undefined) focus(hit.node);
-    else if (hit.group!==undefined) focus(hit.group);
-    else if (hit.edge!==undefined) focus(hit.edge);
+  const resetInput=bindMapInput(canvas,{
+    start:startPress,move:movePointer,end:release,cancel:cancelPress,
+    beginPinch,pinch:pinchMove,resumePan,
+    leave(){lastPointer=null;if(hover || placement)invalidate();hover=null;},
+    doubleClick(p){
+      if(mode!=='select')return;
+      const hit=pick(screenToWorld(p.x,p.y));
+      if(hit.node!==undefined)focus(hit.node);
+      else if(hit.group!==undefined)focus(hit.group);
+      else if(hit.edge!==undefined)focus(hit.edge);
+    },
+    wheel(p,e){
+      const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?height:1);
+      zoom(Math.exp(-clamp(delta,-200,200)*.0025),p.x,p.y);
+    }
   });
-  canvas.addEventListener('contextmenu',e=>e.preventDefault());
-  canvas.addEventListener('wheel',e=>{
-    e.preventDefault();
-    const p=mousePoint(e),delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?height:1);
-    zoom(Math.exp(-clamp(delta,-200,200)*.0025),p.x,p.y);
-  },{passive:false});
 
   function onResize() {sizeDirty=true;invalidate();}
   const resizeObserver=typeof ResizeObserver==='function' ? new ResizeObserver(onResize) : null;
@@ -909,8 +906,8 @@ export function createScene(canvas,world,handlers={}) {
       cached=null;lastDrawTime=-1;lastPresentation=-1;invalidate();
     },
     setWorld(nextWorld) {
-      world=nextWorld;selected=null;hover=null;press=null;pinch=null;lastPointer=null;
-      pointers.clear();placement=null;placementSprites=[];mode='select';movingId=null;canvas.style.cursor='grab';
+      resetInput();world=nextWorld;selected=null;
+      placement=null;placementSprites=[];mode='select';movingId=null;canvas.style.cursor='grab';
       cached=null;lastDrawTime=-1;lastPresentation=-1;focus(null);
     },
     zoomBy(factor) {if (factor>0) zoom(factor);},
