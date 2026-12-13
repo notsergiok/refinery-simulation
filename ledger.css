@@ -316,3 +316,21 @@
   .working-ledger .pool-choices button{padding:8px 9px}
   .working-ledger .product-pools h4,.working-ledger .pool-checks{margin-inline:10px}
 }
+
+/* Site metrics remain visible while the operator browses other statements. */
+.working-ledger .site-overview{margin-bottom:14px}
+.site-overview>summary{padding:11px 17px;gap:10px}
+.site-overview>summary:hover{background:var(--book-pane)}
+.site-overview>summary>span{flex:1;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:8px;align-items:center;color:var(--book-muted);font-size:11px}
+.site-overview>summary strong{display:block;font-size:15px;color:var(--book-text);font-weight:600;overflow-wrap:anywhere}
+.site-overview>summary>span>span:last-child{color:var(--book-cyan);font-size:12px}
+.working-ledger .site-overview [data-attention] strong,.working-ledger .site-overview .site-issues{color:#ffbf82}
+.working-ledger .site-overview p{margin:8px 17px 13px;color:var(--book-muted);font-size:12px;overflow-wrap:anywhere}
+.working-ledger .site-overview h4{margin:10px 17px 4px;font-weight:600;font-size:13px}
+.working-ledger .site-overview .period-table tbody tr[data-variance]>th{color:#ffbf82}
+@media(max-width:880px){
+  .site-overview>summary>span{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .site-overview>summary>span>span:last-child{grid-column:1/-1}
+  .site-overview>summary{padding:9px}
+  .working-ledger .site-overview :is(p,h4){margin-inline:10px}
+}

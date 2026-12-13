@@ -5,10 +5,11 @@ from profile_login import sign_in, saved
 
 
 def verify(browser, url):
-    errors = []
+    errors, binaries = [], []
     context = browser.new_context(viewport={'width':1366,'height':860})
     page = context.new_page()
     page.on('pageerror',lambda exc:errors.append(str(exc)))
+    page.on('request', lambda r:binaries.append(r.url) if r.url.split('?')[0].endswith('.bin') else None)
     page.goto(url)
     click = page.click
     assert not page.locator('#plant').is_visible()
@@ -17,10 +18,22 @@ def verify(browser, url):
     click('#login-form button')
     expect(page.locator('#login-error')).not_to_be_empty()
     assert not page.locator('#plant').is_visible()
+    catalogue = None
     for user in ('test1','tes2','test3','test4','test5'):
         sign_in(page,user)
         assert page.inner_text('#account-name')==user
+        tools = page.locator('.nav-tab, #arrange-layout, #arrange-offsites')
+        assert all(tools.nth(i).is_visible() for i in range(tools.count()))
         click('#workspace-menu')
+        choices = page.locator('#reference-list .site-choice')
+        expect(choices).to_have_count(2)
+        current = (tools.evaluate_all('(nodes) => nodes.map(n => n.id)'),
+                   choices.evaluate_all('(nodes) => nodes.map(n => n.value)'))
+        if catalogue is None:
+            catalogue = current
+        assert current == catalogue, (user, current)
+        assert {'balance-tab','sankey-tab','open-hookup','open-advisor','arrange-layout',
+                'arrange-offsites','production-tab','prices-tab','open-investment','open-blends'} <= set(current[0])
         assert 'Тестовая площадка 321' not in page.inner_text('#site-list')
         if user=='test1':
             click('#site-create')
@@ -57,6 +70,7 @@ def verify(browser, url):
     else:
         assert not page.evaluate("""Object.keys(localStorage).some(k=>k.includes('fraktsiya.user.') && localStorage[k].includes('"world":'))""")
     assert not errors, errors
+    assert not binaries, binaries
     print('Verified project contents, profile separation and reload',flush=True)
 
 

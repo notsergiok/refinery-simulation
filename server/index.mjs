@@ -4,9 +4,6 @@ import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {validID} from '../site-directory.mjs';
-import {profiles} from '../local-profiles.mjs';
-import {unlock} from '../project-vault.mjs';
-import {unpackCollection} from '../protected-sites.mjs';
 import {authentication,readAccounts} from './accounts.mjs';
 import {openProjects} from './projects.mjs';
 
@@ -53,7 +50,7 @@ function pages(html){
 
 const messages={
   400:'Некорректные данные.',401:'Необходимо войти.',403:'Недопустимый источник запроса.',
-  404:'Адрес не найден.',409:'Площадки больше нет в каталоге.',413:'Слишком большой запрос.',
+  404:'Адрес не найден.',409:'Список площадок изменился.',413:'Слишком большой запрос.',
   415:'Требуется JSON.',429:'Слишком много попыток.',500:'Внутренняя ошибка сервера.'
 };
 function reply(res,status,data){
@@ -79,28 +76,10 @@ function object(body){
   return value;
 }
 
-async function localCollection(user,password){
-  const file=profiles[user]?.collection;
-  if(!file)return;
-  const session=await unlock(user,password);
-  return unpackCollection(session,readFileSync(new URL('../dist/'+file,import.meta.url)));
-}
-
-export function createRefineryServer({html,filename,accounts,origin,now=Date.now,loadCollection}){
+export function createRefineryServer({html,filename,accounts,origin,now=Date.now}){
   const view=pages(html);
   const auth=authentication(accounts,!!origin,now);
   const store=openProjects(filename);
-  const collections=new Map();
-  // This prefix cannot be a login. Switching the demo to a custom accounts
-  // file with the same username must not expose the demo owner's saved edits.
-  const ownerOf=user=>collections.has(user)?'@collection/'+user:user;
-  async function prepare(user,password){
-    if(!loadCollection||collections.has(user))return;
-    const rows=await loadCollection(user,password);
-    if(!rows?.length)return;
-    store.seed('@collection/'+user,rows.map(row=>row.site));
-    collections.set(user,new Map(rows.map(row=>[row.site.id,row])));
-  }
   async function handle(req,res){
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','private, no-store');
@@ -126,8 +105,6 @@ export function createRefineryServer({html,filename,accounts,origin,now=Date.now
       const input=object(await readBody(req,4096));
       const code=await auth.login(req,res,input);
       if(code!==200)throw code;
-      try{await prepare(input.user,input.password);}
-      catch{res.removeHeader('Set-Cookie');throw 500;}
       return reply(res,200,JSON.stringify({user:input.user}));
     }
     if(!path.startsWith('/api/'))throw 404;
@@ -137,33 +114,21 @@ export function createRefineryServer({html,filename,accounts,origin,now=Date.now
     if(path==='/api/logout'&&method==='POST'){
       auth.logout(req,res);req.resume();return reply(res,200);
     }
-    const owner=ownerOf(user),collection=collections.get(user);
-    if(method==='GET'&&path.startsWith('/api/reviews/')){
-      const id=path.slice('/api/reviews/'.length);
-      const row=collection?.get(id);
-      if(!row||!store.has(owner,id))throw 404;
-      const detail=await row.detail();
-      if(auth.user(req)!==user)throw 401;
-      return reply(res,200,JSON.stringify(detail));
-    }
     const prefix='/api/projects',id=path.slice(prefix.length+1);
     const directory=path===prefix;
     if(!directory&&(!path.startsWith(prefix+'/')||id.length>128||!validID(id)))throw 404;
     if(method==='GET'){
-      if(!directory)return reply(res,200,store.read(owner,id,collection?.get(id)));
-      const data=store.list(owner);
-      if(collection)data.reviews=data.directory.filter(s=>collection.has(s.id)&&store.has(owner,s.id))
-        .map(({id,label})=>({id,label,summary:collection.get(id).summary}));
-      return reply(res,200,JSON.stringify(data));
+      return reply(res,200,directory?JSON.stringify(store.list(user)):store.read(user,id));
     }
     if(method==='PUT'){
-      const body=await readBody(req,directory?256*1024:64*1024*1024);
+      const body=await readBody(req,directory?512*1024:64*1024*1024);
       if(auth.user(req)!==user)throw 401;
-      const code=directory?store.update(owner,object(body).directory):store.save(owner,id,body);
+      const input=directory?object(body):null;
+      const code=directory?store.update(user,input.directory,input.previous):store.save(user,id,body);
       return reply(res,code);
     }
     if(!directory&&method==='DELETE'){
-      store.erase(owner,id);req.resume();return reply(res,200);
+      store.erase(user,id);req.resume();return reply(res,200);
     }
     throw 404;
   }
@@ -194,7 +159,6 @@ if(import.meta.main){
   const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
   mkdirSync(data,{recursive:true,mode:0o700});
   const filename=join(data,'projects.sqlite');
-  const server=createRefineryServer({html,filename,accounts,origin:REFINERY_ORIGIN,
-    loadCollection:REFINERY_USERS_FILE?undefined:localCollection});
+  const server=createRefineryServer({html,filename,accounts,origin:REFINERY_ORIGIN});
   server.listen(Number(PORT),'127.0.0.1',()=>console.log('Фракция · http://127.0.0.1:'+server.address().port+'/'));
 }

@@ -5,11 +5,15 @@ import {applyHookup,planHookup} from './hookup-plan.mjs';
 import {annualProgram,productionJob,checkProgram,acceptProgram,undoProgram} from './production-job.mjs';
 import {productionUnits,crudeT,programOptions,applyRecipe,searchProgram} from './production-options.mjs';
 import {programForm} from './production-form.mjs';
+import {comparison} from './production-tables.mjs';
 import {purchasePrice,setProjectPrices} from './project-prices.mjs';
 import {M} from './scenario-data.mjs';
+import {periodReport} from './game-ledger.mjs';
 import {supplyQuality} from './game-transport.mjs';
 import {crudeAssays} from './model/assays.mjs';
 import {snapshotProductionControls} from './production-controls.mjs';
+import {createReferenceWorld} from './reference-refinery.mjs';
+import {continuousNetwork} from './production-network.mjs';
 
 function site(){
   const w=createEmptyWorld();
@@ -76,6 +80,15 @@ test('physical verification, apply, release of old automatic limits, JSON undo a
   assert.equal(actual.mass.state,'closed');
   const shown=annualProgram({...w,...verified.world},choice.result.groups);
   assert.equal(shown.money.operatingResult,actual.money.operatingResult);
+  const unit=choice.result.groups[0],node=unit.nodeIds[0];
+  const basis=[unit,{...unit,id:node}];
+  // A compact worker response does not contain the design's groups.
+  const compact=annualProgram(verified.world,basis);
+  for(const [row,scope] of [[compact.groups[0],'group:'+unit.id],[compact.groups[1],'process:'+node]]){
+    const expected=periodReport(verified.world,'year',0,scope).materials.find(x=>x.material===unit.primary).consumed;
+    assert.ok(expected>0);
+    assert.equal(row.throughputT,expected);
+  }
   // The cold train has to fill its lines. This is an annual ceiling.
   assert.equal(crudeT(choice.result.purchases),2300000);
   assert.ok(crudeT(actual.purchases)<=2300000.001&&crudeT(actual.purchases)>2299900);
@@ -92,4 +105,60 @@ test('physical verification, apply, release of old automatic limits, JSON undo a
   assert.deepEqual(snapshotProductionControls(reload),snapshotProductionControls(before));
   assert.equal(reload.productionUndo,undefined);
   assert.equal(reload.programLimits,undefined);
+});
+
+test('a fixed-reference train has load limits without adding fictitious severity modes',()=>{
+  const w=createEmptyWorld(),id='Train-1';
+  w.groups=[{id,label:'Производство полимеров',type:'train:polymer',sizing:{capacityTph:25}}];
+  w.nodes=[{id:'rx',groupId:id,type:'train:polymer',key:'reactor',nominalRate:25/3600,
+    recipe:{inputs:[[M.hydrogen,.01],[M.lpg,1]],primaryIndex:M.lpg,outputs:[[M.fuelGas,1.01]]}}];
+  const units=productionUnits(w);
+  assert.equal(units.length,1);
+  assert.equal(units[0].primary,M.lpg);
+  assert.equal(units[0].capacityT,25*8640);
+  assert.equal(units[0].mode,'fixed');
+  const html=programForm(w,units);
+  assert.ok(html.includes('pg-loads-Train-1-max'));
+  assert.match(html,/Фиксированный режим/);
+  assert.doesNotMatch(html,/Режим Производство полимеров|id="pg-search"/);
+  const options=programOptions(w,{loads:{[id]:{min:.6,max:.9}},modes:{[id]:'high'}});
+  assert.deepEqual(options.loads[id],{min:.6,max:.9});
+  assert.deepEqual(options.modes,{});
+  const fake=()=>({status:'optimal',money:{operatingResult:123},sales:[],purchases:[]});
+  const search=result(searchProgram(w,options,fake));
+  assert.equal(search.tested,1);
+  assert.deepEqual(search.choices[0].recipe.modes,{});
+});
+
+test('annual quality comparison combines monthly lots by terminal and grade without inventing sulfur',()=>{
+  const common={terminalId:'A',terminal:'Парк А',material:M.gasoline,channel:'АИ-95-К5',marketId:'roadGasoline'};
+  const sales=[
+    {...common,tonnes:10,revenue:300,quality:{productGrade:'ai95',sulfurMgKg:5}},
+    {...common,tonnes:30,revenue:1200,quality:{productGrade:'ai95',sulfurWtPct:.0009}},
+    {...common,tonnes:1,revenue:55,quality:{productGrade:'ai98',sulfurMgKg:2}},
+    {...common,terminalId:'B',terminal:'Парк Б',tonnes:1,revenue:55,quality:{productGrade:'ai95',sulfurWtPct:null}}
+  ];
+  const html=comparison({sales},null,null,'quality',[]);
+  assert.equal(html.split('<tbody>')[1].match(/<tr>/g).length,3);
+  assert.ok(html.includes('<td>40</td><td>8</td><td>38</td>'));
+  assert.ok(html.includes('<td>1</td><td>—</td><td>55</td>'));
+  assert.ok(html.includes('Парк Б'));
+});
+
+test('grid refinery verifies, applies and releases a binding crude purchase limit with parallel feeds',()=>{
+  const w=createReferenceWorld('grid'),limit=27e6;
+  const options=programOptions(w,{purchases:{[M.crude]:{maxT:limit}}});
+  const choice=solve(w,options).choices[0];
+  assert.ok(choice);
+  const {actual,issues}=result(productionJob(w,{stage:'verify',options,choice}));
+  assert.deepEqual(issues,[]);
+  assert.ok(Math.abs(crudeT(actual.purchases)-limit)<.001);
+  assert.ok(actual.groups.every(g=>g.load>0));
+  assert.ok(actual.heat);
+  acceptProgram(w,choice,options,actual);
+  const applied=continuousNetwork(w).programme;
+  assert.ok(Math.abs(crudeT(applied.purchases)-limit)<.001);
+  assert.ok(applied.maxResidualT<.001);
+  undoProgram(w);
+  assert.ok(Math.abs(crudeT(continuousNetwork(w).programme.purchases)-30e6)<.001);
 });

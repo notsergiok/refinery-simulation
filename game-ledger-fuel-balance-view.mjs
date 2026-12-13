@@ -4,8 +4,9 @@ import {defaultLHV} from './model/energy-properties.mjs';
 
 const poolLabel=m=>m===M.atmosphericResidue?'Мазут · атмосферный остаток':MATERIALS[m];
 const nonzero=x=>x>1e-8;
-const modeLabels={gas:'Газ и покупная энергия',own:'Своё топливо для печей',chp:'ТЭЦ и котёл',mixed:'Несколько режимов'};
+const modeLabels={gas:'Газ и покупная энергия',own:'Своё топливо для печей',chp:'ТЭЦ и котёл',mixed:'Несколько режимов',metered:'По счётчикам энергоузла'};
 const modeNotes={
+  metered:'Тепло печей, пар и собственная электроэнергия учтены по показаниям энергоузла. Сырьё паровой конверсии показано отдельно. В расходы на топливо входит только сожжённая часть возвратного газа.',
   gas:'Печи используют в первую очередь заводской газ, затем покупной метан. Потребность во внешнем паре и электроэнергии сохраняется.',
   own:'Печи используют сначала заводской газ, затем СУГ и жидкие остатки. Нехватку топлива покрывает покупной метан. Недостающие пар и электроэнергию завод закупает.',
   chp:'Печи, ТЭЦ и котёл используют сначала заводской газ, затем СУГ и остаточное топливо. Оставшуюся потребность покрывает закупка метана.',
@@ -19,27 +20,31 @@ const dutyRows=[
   ['Собственная выработка, МВт·ч','generatedMWh']
 ];
 
-// Only the additional, site-wide burners appear in the combustion account.
-// Explicit process fuels and coke join them in the overall fuel account.
+// The extra combustion account exists only for battery-limit dispatch.
+// A physical energy train uses the measured process fuel rows instead.
 function attachCombustion(panel,{el,table,replaceRows,unit,note}){
   const cards=el('div'),grid=el('div'),fuel=el('section'),source=el('section');
+  const metered=el('section'),extra=el('div');
   cards.className='fuel-cases fuel-actual';grid.className='fuel-grid';
   fuel.append(el('h4','Топливные затраты и потери НПЗ'));
   source.append(el('h4','Дополнительное топливо по источникам'));
-  grid.append(fuel,source);
-  panel.append(cards,note('Доли рассчитаны от массы принятой нефти. В расход НПЗ входят топливо установок, выжиг кокса, дополнительное топливо и учтённые потери.'),grid);
+  metered.append(el('h4','Сжигание топлива по установкам'));
+  grid.append(fuel,source,metered);
+  panel.append(cards,note('Доли рассчитаны от массы принятой нефти. В расход НПЗ входят топливо установок, выжиг кокса, дополнительное топливо и учтённые потери.'),grid,extra);
   const breakdown=table(fuel,'fuel-actual','Топливо и потери НПЗ',['Статья','Масса, т']);
+  const burners=table(metered,'fuel-burners','Расход по счётчикам установок',['Топливо','Установка','Масса, т','Энергия по НТС, МВт·ч']);
+  metered.append(note('Сырьё для производства водорода в расход топлива не входит. Газ после выделения водорода учитывается при сжигании на энергоузле.'));
   const sources=table(source,'fuel-sources','Топливо по источникам',['Топливо','Источник','Масса, т','Энергия по НТС, МВт·ч']);
   const supplies=table(source,'fuel-supplies','Изменение закупок для энергоснабжения',['Закупки','Изменение, т','Цена, ₽/т','Изменение, ₽']);
   source.append(note('Затраты на дутьё оценены по тарифу подачи технологического воздуха. Тариф можно изменить в разделе «Макропараметры».'));
-  panel.append(el('h4','Дополнительное топливо по потребителям'));
-  const loads=table(panel,'fuel-consumers','Баланс сжигания по НТС, МВт·ч',
+  extra.append(el('h4','Дополнительное топливо по потребителям'));
+  const loads=table(extra,'fuel-consumers','Баланс сжигания по НТС, МВт·ч',
     ['Потребитель','Топливо, МВт·ч','На печи, МВт·ч','Электроэнергия, МВт·ч','Тепло пара, МВт·ч','Потери генерации, МВт·ч']);
   const balance=note('');
-  panel.append(balance);
+  extra.append(balance);
   const exhaust=el('details');
   exhaust.append(el('summary','Воздух и выбросы при сжигании дополнительного топлива'));
-  panel.append(exhaust);
+  extra.append(exhaust);
   const gases=table(exhaust,'fuel-combustion','Баланс массы дополнительного сжигания',['Материал','Вход, т','Выход, т']);
   const emissions=note('');
   exhaust.append(emissions,note('CO₂ и SO₂ входят в массу дымовых газов. Для полного сгорания приняты расчётные доли углерода, избыток воздуха 10 % для газов и СУГ и 15 % для жидкого топлива. Улавливание SO₂ не учитывается.'));
@@ -52,20 +57,31 @@ function attachCombustion(panel,{el,table,replaceRows,unit,note}){
     panel.hidden=!r.actual;
     if(!r.actual){delete panel.dataset.fuelMode;return;}
     const {mode,totals:t,withdrawals,consumers,purchases,replacements}=r.actual;
-    const methaneMWh=t.methaneT*defaultLHV.methane/3.6;
+    const direct=mode==='metered';
+    metered.hidden=!direct;
+    source.hidden=extra.hidden=direct;
+    const methaneMWh=(t.methaneT??0)*defaultLHV.methane/3.6;
     panel.dataset.fuelMode=mode;
     cards.replaceChildren(
       metric('Своё топливо и потери',unit(t.ownFuelLossPct,'%'),unit(t.ownFuelLossT,'т')+' · принято '+unit(r.crudeT,'т нефти')),
       metric('Всё топливо и потери',unit(t.grossFuelLossPct,'%'),unit(t.grossFuelLossT,'т с учётом внешнего топлива')),
-      metric('Дополнительный метан',unit(t.methaneT,'т'),unit(methaneMWh,'МВт·ч по НТС')));
+      direct?metric('Сырьё на водород',unit(r.h2.methaneT+r.h2.fuelGasT+r.h2.lpgT,'т'),'Газ и СУГ без учёта пара'):
+        metric('Дополнительный метан',unit(t.methaneT,'т'),unit(methaneMWh,'МВт·ч по НТС')));
     const mass=(label,value,total=false)=>({attrs:total?{fuelTotal:''}:{},cells:[label,unit(value)]});
     replaceRows(breakdown,[
       mass('Своё топливо в рецептурах',r.explicitOwnT),mass('Кокс на регенерацию и нагрев',r.burnedCokeT),
-      mass('Из отвода на топливо',t.offsiteUsedT),mass('Из продаж на топливо',t.divertedT),
+      ...(direct?[]:[mass('Из отвода на топливо',t.offsiteUsedT),mass('Из продаж на топливо',t.divertedT)]),
       mass('Учтённые потери',r.lossT),mass('Своё топливо и потери',t.ownFuelLossT,true),
       mass('Покупное и прочее топливо в рецептурах',r.explicitT-r.explicitOwnT),
-      mass('Дополнительный метан',t.methaneT),mass('Всего с внешним топливом',t.grossFuelLossT,true)
+      ...(direct?[]:[mass('Дополнительный метан',t.methaneT)]),mass('Всего с внешним топливом',t.grossFuelLossT,true)
     ]);
+    if(direct){
+      const rows=r.explicitRows.map(x=>({attrs:{material:x.material},tip:x.label,
+        cells:[poolLabel(x.material),x.id,unit(x.fuelT),unit(x.energyMWh)]}));
+      rows.push({attrs:{fuelTotal:''},cells:['Итого','',unit(r.explicitT),unit(r.explicitMWh)]});
+      replaceRows(burners,rows);
+      return;
+    }
     const mwh=x=>unit(x/1000);
     const rows=withdrawals.map(x=>({attrs:{material:x.material},tip:x.terminal,cells:[poolLabel(x.material),
       x.from==='sale'?['Продажа',x.terminalId].filter(Boolean).join(' · '):'Отвод',unit(x.tonnes),mwh(x.energyKWh)]}));
@@ -131,17 +147,17 @@ export function attachFuelBalance(parent,{el,table,replaceRows,unit}){
   const hydrogen=part('Производство водорода и горелки');
   const h2=table(hydrogen,'fuel-hydrogen','Водород и топливо риформера',['Назначение','Масса, т']);
   const produced=table(hydrogen,'fuel-h2-sources','Источники собственного водорода',['Установка','Водород, т']);
-  hydrogen.append(note('Технологический метан превращается в водород и CO₂. Подача метана в горелки учитывается в составе топливного газа. Показания на входе могут отличаться от расхода за период из-за изменения запасов.'));
+  hydrogen.append(note('Сырьё паровой конверсии и газ для горелок учитываются отдельно. Показания на входе могут отличаться от расхода за период из-за изменения запасов.'));
   const power=part('Печи, пар и когенерация');
   const heat=table(power,'fuel-duty','Мощности и расход тепла по схеме',['Показатель','По схеме']);
   const plants=table(power,'fuel-generation','Выработка и топливо генерации',
-    ['Установка','Топливо','Расход, т','В т. ч. подача метана, т','Пар, т','Электроэнергия, МВт·ч']);
+    ['Установка','Топливо','Расход, т','В т. ч. подача метана, т','Пар, т','Тепло печей, МВт·ч','Электроэнергия, МВт·ч']);
   const loads=table(power,'fuel-processes','Топливо по установкам по низшей теплоте сгорания',
     ['Установка','Доп. нагрев, МВт·ч','В рецептуре, МВт·ч','Электропотребление, МВт·ч']);
   power.append(note('В рецептурах учтено горение материальных потоков на производстве водорода, ТЭЦ и ПГУ. В дополнительной нагрузке печей уже вычтены рекуперация и использованное тепло явного топлива.'));
   const method=part('Допущения расчёта');
   method.append(
-    note('Низшая теплота сгорания в ГДж/т принята равной 47 для заводского газа, 50 для дополнительного метана, 46 для СУГ и 40 для жидкого остаточного топлива. Состав и пригодность конкретной партии для горелок требуют подтверждения.'),
+    note('Низшая теплота сгорания в ГДж/т принята равной 47 для заводского газа, 50 для метана, 46 для СУГ, 16 для хвостового газа УПВ и 40 для жидкого остаточного топлива. Состав и пригодность конкретной партии для горелок требуют подтверждения.'),
     note('Для замещения внешних поставок приняты электрический КПД ТЭЦ 35 %, доля полезного тепла 40 %, КПД котла 90 % и потребность в тепле 0,75 МВт·ч/т пара. Мазутный эквивалент дефицита показывает, сколько топлива с НТС 40 ГДж/т потребуется дополнительно. Этот объём не учтён в расходе. Тепло ТЭЦ уменьшает нагрузку котла. Скорость отбора, фактические ограничения горелок и график нагрузки не проверяются.'),
     note('В смешанных потоках собственная доля оценивается по доле выпуска за период. Покупки и начальные остатки исключены из собственного ресурса. Технологические потери учитываются по отдельному потоку потерь. Вода, воздух и полная масса дымовых газов в них не входят. При дефиците показана только покрытая часть потребности.'));
   const operation=note('');method.prepend(operation);
@@ -168,7 +184,10 @@ export function attachFuelBalance(parent,{el,table,replaceRows,unit}){
     missing.hidden=!!r;body.hidden=!r;
     if(!r)return;
     const mode=r.actual?.mode??'legacy';
-    if(previousMode!==mode)alternatives.open=mode==='legacy';
+    if(previousMode!==mode){
+      alternatives.open=mode==='legacy';
+      hydrogen.open=power.open=mode==='metered';
+    }
     previousMode=mode;
     updateCombustion(r);
     operation.hidden=!r.actual;
@@ -215,14 +234,26 @@ export function attachFuelBalance(parent,{el,table,replaceRows,unit}){
       ['В том числе пусковая закупка',lots.reduce((s,x)=>s+(x.material===M.hydrogen?x.tonnes:0),0)],
       ['Водород собственной выработки',h.producedT],
       ['Водород на процессы',h.consumedT],['Природный газ на входе НПЗ',r.gasReceivedT],
-      ['Метан на паровую конверсию',h.methaneT],['Топливный газ на горелки паровой конверсии',h.steamReformerFuelT],
+      ['Метан на паровую конверсию',h.methaneT],
+      ...[
+        ['Сухой газ на паровую конверсию',h.fuelGasT],['СУГ на паровую конверсию',h.lpgT],
+        ['Пар на конверсию',h.steamT],['Водород с паровой конверсии',h.steamReformerH2T],
+        ['Хвостовой газ после выделения водорода',h.tailGasT]
+      ].filter(([,t])=>nonzero(t)),
+      ['Топливный газ на горелки паровой конверсии',h.steamReformerFuelT],
       ['В том числе поступило метана на горелки',h.methaneToBurnersT]
     ].map(([name,t])=>({cells:[name,unit(t)]})));
     replaceRows(produced,h.bySource.map(x=>({cells:[x.label+' · '+x.id,unit(x.hydrogenT)]})),
       'В этом периоде установки водород не выдавали.');
-    replaceRows(heat,dutyRows.map(([name,k])=>({cells:[name,unit(r[k])]})));
-    replaceRows(plants,r.generation.map(x=>({cells:[x.label+' · '+x.id,poolLabel(x.material),unit(x.fuelT),
-      unit(x.methaneToBurnersT),unit(x.steamT),unit(x.generatedMWh)]})),
+    const duties=dutyRows.map(([name,k])=>({cells:[name,unit(r[k])]}));
+    if(mode==='metered'){
+      duties[0].cells[0]='Дополнительная потребность печей, МВт·ч';
+      duties.push({cells:['Потребление из сети, МВт·ч',unit(r.gridMWh)]});
+    }
+    replaceRows(heat,duties);
+    replaceRows(plants,r.generation.map(x=>({cells:[x.label+' · '+x.id,
+      x.fuels.map(f=>poolLabel(f.material)).join(' · ')||poolLabel(x.material)||'—',unit(x.fuelT),
+      unit(x.methaneToBurnersT),unit(x.steamT),unit(x.heatingMWh),unit(x.generatedMWh)]})),
       'В схеме нет отдельных установок ТЭЦ и ПГУ.');
     const totals=new Map();
     for(const m of ledger.energy.meters??[]){
@@ -240,7 +271,7 @@ export function attachFuelBalance(parent,{el,table,replaceRows,unit}){
   return (report,source,local)=>{
     parent.hidden=local;
     ledger=local?null:report;world=source;
-    const mode=ledger?.gate?.utilities?.mode;
+    const mode=ledger?.gate?.utilities?.mode??(source.groups.some(g=>g.type==='train:utilities')?'metered':null);
     hint.textContent=modeLabels[mode]??'';
     draw();
   };

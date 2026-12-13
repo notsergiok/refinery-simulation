@@ -8,7 +8,7 @@ const total=record=>Object.values(record).reduce((a,b)=>a+b,0);
 test('engineering index reproduces the source apparatus and offsite interfaces for every quantitative process',()=>{
   assert.equal(Object.keys(processes).length,63);
   assert.equal(Object.keys(offsites).length,114);
-  assert.equal(Object.keys(materials).length,118);
+  assert.equal(Object.keys(materials).length,128);
   for(const [id,p] of Object.entries(processes)){
     const card=cards.find(c=>c.id===p.cardId);
     assert.deepEqual(p.equipment.map(e=>e.id),card.apparatus.map(e=>e.id));

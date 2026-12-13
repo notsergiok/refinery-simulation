@@ -12,12 +12,32 @@ def check(page, url):
     sign_in(page)
     loc=page.locator
     page.set_default_timeout(45000)
+    expect(loc('#map-run-state')).to_have_attribute('data-state','ready',timeout=180000)
+    page.click('[data-horizon="year"]')
+
+    def quantity(label):
+        return float(''.join(label.split()).replace(',', '.').split('т')[0])
+
+    annual = {k:quantity(loc('#total-'+k).inner_text()) for k in ['receipt','sales','offsite']}
     page.click('#sankey-tab')
     expect(loc('.sk-svg')).to_be_visible(timeout=180000)
     expect(loc('[data-sk-check]')).to_have_attribute('data-state','closed')
-    assert '5 400,0' in loc('.sk-measures').inner_text().replace('\xa0',' ')
-    expect(loc('.sk-ribbon')).to_have_count(41)
-    expect(loc('.sk-node')).to_have_count(24)
+    def amount(selector):
+        text = selector.text_content()
+        return quantity(text)*(1000 if 'тыс.' in text else 1)
+
+    def check_total(key, index):
+        assert abs(annual[key]-amount(loc('.sk-measures dd').nth(index)))<50.1, key
+
+    # The petroleum total includes the new methane purchase. Only the
+    # original intake and its two lines should match the crude indicator.
+    crude=amount(loc('.sk-node:has(.sk-unit:text-is("Нефть")) .sk-value'))*1000
+    makeup=amount(loc('.sk-node:has(.sk-unit:text-is("Природный газ")) .sk-value'))*1000
+    assert abs(annual['receipt']-crude)<50.1 and makeup>0
+    assert abs(crude+makeup-amount(loc('.sk-measures dd').first))<150
+    expect(loc('.sk-ribbon')).to_have_count(43)
+    expect(loc('.sk-node')).to_have_count(26)
+    expect(loc('.sk-unit:text-is("Топливо и энергия")')).to_have_count(1)
     def check_fit():
         page.wait_for_timeout(150)
         issues=page.evaluate("""()=>{
@@ -59,7 +79,7 @@ def check(page, url):
     expect(loc('.sk-card')).to_contain_text('РВС-А')
     expect(loc('.sk-card')).to_contain_text('РВС-Б')
     page.click('[data-sk-trace]')
-    assert 2<loc('.sk-ribbon.sk-active').count()<41
+    assert 2<loc('.sk-ribbon.sk-active').count()<loc('.sk-ribbon').count()
     page.click('[data-sk-clear]')
     expect(loc('.sk-ribbon.sk-dim')).to_have_count(0)
     page.click('[data-sk-family="crude"]')
@@ -73,7 +93,11 @@ def check(page, url):
     loc('[data-sk-grade]').select_option(label='Вакуумный газойль')
     expect(loc('.sk-ribbon.sk-active')).to_have_count(3)
     page.click('[data-sk-all="1"]')
-    expect(loc('.sk-ribbon')).to_have_count(55)
+    expect(loc('.sk-ribbon')).to_have_count(59)
+    check_total('sales', 1)
+    check_total('offsite', 2)
+    expect(loc('.sk-unit:text-is("Воздух")')).to_have_count(1)
+    expect(loc('.sk-unit:text-is("Дымовые газы")')).to_have_count(1)
     check_fit()
     page.click('[data-sk-all="0"]')
     for width,height in ((1280,740),(1024,680),(768,860),(390,810),(320,660)):

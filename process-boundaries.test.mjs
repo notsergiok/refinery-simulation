@@ -42,3 +42,48 @@ test('isolated import and dispatch meters record the selected commodity at its o
   assert.ok(Math.abs(world.revenue-world.soldByMaterial[material]*PRICES[material])<1e-5);
   assert.ok(Math.abs(totals(world).error)<1e-7);
 });
+
+test('industrial products have separate priced receipts, quality records, safe handling routes and saved in-transit stock',async()=>{
+  const {materialFamily}=await import('./sankey.mjs');
+  const {periodReport,massAccount}=await import('./game-ledger.mjs');
+  const {SAVE_VERSION,readSavedWorld}=await import('./saved-world.mjs');
+  const {makeStream}=await import('./model/quality.mjs');
+  const {plantBoundary}=await import('./game-boundary-view.mjs');
+  const {priceRows}=await import('./project-prices.mjs');
+  const w=Object.assign(createEmptyWorld(),{cash:1e9});
+  const grades=['calcinedCoke','electrode','lubeOil','ethylene','polyethylene','propylene',
+    'polypropylene','needleCoke','electrodePitch','oilAdditive'];
+  for(const [i,key] of grades.entries()){
+    const m=M[key];
+    assert.equal(m,118+i);
+    assert.notEqual(materialFamily(m),'other');
+    const buffer=mode=>{
+      const g=buildGroup(w,mode+':'+key,mode==='import'?0:680,i*270);
+      return w.nodes.find(n=>n.groupId===g.id && n.key==='buffer');
+    };
+    const from=buffer('import'),to=buffer('dispatch');
+    if(key==='propylene')assert.equal(to.equipmentType,'sphere');
+    if(key==='electrodePitch')assert.equal(to.equipmentType,'heatedTank');
+    if(key==='electrode')assert.match(options('dispatch',m).infrastructure,/электродов/);
+    if(key==='polyethylene'||key==='polypropylene')assert.match(options('dispatch',m).infrastructure,/гранул/);
+    connect(w,from.id,to.id,MATERIAL_PHASES[m],[m]);
+  }
+  step(w,120);
+  const record=JSON.parse(JSON.stringify({version:SAVE_VERSION,scenario:'industrial',world:w}));
+  const restored=readSavedWorld(record,'industrial').world;
+  assert.deepEqual(totals(restored),totals(w));
+  step(restored,45);
+  const report=periodReport(restored,'day',0),rows=priceRows(restored);
+  assert.equal(massAccount(report).state,'closed');
+  const {sold}=plantBoundary(report);
+  assert.ok(Math.abs(Object.values(sold).reduce((a,b)=>a+b,0)-restored.sold)<1e-7);
+  for(const key of grades){
+    const sample=makeStream(key,1);
+    const lot=report.sales.find(l=>l.material===M[key]);
+    assert.ok(lot.tonnes>0);
+    assert.ok(Math.abs(lot.unitPrice-PRICES[M[key]])<1e-6);
+    assert.ok(Math.abs(lot.quality.densityKgM3-sample.densityKgM3)<1e-6);
+    assert.ok(Math.abs(lot.quality.sulfurWtPct-sample.sulfurWtPct)<1e-8);
+    for(const direction of ['buy','sell'])assert.ok(rows.find(r=>r.id===direction+':'+key).active);
+  }
+});

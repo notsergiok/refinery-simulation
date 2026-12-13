@@ -289,7 +289,7 @@ function candidate(graph,options) {
 
 // A second pass sees actual pipe endpoints on both sides of each group boundary.
 // Rank sweeps alone cannot tell which park lane supplies which rail rack.
-function refine(world, original, relocate) {
+export function refineLayout(world, original, relocate) {
   const groups=original.groups.map(g=>({...g})), nodes=original.nodes.map(n=>({...n}));
   const points=new Map(nodes.map(n=>[n.id,n]));
   const sites=new Map(), slots=new Map(), adjacency=new Map(), neighbors=new Map();
@@ -480,7 +480,7 @@ export function layoutCandidates(world) {
   // comparatively expensive full routing pass.
   if(world.nodes.length<=180 && world.edges.length<=250 && world.edges.length) {
     for(const relocate of [false,true]) {
-      const improved=refine(world,plans[1],relocate);
+      const improved=refineLayout(world,plans[1],relocate);
       const samePositions=(a,b)=>a.every((p,i)=>p.x===b[i].x && p.y===b[i].y &&
         p.width===b[i].width && p.height===b[i].height);
       if(!plans.some(p=>samePositions(p.groups,improved.groups) && samePositions(p.nodes,improved.nodes))) {

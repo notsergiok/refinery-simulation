@@ -1,5 +1,5 @@
 // A header is dedicated to one registered material service for its whole life.
-import {M,MATERIALS,MATERIAL_PHASES} from './scenario-data.mjs';
+import {M,MATERIALS,MATERIAL_PHASES,isPressurizedLiquid} from './scenario-data.mjs';
 import {receivedMaterial} from './feed-services.mjs';
 import {inventoryQuality} from './game-transport.mjs';
 
@@ -9,12 +9,11 @@ const services={
   heavy:{label:'Обогреваемый коллектор',receipt:'Обогреваемая приёмная гребёнка',chamber:'Обогреваемая камера смешения',dispatch:'Обогреваемая распределительная гребёнка',shape:'heatedTank',tph:350,cost:320000},
   solid:{label:'Узел пересыпки',receipt:'Приёмные конвейеры',chamber:'Усреднительный бункер',dispatch:'Распределитель материала',shape:'cokeSilo',tph:180,cost:270000},
 };
-const pressurized=new Set(['lpg','propane','iButane','nButane','c3OlefinCut','c4OlefinCut','c4Raffinate']);
 export const headerGroups={};
 export const headerOptions=[];
 for(const [key,material] of Object.entries(M)){
   const phase=MATERIAL_PHASES[material],s=services[phase],rate=(key==='hydrogen'?40:s.tph)/3600;
-  const type='header:'+key,label=MATERIALS[material],name=pressurized.has(key)?'Напорный жидкостный коллектор':s.label;
+  const type='header:'+key,label=MATERIALS[material],name=isPressurizedLiquid(key)?'Напорный жидкостный коллектор':s.label;
   const stage=(key,label,equipmentType,x,residence,holdSeconds)=>({key,label,equipmentType,x,y:0,
     inputs:[material],outputs:[material],process:'transfer',residence,capacity:rate*holdSeconds});
   const link=(from,to)=>({from,to,kind:phase,materials:[material],throughput:rate,label});

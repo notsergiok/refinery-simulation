@@ -16,7 +16,7 @@ export function attachFuelClasses(parent,{el,table,replaceRows,unit}){
   const empty=note('За выбранный период отгрузок бензина и дизельного топлива не было.');
   const grid=el('div');grid.className='fuel-class-grid';
   const intro=note('В каждом столбце партия учтена один раз, в самом высоком подходящем классе. Проверка идёт до усреднения отгрузок за месяц, включая продажи промышленным потребителям.');
-  const help=note('«По анализам» учитывает доступные показатели ТР ТС 013/2011 для летнего топлива. Последний столбец учитывает также октановое или цетановое число и плотность при 15 °C. Это оценка без подтверждения допуска к продаже. Рынок и цена остаются прежними.');
+  const help=note('«По анализам» учитывает доступные показатели ТР ТС 013/2011 с учётом сезона ДТ. Последний столбец дополнительно проверяет требования заявленной марки. Для партий без марки применяются базовые ограничения. Это оценка без подтверждения допуска к продаже. Рынок и цена остаются прежними.');
   parent.append(empty,intro,grid,help);
   function build(product){
     const label=products[product],extra=additionalFuelLimits(product);
@@ -24,13 +24,13 @@ export function attachFuelClasses(parent,{el,table,replaceRows,unit}){
     const number=product==='gasoline'?'ron':'cetane';
     const requirements=names[number]+' '+range(extra[number])+' и плотность '+range(extra.densityKgM3)+' кг/м³';
     const box=el('section'),total=el('span'),head=el('h4',label);
-    head.append(total);box.append(head,note(requirements));
+    head.append(total);box.append(head,note('Для партий без марки · '+requirements));
     grid.append(box);
     const body=table(box,'fuel-'+product,'Классы отгрузок · '+label,['Класс','Сера, мг/кг','По сере, т','По анализам, т','С доп. условиями, т']);
     const coverage=note(),checks=el('details');
     checks.append(el('summary','Отклонения от К5 и дополнительных условий'),
       note('У одной партии может быть несколько причин отклонения. Массы по строкам не суммируются.'));
-    const issues=table(checks,'fuel-checks-'+product,'Проверяемые показатели · '+label,['Показатель','Требование','Отклонение, т','Нет замера, т']);
+    const issues=table(checks,'fuel-checks-'+product,'Проверяемые показатели · '+label,['Показатель','Базовое требование','Отклонение, т','Нет замера, т']);
     box.append(coverage,checks);
     return data=>{
       box.hidden=!data.totalT;

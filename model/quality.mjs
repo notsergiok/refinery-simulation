@@ -5,7 +5,8 @@ import {URALS_SULFUR,URALS_QUALITY_REFERENCE} from '../urals-assay.mjs';
 import {enthalpyKJkg,thermalProperties} from './energy-properties.mjs';
 
 const H2S_S=32/34;
-const supplyState={steam:[184,10],hpSteam:[350,40],steamCondensate:[90,1.01325]};
+const supplyState={steam:[184,10],hpSteam:[350,40],steamCondensate:[90,1.01325],
+  ethylene:[25,25],propylene:[25,16],electrodePitch:[155,1.01325]};
 const cutDensities=[665,743,799,845,928,1013];
 const streamFields=new Set(['phase','temperatureC','pressureBar','densityKgM3','sulfurWtPct','ron','cetane','olefinsVolPct','tbpFractions','tbpSulfurWtPct','tbpDensityKgM3','material','tph']);
 const sum=values=>values.reduce((a,b)=>a+b,0);
@@ -84,6 +85,13 @@ export function blendCuts(streams,masses) {
   return {tbpFractions:bins.map(m=>m/throughput),
     tbpSulfurWtPct:bins.map((m,i)=>m?sulfur[i]/m:0),
     tbpDensityKgM3:volumes&&bins.map((m,i)=>m?m/volumes[i]:cutDensities[i])};
+}
+// A named sale lot carries additional grade and certification fields.
+// Forward only the process assay into the strict technology model while
+// leaving the complete commercial sample untouched for pricing and reports.
+export function processAssay(sample){
+  if(!sample||Object.keys(sample).every(k=>streamFields.has(k)))return sample;
+  return Object.fromEntries(Object.entries(sample).filter(([k])=>streamFields.has(k)));
 }
 export function makeStream(material,tph,overrides={}) {
   if(typeof material!=='string'||!own(materials,material))throw new RangeError('Неизвестный сорт '+material);

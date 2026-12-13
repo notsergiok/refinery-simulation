@@ -50,3 +50,12 @@ test('nearby traces get separate directed names without covering equipment; dist
   const far=layoutAnnotations(textContext,{...view,scale:.16,pipes:[pipes[0]],groups:[group]});
   assert.equal(far.streams.length,0);assert.equal(far.plots.length,1);
 });
+
+test('the overview distinguishes long fuel grade codes and zoom restores the complete loading point name',()=>{
+  const group={id:'B-1',type:'dispatch:gasoline',x:0,y:0,width:370,height:176,
+    shortLabel:'АИ-100',label:'Отгрузка · АИ-100-К5'};
+  const plots=scale=>layoutAnnotations(textContext,{...view,scale,
+    screenX:x=>250+x*scale,screenY:y=>150+y*scale,pipes:[],groups:[{group}]}).plots;
+  assert.deepEqual(plots(.13)[0].rows,[group.shortLabel]);
+  assert.deepEqual(plots(1.2)[0].rows,[group.label]);
+});

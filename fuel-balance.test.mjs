@@ -190,6 +190,45 @@ test('gross physical fuel includes extra methane and metered burner gas, excludi
   assert.equal(fuelBalance({groups},report).actual.totals.grossFuelLossPct,null);
 });
 
+for(const island of [true,false])test('metered energy train separates '+(island?'dry gas and LPG':'purchased methane')+' reformer feed from fuel',()=>{
+  const groups=[{id:'h',type:'train:smr'},{id:'u',type:'train:utilities'}];
+  const feed=island?[[M.fuelGas,14],[M.lpg,10]]:[[M.methane,25]];
+  const burn=[[M.fuelGas,20],[M.richGas,4],island?[M.lpg,8]:[M.methane,12]];
+  const materials=burn.map(([m,t])=>{
+    const consumed=t+(feed.find(([i])=>m===i)?.[1]??0);
+    return entry(m,{[m===M.methane?'received':'produced']:consumed,consumed});
+  });
+  const generatedKWh=island?70000:0,thermalMWh=(20*47+4*16+(island?8*46:12*50))/3.6;
+  const report=plant([
+    entry(M.crude,{received:1000}),entry(M.loss,{offsite:1}),
+    entry(M.hydrogen,{produced:10,consumed:10}),entry(M.steam,{produced:70,consumed:57,sold:13}),
+    ...materials
+  ],[
+    ...feed.map(([m,t])=>meter('h','consumed',m,t)),
+    meter('h','consumed',M.steam,57),meter('h','produced',M.hydrogen,10),meter('h','produced',M.richGas,4),
+    ...burn.map(([m,t])=>meter('u','consumed',m,t)),
+    meter('u','incoming',M.fuelGas,20),meter('u','consumed',M.air,800),meter('u','produced',M.flueGas,800+(island?32:36)),
+    meter('u','produced',M.steam,70)
+  ],{generatedKWh,electricityKWh:70000+(island?1e-9:0),explicitFuelKWh:thermalMWh*1000,
+    meters:[{groupId:'u',generatedKWh,heatingKWh:100000}]});
+  const snapshot=structuredClone(report);
+  const r=fuelBalance({groups},report);
+  assert.deepEqual(report,snapshot);
+  assert.equal(r.actual.mode,'metered');
+  near(r.h2.fuelGasT,island?14:0);near(r.h2.lpgT,island?10:0);near(r.h2.methaneT,island?0:25);
+  near(r.h2.steamT,57);near(r.h2.tailGasT,4);near(r.h2.steamReformerH2T,10);near(r.h2.steamReformerFuelT,0);
+  near(r.explicitOwnT,island?32:24);near(r.explicitT,island?32:36);
+  near(r.explicitRows.reduce((s,row)=>s+row.energyMWh,0),thermalMWh);
+  near(r.actual.totals.ownFuelLossPct,island?3.3:2.5);near(r.actual.totals.grossFuelLossPct,island?3.3:3.7);
+  assert.equal(r.generation.length,1);
+  const [u]=r.generation;
+  near(u.fuelT,r.explicitT);near(u.methaneToBurnersT,island?0:12);
+  near(u.steamT,70);near(u.generatedMWh,island?70:0);near(u.heatingMWh,100);
+  near(r.scenarios.imported.requiredMWh,0);
+  assert.equal(r.gridMWh,island?0:70);
+  near(r.scenarios.autonomous.requiredMWh,island?0:70/.35);
+});
+
 test('a cold distillation unit replaces consumed steam once, leaving buffer fill and the heat account intact',()=>{
   const w=createEmptyWorld();
   w.cash=4e10;

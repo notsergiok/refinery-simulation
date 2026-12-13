@@ -1,4 +1,5 @@
 import { optimizedCenterlines } from './optimized-routing.mjs';
+import {referenceCenterlines} from './reference-layout.mjs';
 
 // Orthogonal tracks are reserved once per topology. Adjacent runs have a full
 // casing of clearance. Crossings get a jump on the later (upper) pipe.
@@ -238,7 +239,8 @@ function geometry(points,bridges) {
 
 export function layoutPipes(world,{mode=world.layoutRouting}={}) {
   const nodes=new Map(world.nodes.map(n=>[n.id,n]));
-  const optimized=mode==='optimized' ? optimizedCenterlines(world,nodes) : null;
+  const optimized=mode==='optimized'?optimizedCenterlines(world,nodes):
+    mode===world.layoutRouting?referenceCenterlines(world):null;
   const ports=contacts(world,nodes), tracks=trackIndex(), earlier=[[],[]], routes=new Map();
   for(const e of world.edges) {
     const pair=ports.get(e.id);

@@ -246,3 +246,26 @@ test('Sankey bands tile each block face exactly, including recycles, small flows
     assert.ok(links.some(l=>l.reverse));
   }
 });
+
+test('parallel crude assays, distillation, blend, product tank and sale have distinct stages and labels',()=>{
+  const {world,report,link}=scene({a:'source',b:'source',c:'train:atm0',d:'train:blend-ai95',
+    park:'dispatch:gasoline',rack:'dispatch:gasoline'});
+  for(const [i,assayName] of ['urals','eagleFordCondensate'].entries())
+    Object.assign(world.nodes[i],{process:'source',outputs:[M.crude],assayName});
+  world.groups[3].label='Смешение · АИ-95-К5';
+  world.groups[4].productLabel='АИ-95-К5';
+  world.nodes[4].key='buffer';
+  Object.assign(world.nodes[5],{groupId:'park',process:'sale',inputs:[M.gasoline]});
+  link('a','c',M.crude,10);
+  link('b','c',M.crude,12);
+  link('c','d',M.naphtha,8);
+  link('d','park',M.gasoline,6);
+  link('park','rack',M.gasoline,5);
+  report.streams.push({direction:'sold',material:M.gasoline,nodeId:'partrack',tonnes:5});
+  const graph=sankeyGraph(world,report);
+  assert.deepEqual(graph.nodes.filter(n=>n.level===0).map(n=>n.short.split(' ')[0]),['Urals','Eagle']);
+  assert.equal(graph.nodes.find(n=>n.group==='c').level,1);
+  assert.deepEqual(graph.nodes.filter(n=>n.short==='АИ-95-К5').map(n=>n.level),[4,5,6]);
+  assert.equal(graph.nodes.find(n=>n.level===6).sold,5);
+  assert.equal(sankeyLayout(graph).links.length,5);
+});

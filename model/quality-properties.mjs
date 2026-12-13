@@ -64,6 +64,14 @@ group('demulsifier dieselAdditive',928);group('sortingReject filterDust',1550,.0
 group('polyolefinWaste',920,.003);group('polymerChar',1300,.06);group('heavyWax polymerPitch',932,.035,'vgo');
 group('pyroOil',801,.018,'naphtha');group('treatedPyroOil',780,.001,'naphtha');
 
+// Industrial grades. True material densities for solids, vapour density
+// for pipeline ethylene and liquid density for pressurised propylene.
+group('calcinedCoke',2070,.55);group('needleCoke',1430,.35);
+group('electrode',1640,.45);group('electrodePitch',1280,.65,'residue');
+group('lubeOil',878,.15,'vgo');group('oilAdditive',975,1.5);
+group('ethylene',1.186,.0001);group('propylene',519,.0001);
+group('polyethylene',948);group('polypropylene',905);
+
 // Scenario olefin fractions for gasoline feedstocks, % by reference volume.
 // Leave an externally supplied finished blend uncharacterised until analysed.
 for(const name of ['isomerate','reformate','alkylate','lightNaphtha','naturalGasoline','sweetNaphtha',

@@ -5,9 +5,27 @@ const defaults=[
   {id:'demo',label:'Демонстрационный НПЗ',template:'demo',scenario:'urals-dual-avt-5mt-v1'},
   {id:'empty',label:'Своя площадка',template:'empty',scenario:'empty-layout-v1'}
 ];
+// The catalogue is shared, while each opened reference uses its owner's
+// ordinary project storage. Merely logging in never alters an old directory.
+export const referenceSites=['island','grid'].map(template=>{
+  const id='site-reference-'+template;
+  const label=template==='island'?'30 млн т · Автономный НПЗ':'30 млн т · Внешние ресурсы';
+  return {id,scenario:id,label,template};
+});
+export const referenceFor=template=>referenceSites.find(s=>s.template===template);
+const knownTemplate=template=>template==='empty'||template==='demo'||!!referenceFor(template);
+
+export function withReference(sites,id){
+  const source=referenceSites.find(s=>s.id===id);
+  if(!source)throw new Error('Неизвестный пример НПЗ.');
+  return sites.some(s=>s.id===id)?sites:[...sites,{...source}];
+}
+
 export const validID=id=>typeof id==='string' && /^(demo|empty|site-[a-zA-Z0-9-]+)$/.test(id);
 export function validSite(s){
-  if(!s||!validID(s.id)||typeof s.label!=='string'||!s.label.trim()||!['demo','empty'].includes(s.template))return false;
+  if(!s||!validID(s.id)||typeof s.label!=='string'||!s.label.trim()||!knownTemplate(s.template))return false;
+  const example=referenceSites.find(r=>r.id===s.id);
+  if(example&&example.template!==s.template)return false;
   return s.scenario===(defaults.find(d=>d.id===s.id)?.scenario??s.id);
 }
 export function loadDirectory(storage){
@@ -18,15 +36,9 @@ export function loadDirectory(storage){
   return defaults.map(s=>({...s}));
 }
 export const siteSaveKey=site=>'fraktsiya.world.'+site.scenario;
-// A review represents one source even if several local revisions are retained.
-export function reviewTarget(sites,id){
-  let target=sites.find(site=>site.id===id);
-  for(const site of sites)if(site.calibratedFrom===id&&site.calibrationVersion>(target?.calibrationVersion??0))target=site;
-  return target;
-}
 export function newSite(label,template='empty'){
   label=String(label??'').trim();
-  if(!label||label.length>80||!['demo','empty'].includes(template))throw new Error('Введите название площадки (от 1 до 80 символов) и выберите начальную схему.');
+  if(!label||label.length>80||!knownTemplate(template))throw new Error('Введите название площадки (от 1 до 80 символов) и выберите начальную схему.');
   const uuid=globalThis.crypto?.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   const id='site-'+uuid;
   return {id,label,template,scenario:id};

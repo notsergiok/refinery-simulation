@@ -1,7 +1,6 @@
-import {fetchCollection} from './protected-sites.mjs';
 import {profiles} from './local-profiles.mjs';
 import {siteStore} from './site-save-store.mjs';
-import {ACTIVE_SITE_KEY,DIRECTORY_KEY,newSite,siteSaveKey} from './site-directory.mjs';
+import {ACTIVE_SITE_KEY,DIRECTORY_KEY,siteSaveKey} from './site-directory.mjs';
 
 const encoder=new TextEncoder(),decoder=new TextDecoder();
 function base64(bytes){
@@ -25,7 +24,7 @@ export async function unlock(user,password){
   return {user,key:base64(raw),expires:Date.now()+12*3600000};
 }
 
-export async function localVault(session,storage,indexed,load=fetchCollection){
+export async function localVault(session,storage,indexed){
   const {user}=session,bytes=unbase64(session.key);
   if(!(session.expires>Date.now()))throw new Error('Сеанс завершён');
   await verify(user,bytes);
@@ -38,7 +37,7 @@ export async function localVault(session,storage,indexed,load=fetchCollection){
   const owned=key=>{
     if(typeof key!=='string'||!key.startsWith(prefix))throw new Error('Проект принадлежит другой учётной записи.');
   };
-  const vault={
+  return {
     user,siteKey,directoryKey,
     storage:storage && {
       getItem:key=>storage.getItem(prefix+key),
@@ -58,56 +57,6 @@ export async function localVault(session,storage,indexed,load=fetchCollection){
       await accountStore.write(key,{iv:base64(iv),data:base64(new Uint8Array(encrypted))});
     },
     remove(key){owned(key);return accountStore.remove(key);}
-  };
-  if(!profiles[user].collection)return vault;
-
-  // Read-only originals plus a private overlay. Never save a plaintext index
-  // (even project names) or initialize dozens of large local saves at login.
-  const items=await load(session);
-  const templates=new Map(items.map(item=>[siteKey(item.site),item]));
-  const versions=new Map();
-  function originalRecord(item){
-    const record=item.record();
-    versions.set(item,record.world.calibrationVersion??0);
-    return record;
-  }
-  const directory=async()=>await vault.read(directoryKey)??items.map(x=>x.site);
-  let rows=await directory();
-  return {...vault,protected:true,
-    reviews:items.map(({site,summary,detail})=>({id:site.id,label:site.label,summary,detail})),
-    storage:{
-      getItem(key){return key===DIRECTORY_KEY?JSON.stringify(rows):vault.storage?.getItem(key);},
-      setItem(key,value){
-        if(key===DIRECTORY_KEY)rows=JSON.parse(value);
-        else vault.storage?.setItem(key,value);
-      }
-    },
-    async refreshDirectory(){rows=await directory();},
-    async updateDirectory(next){await vault.write(directoryKey,JSON.stringify(next));rows=next;},
-    // A changed template must never overwrite an edited local project. Keep a
-    // separate save key for each requested revision, even across open tabs.
-    calibrationUpdate(site,world){
-      const source=site.calibratedFrom??site.id;
-      const item=templates.get(siteKey({scenario:source}));
-      if(!item||!rows.some(r=>r.id===site.id))return null;
-      if(!versions.has(item))originalRecord(item);
-      const version=versions.get(item);
-      if(!(version>(world.calibrationVersion??0)))return null;
-      return {
-        find:list=>list.find(s=>s.calibratedFrom===source&&s.calibrationVersion===version),
-        create(){
-          const suffix=' · Калибровка '+version;
-          const copy={...newSite(item.site.label.slice(0,80-suffix.length)+suffix),
-            calibratedFrom:source,calibrationVersion:version};
-          return {site:copy,record:{...originalRecord(item),scenario:copy.scenario}};
-        }
-      };
-    },
-    async read(key){
-      const original=templates.get(key);
-      if(original&&!rows.some(r=>r.id===original.site.id))return null;
-      return await vault.read(key)??(original?originalRecord(original):null);
-    }
   };
 }
 
@@ -142,14 +91,19 @@ export function orderedVault(vault){
 
 export async function serverVault(user,request){
   const get=(path,method='GET',body)=>request(path,method,body,user);
-  const {directory,active,reviews=[]}=await get('projects');
+  const {directory,active}=await get('projects');
   const state=new Map([[ACTIVE_SITE_KEY,active],[DIRECTORY_KEY,directory?JSON.stringify(directory):null]]);
   return {
     user,server:true,siteKey:site=>site.id,directoryKey:'server.'+user+'.directory',
-    reviews:reviews.map(row=>({...row,detail:()=>get('reviews/'+encodeURIComponent(row.id))})),
     storage:{getItem:key=>state.get(key),setItem:(key,value)=>state.set(key,value)},
+    async refreshDirectory(){
+      const latest=await get('projects');
+      state.set(DIRECTORY_KEY,latest.directory?JSON.stringify(latest.directory):null);
+    },
     async updateDirectory(rows){
-      await get('projects','PUT',JSON.stringify({directory:rows}));
+      const previous=JSON.parse(state.get(DIRECTORY_KEY));
+      await get('projects','PUT',JSON.stringify({directory:rows,previous}));
+      state.set(DIRECTORY_KEY,JSON.stringify(rows));
     },
     read:key=>get('projects/'+encodeURIComponent(key)),
     write:(key,text)=>get('projects/'+encodeURIComponent(key),'PUT',text),

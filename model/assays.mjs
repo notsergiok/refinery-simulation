@@ -46,3 +46,18 @@ crudeCatalog.light={...scenario,label:'Лёгкая малосернистая'}
 crudeCatalog.heavy={...scenario,label:'Тяжёлая сернистая'};
 crudeAssays.light={densityKgM3:830,sulfurWtPct:0.6,tbpFractions:[.13,.17,.12,.25,.20,.13]};
 crudeAssays.heavy={densityKgM3:920,sulfurWtPct:2.8,tbpFractions:[.045,.075,.08,.19,.31,.30]};
+
+// Eagle Ford Condensate has gravity but no laboratory TBP in our register.
+// Interpolate two measured condensates in API space, never label it measured.
+const fraction=(55-crudeCatalog.coralCondensate.apiGravity)/
+  (crudeCatalog.gorgonCondensate.apiGravity-crudeCatalog.coralCondensate.apiGravity);
+crudeCatalog.eagleFordCondensate={...scenario,label:'Eagle Ford Condensate · аналог',origin:'США',
+  apiGravity:55,reference:'Реестр сырья · Eagle Ford Condensate, 55 °API',
+  method:'Расчётный аналог по Coral и Gorgon',notes:'Кривая TBP интерполирована по °API двух конденсатов. Сера 0,05 % принята для сценария. Для расчёта по отгрузочной партии нужен её паспорт.'};
+crudeAssays.eagleFordCondensate={densityKgM3:999.016*141.5/(55+131.5),sulfurWtPct:.05,
+  tbpFractions:crudeAssays.coralCondensate.tbpFractions.map((v,i)=>v+(crudeAssays.gorgonCondensate.tbpFractions[i]-v)*fraction)};
+// For this scenario distribute sulfur using the same normalized enrichment
+// curve as the integrated design, preserving the assumed bulk assay.
+const eagle=crudeAssays.eagleFordCondensate;
+const sulfurMean=weighted(eagle.tbpFractions,i=>URALS_SULFUR[i]);
+eagle.tbpSulfurWtPct=URALS_SULFUR.map(v=>v*eagle.sulfurWtPct/sulfurMean);

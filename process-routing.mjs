@@ -1,8 +1,10 @@
 // Plan at the external ports of the installed equipment. All duties are t/s.
 // The solver applies priorities per source and material; sale capacity is
 // replaceable, while an existing process feed keeps first call on the source.
+import {permitsSale} from './routing-policy.mjs';
 import {GROUP_TYPES,MATERIALS,MATERIAL_PHASES,portMaterials,effectiveGroupOnline,connectionOptions,connect,lineCost} from './engine.mjs';
 
+import {designStartup} from './startup-feed.mjs';
 import {availableFunds} from './game-money.mjs';
 import {M} from './scenario-data.mjs';
 import {operatingCase} from './game-transport-process.mjs';
@@ -36,9 +38,20 @@ function makeNetwork(world,includeInventory=true) {
   const groups=availableRouteGroups(world);
   const nodes=new Map(world.nodes.map(n=>[n.id,n]));
   const enabled=n=>n && groups.has(n.groupId) && n.online!==false && n.setting>0 && n.process!=='design';
+  // Two parallel storage tanks downstream of one meter cannot each
+  // supply the meter's full duty to the common discharge pump.
+  const meter=new Map();
+  for(const n of world.nodes)if(n.type==='source'&&n.process==='source')
+    meter.set(n.groupId,enabled(n)?n.nominalRate*n.setting:0);
   const dutyOf=n=>{
     const contactLimit=n.recipe&&operatingCase(n)?.hydrotreating?.maxLoadFraction;
-    return n.nominalRate*Math.min(n.setting,contactLimit??n.setting);
+    // Keep spare equipment capacity separate from the operating duty.
+    // A complete campaign must not pull the other crude grade across trains
+    // or start a new recycle solely to fill the design margin.
+    const size=groups.get(n.groupId)?.sizing;
+    const operating=size?.designTph>0?size.designTph/size.capacityTph:Infinity;
+    const duty=n.nominalRate*Math.min(n.setting,contactLimit??n.setting,operating);
+    return Math.min(duty,meter.get(n.groupId)??Infinity);
   };
   const upstream=new Map(),downstream=new Map(),used=new Set(),existing=[],returns=new Set();
   // Internal side draws may return unused material to a different pool.
@@ -189,7 +202,18 @@ function makeNetwork(world,includeInventory=true) {
   const stored=new Set();
   for(const n of world.nodes)if(includeInventory&&enabled(n)&&role.get(n.groupId)==='buffer')
     for(const m of n.outputs)if(n.stock[m]>EPS)stored.add(key(n.groupId,m));
-  return {groups,role,ports,existing,used,availableOutputs,stored,sourceRole,recipes,returns};
+  const primed=new Map(),design=new Map();
+  if(existing.length){
+    const {lots,reached}=designStartup(world);
+    const seed=new Set(lots.map(p=>key(p.groupId,p.material)));
+    for(const [k,p] of ports.inputs){
+      if(seed.has(key(p.node.groupId,p.m)))primed.set(k,p.cap);
+      // A known, reachable design duty is a useful first guess for deep
+      // recycle networks. Every iteration still enforces physical limits.
+      if(groups.get(p.node.groupId)?.sizing?.designTph&&reached(p.node,p.m))design.set(k,p.cap);
+    }
+  }
+  return {groups,role,ports,existing,used,availableOutputs,stored,sourceRole,recipes,returns,primed,design};
 }
 
 // Each installed link reserves no more than either endpoint's design duty.
@@ -229,7 +253,7 @@ function reachesMaterial(network,from,to,m,input=m) {
 }
 
 function routeState(net,planned,diverted){
-  let supply=net.availableOutputs(new Map());
+  let supply=net.availableOutputs(net.design);
   const demand=new Map([...net.ports.inputs].map(([k,p])=>[k,p.cap]));
   const installed=[...net.existing,...planned].map(r=>{
     const {edge,from,to,material:m}=r;
@@ -276,22 +300,28 @@ function routeState(net,planned,diverted){
     if(legs.some(l=>l.m===M.distillate)&&legs.some(l=>l.m===M.kerosene))paired.push(legs);
   }
   let state;
-  // Propagate installed feeds through each reactor and its actual co-feeds.
-  // This also resolves cascade plants and material recycles from a cold start.
-  for(let i=0;i<Math.max(paired.length?22:3,net.groups.size*3);i++){
-    state=allocate(installed,supply,demand);
-    if(paired.length){
-      const working=new Map(demand);
-      for(const legs of paired){
-        const run=Math.min(...legs.filter(l=>l.m!==M.hydrogen).map(l=>(state.received.get(l.dst)??0)/l.ratio));
-        if(run>EPS)for(const {dst,ratio} of legs)working.set(dst,ratio*run);
+  // First converge the reachable return paths from the same temporary
+  // start as the simulator. Then remove every seed and converge once more:
+  // only sustained flows on installed lines may feed a recommendation.
+  function propagate(prime){
+    for(let i=0;i<Math.max(paired.length?22:3,net.groups.size*3);i++){
+      state=allocate(installed,supply,demand);
+      if(paired.length){
+        const working=new Map(demand);
+        for(const legs of paired){
+          const run=Math.min(...legs.filter(l=>l.m!==M.hydrogen).map(l=>(state.received.get(l.dst)??0)/l.ratio));
+          if(run>EPS)for(const {dst,ratio} of legs)working.set(dst,ratio*run);
+        }
+        state=allocate(installed,supply,working);
       }
-      state=allocate(installed,supply,working);
+      const receipts=prime?new Map([...state.received,...net.primed]):state.received;
+      const next=net.availableOutputs(receipts,state.delivered);
+      if(![...next].some(([k,q])=>Math.abs(q-(supply.get(k)||0))>EPS))break;
+      supply=next;
     }
-    const next=net.availableOutputs(state.received,state.delivered);
-    if(![...next].some(([k,q])=>Math.abs(q-(supply.get(k)||0))>EPS))break;
-    supply=next;
   }
+  if(net.primed.size)propagate(true);
+  propagate(false);
   const normal=new Map(),processFlow=new Map(),sales=new Map(),salesLines=new Map(),outlets=new Set(),graph=new Map();
   const commercialOrigins=new Set(net.stored),boughtBuffers=new Set(),producedBuffers=new Set();
   const receipts=new Map(),reserves=new Map(),cofeedRates=new Map();
@@ -369,7 +399,7 @@ export function planProcessRoutes(world,groupOrId=null,{includeInventory=true,di
     const from=a.node,to=b.node,m=a.m,s=from.groupId,d=to.groupId;
     if(s===d || selected && selected.id!==s && selected.id!==d || !lanes.compatible(from,to,m))continue;
     const fromRole=net.sourceRole(from,m),toRole=net.role.get(d);
-    if(!dispatch&&toRole==='dispatch')continue;
+    if(toRole==='dispatch'&&(!dispatch||!permitsSale(world,m)))continue;
     if(fromRole==='buffer'&&toRole==='buffer'||fromRole==='header'&&toRole==='header')continue;
     if(fromRole==='import' && toRole!=='process'){
       if(toRole!=='header' || !(inputs.get(m)||[]).some(p=>net.role.get(p.node.groupId)==='process'))continue;
@@ -392,6 +422,9 @@ export function planProcessRoutes(world,groupOrId=null,{includeInventory=true,di
     let changed=false;
     for(const r of candidates){
       const {from,to,material:m,inputMaterial:input,src,dst,fromRole,toRole}=r;
+      // Restore disconnected primary feeds before planning top-ups. A lost
+      // crude inlet can temporarily starve secondary water and gas circuits.
+      if(pass===0&&net.design.size&&(state.needed.get(dst)??0)<net.ports.inputs.get(dst).cap-EPS)continue;
       const pk=pairKey(from.id,to.id,m);
       const prior=plannedPairs.get(pk);
       if(net.used.has(pk)&&!prior || !lanes.compatible(from,to,m))continue;

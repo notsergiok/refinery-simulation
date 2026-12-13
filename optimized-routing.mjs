@@ -116,7 +116,7 @@ function terrain(world,sockets,bodies,pitch) {
   }
   // An ordinary plant fits a contiguous slab. Widely separated groups allocate
   // only the 32×32 blocks reached by a search, independent of world distances.
-  const dense=width*height<=240000 ? buildTile(0,0,width,height) : null;
+  const dense=width*height<=420000 ? buildTile(0,0,width,height) : null;
   const tile=dense ? ()=>dense : sparseTile;
   const cell=dense ? (x,y)=>y*width+x : (x,y)=>(y%TILE)*TILE+x%TILE;
   for(const [index,edge] of world.edges.entries()) for(const s of sockets.get(edge.id) || []) {
@@ -134,7 +134,7 @@ function terrain(world,sockets,bodies,pitch) {
       ix=nx;iy=ny;
     }
   }
-  return {xs,ys,width,height,tile,cell,zoneIds};
+  return {xs,ys,width,height,tile,cell,zoneIds,large:world.edges.length>250};
 }
 
 // Binary heap of (estimated cost, state). The second key biases equal-cost
@@ -170,7 +170,8 @@ function findPath(grid,from,to,owner,stamp,relax) {
   const {xs,ys,width,height,cell,tile,zoneIds}=grid;
   const start=from.y*width+from.x,goal=to.y*width+to.x;
   const az=zoneIds.get(from.node.groupId),bz=zoneIds.get(to.node.groupId);
-  const estimate=(x,y)=>1.24*(Math.abs(xs[x]-xs[to.x])+Math.abs(ys[y]-ys[to.y]));
+  const large=grid.large;
+  const estimate=(x,y)=>(large?1.75:1.24)*(Math.abs(xs[x]-xs[to.x])+Math.abs(ys[y]-ys[to.y]));
   const open=new Frontier(),axis=axisOf(from.side),at=tile(from.x,from.y),slot=cell(from.x,from.y)*2+axis;
   at.stamp[slot]=stamp;at.cost[slot]=0;at.parent[slot]=-1;open.push(start*2+axis,0);
   let expansions=0;
@@ -201,8 +202,8 @@ function findPath(grid,from,to,owner,stamp,relax) {
           (ahead && ahead!==goesAcross))) continue;
       const length=nextAxis===0?Math.abs(xs[x]-xs[nx]):Math.abs(ys[y]-ys[ny]);
       const zone=nt.zones[nc],foreign=zone && zone!==az && zone!==bz;
-      const cost=g+length*(1+(foreign?7.0:0)+(nt.blocked[nc] && np!==goal?180:0)+(link?90:0))+
-        (arrival===nextAxis?0:25)+(ahead?170:0)+(nt.owner[nc] && nt.owner[nc]!==owner?100:0);
+      const cost=g+length*(1+(foreign?(large?2:7):0)+(nt.blocked[nc] && np!==goal?180:0)+(link?90:0))+
+        (arrival===nextAxis?0:25)+(ahead?(large?68:170):0)+(nt.owner[nc] && nt.owner[nc]!==owner?100:0);
       const ns=nc*2+nextAxis;
       if(nt.stamp[ns]===stamp && nt.cost[ns]<=cost) continue;
       nt.stamp[ns]=stamp;nt.cost[ns]=cost;nt.parent[ns]=state;
@@ -216,7 +217,9 @@ export function optimizedCenterlines(world,nodes) {
   const bodies=new Map(world.nodes.map(n=>[n.id,apparatusBounds(n)]));
   // Crowded retrofits use the casing width as their pitch. Normal diagrams
   // keep an additional four-unit gap between neighbouring pipe casings.
-  const pitch=world.edges.length>world.nodes.length*2 ? 8 : 12;
+  // A large multi-train site needs wider corridors. Bias the search
+  // towards the receiving flange to bound long cross-site detours.
+  const pitch=world.edges.length>world.nodes.length*2 ? 8 : world.edges.length>250 ? 14 : 12;
   const sockets=makeSockets(world,nodes,bodies,pitch),grid=terrain(world,sockets,bodies,pitch),result=new Map();
   const order=[];
   for(const [i,e] of world.edges.entries()) {

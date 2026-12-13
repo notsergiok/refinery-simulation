@@ -1,6 +1,7 @@
 // A cut through the annual transaction journal. The two meters on a line
 // belong to ONE ribbon. In-transit stock is the difference between them.
 import {M,MATERIALS} from './scenario-data.mjs';
+import {crudeCatalog} from './model/assays.mjs';
 import {BUILTIN_BUILD_CLASSES,PROCESS_TYPES} from './process-catalog.mjs';
 import {periodReport,YEAR_SECONDS} from './game-ledger.mjs';
 import {calendarSlice} from './game-history-archive.mjs';
@@ -11,16 +12,18 @@ export const families={
   crude:{label:'Сырьё',color:'#f6ad58',keys:'crude desalted syncrude pyroOil treatedPyroOil polyolefinWaste'},
   light:{label:'Бензин и нафта',color:'#b2e970',keys:'naphtha sweetNaphtha lightNaphtha heavyNaphtha isomerate reformate gasoline fccNaphtha sweetFccNaphtha alkylate unstableNaphtha naturalGasoline oligomerGasoline heavyOligomers benzene toluene xylenes aromaticRaffinate heavyAromatics'},
   middle:{label:'ДТ и керосин',color:'#51dbfb',keys:'distillate sweetDiesel diesel kerosene sweetKerosene hydroDiesel lightGasOil sweetGasOil finishedDiesel paraffinicDiesel hefaJet atjJet ftKerosene syntheticGasOil'},
-  oil:{label:'Газойли и масла',color:'#b298ff',keys:'vgo cokerHeavy fccFeed fccHeavyOil deasphaltedOil oilDistillate baseOil aromaticExtract slackWax heavyWax'},
-  residue:{label:'Остатки',color:'#ff7fae',keys:'atmosphericResidue visResidue vacuumResidue deSulfurResidue bunkerFuel fccSlurry sdaPitch bitumen polymerPitch'},
+  oil:{label:'Газойли и масла',color:'#b298ff',keys:'vgo cokerHeavy fccFeed fccHeavyOil deasphaltedOil oilDistillate baseOil lubeOil oilAdditive aromaticExtract slackWax heavyWax'},
+  residue:{label:'Остатки',color:'#ff7fae',keys:'atmosphericResidue visResidue vacuumResidue deSulfurResidue bunkerFuel fccSlurry sdaPitch bitumen polymerPitch electrodePitch'},
   gas:{label:'Газы и СУГ',color:'#40e3bd',keys:'fuelGas lpg richGas c3OlefinCut c4OlefinCut sourGas methane nButane iButane propane c4Raffinate'},
-  coke:{label:'Кокс',color:'#b6cadf',keys:'coke wetCoke polymerChar'},
+  coke:{label:'Кокс и электроды',color:'#b6cadf',keys:'coke wetCoke polymerChar needleCoke calcinedCoke electrode'},
+  polymers:{label:'Олефины и полимеры',color:'#74e3e6',keys:'ethylene propylene polyethylene polypropylene'},
   other:{label:'Прочие среды',color:'#7b9abe',keys:''}
 };
 const familyMap=new Map();
 for(const [name,f] of Object.entries(families))for(const key of f.keys.split(' ').filter(Boolean))familyMap.set(M[key],name);
 export const materialFamily=m=>familyMap.get(m)??'other';
 export const gradeNames={
+  lubeOil:'Масло',calcinedCoke:'Прокал. кокс',electrode:'Электроды',oilAdditive:'Присадки к маслам',
   crude:'Нефть',desalted:'Обессол. нефть',distillate:'Дистилляты',naphtha:'Нафта',vgo:'ВГО',
   gasoline:'Бензин',coke:'Кокс',diesel:'Дизельное топливо',cokerHeavy:'Газойль УЗК',finishedDiesel:'Смесевое ДТ',
   fuelGas:'Топливный газ',richGas:'Газ риформинга',water:'Вода',brine:'Дренаж ЭЛОУ',acidGas:'Кислый газ',
@@ -44,7 +47,12 @@ const gateNames={'site-gate-energy':'Топливо и энергия','site-gat
 const isGate=id=>typeof id==='string'&&id.startsWith('site-gate-');
 function stage(g,n){
   if(inTypes.has(g.type)||g.type?.startsWith('import:')||n.process==='source')return 0;
+  // Keep the dedicated tank of a commercial grade separate from the
+  // custody meter. Otherwise all five gasoline grades appear as "Бензин".
+  if(g.productLabel&&g.type?.startsWith('dispatch:')&&n.key==='buffer')return 5;
   if(endTypes.has(g.type)||g.type?.startsWith('dispatch:')||['sale','sink'].includes(n.process))return 6;
+  if(/^train:(wash|atm|vac)[0-9]+$/.test(g.type))return 1;
+  if(g.type?.startsWith('train:blend-')||g.type==='train:lubricants')return 4;
   if(stores.has(g.type))return ['tank','finishedDieselPark'].includes(g.type)?5:2;
   const section=(BUILTIN_BUILD_CLASSES[g.type]??PROCESS_TYPES[g.type])?.section;
   if(section==='primary')return 1;
@@ -53,6 +61,7 @@ function stage(g,n){
 }
 function shortUnit(g){
   if(units[g.type])return units[g.type];
+  if(g.type?.startsWith('train:blend-'))return g.label.replace(/^Смешение · /,'');
   if(g.type?.startsWith('card:'))return g.type.split(':')[1]+' · '+g.label;
   return g.label;
 }
@@ -124,6 +133,8 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
   totals.change=totals.closing-totals.opening;
   const unitsById=new Map(world.groups.map(g=>[g.id,g]));
   const parts=new Map(world.nodes.map(n=>[n.id,n]));
+  const crudeLines=new Map(world.nodes.filter(n=>n.process==='source'&&n.outputs?.includes(M.crude))
+    .map(n=>[n.groupId??n.id,crudeCatalog[n.assayName??'urals']?.label??n.label]));
   const byId=new Map(),lines=new Map(),channels=terminalChains(world);
   function addNode(node){
     byId.set(node.id,{material:null,received:0,sold:0,offsite:0,removed:0,consumed:0,produced:0,
@@ -142,11 +153,14 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
     const g=unitsById.get(n.groupId)??n;
     const level=stage(g,n),split=[0,2,5,6].includes(level)||g.type?.startsWith('header:');
     const terminal=level===6?channels.get(id+'|'+m):null;
-    const key=split?g.id+'|'+m+(terminal?'|'+terminal:''):g.id;
+    const park=level===5&&g.productLabel&&g.type?.startsWith('dispatch:');
+    const key=split?g.id+'|'+m+(park?'|buffer':terminal?'|'+terminal:''):g.id;
     if(!byId.has(key)&&create){
-      const name=split?nodeGrade(m):shortUnit(g);
+      const crude=level===0&&m===M.crude&&crudeLines.size>1?crudeLines.get(g.id):null;
+      const name=split?(g.productLabel??crude??nodeGrade(m)):shortUnit(g);
       const short=terminal?name.replace('Дизельное топливо','ДТ')+' · '+terminal:name;
-      addNode({id:key,group:g.id,level,short,label:g.label??g.id,terminal,material:split?m:null,type:g.type});
+      const title=park?n.label:g.label;
+      addNode({id:key,group:g.id,level,short,label:title??g.id,terminal,material:split?m:null,type:g.type});
     }
     return byId.get(key);
   }

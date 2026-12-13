@@ -6,12 +6,14 @@ export const steamGrades=new Set(['steam','hpSteam']);
 const waterGrades=new Set(['water','deminWater','steamCondensate','sourWater','reactionWater','brine','saltConcentrate']);
 const aqueousSolutions=new Set(['caustic','spentElectrolyte','leanAmine','richAmine','spentAmine','sulfuricAcid','spentAcid']);
 const gases={
+  ethylene:[1.53,.0020],
   hydrogen:[14.31,.0010],methane:[2.22,.0024],fuelGas:[2.1,.0017],richGas:[5.5,.0010],
   air:[1.005,.00016],airBallast:[1.04,.00015],nitrogen:[1.04,.00016],oxygen:[.92,.00020],
   co2:[.85,.00055],capturedCO2:[.85,.00055],flueGas:[1.07,.00023],acidGas:[1.02,.00040],
 };
-const pureLiquids={methanol:2.53,ethanol:2.44,benzene:1.75,toluene:1.70,xylenes:1.73};
-const solids={sulfur:.72,coal:1.25,coke:1.05,ashSlag:.87};
+const pureLiquids={propylene:2.46,methanol:2.53,ethanol:2.44,benzene:1.75,toluene:1.70,xylenes:1.73};
+const solids={sulfur:.72,coal:1.25,coke:1.05,ashSlag:.87,
+  calcinedCoke:.84,needleCoke:1.05,electrode:.75,polyethylene:2.05,polypropylene:1.90};
 export const defaultLHV=Object.freeze({fuelGas:47,methane:50,vacuumResidue:39.5}); // MJ/kg LHV
 const bounded=(x,low,high)=>Math.max(low,Math.min(x,high));
 
@@ -55,7 +57,10 @@ export function thermalProperties(stream,phase){
     const [cp,slope]=gases[stream.material]??[1.75,.00065];
     return {cp,slope,cap:cp*1.7};
   }
-  if(phase==='solid')return {cp:solids[stream.material]??1.05,slope:.0005,cap:1.8};
+  if(phase==='solid'){
+    const cp=solids[stream.material]??1.05;
+    return {cp,slope:.0005,cap:Math.max(1.8,cp*1.35)};
+  }
   const cp=pureLiquids[stream.material]??bounded(1.95+(850-stream.densityKgM3)*.0008,1.66,2.38);
   return {cp,slope:.0026,cap:3.55};
 }

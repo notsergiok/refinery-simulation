@@ -67,6 +67,25 @@ export function comparison(base,plan,actual,tab,units){
     '</tbody></table></div>'+(!table.rows.length?'<p class="pg-hint">За расчётный год нет данных для выбранного раздела.</p>':'')+
     (tab==='groups'?'<p class="pg-hint">Загрузка по основному сырью за 8 640 часов. Режим относится ко всем технологическим процессам выбранного блока.</p>':'');
 }
+// A ledger stores one sale per month and commercial lot. On the annual
+// comparison keep different terminals, contracts and quality tiers separate.
+// Never display an unknown sulfur assay as zero or extrapolate partial data.
+function annualLots(sales){
+  const lots=new Map();
+  for(const sale of sales){
+    if(!(sale.tonnes>0))continue;
+    const q=sale.quality;
+    const key=JSON.stringify([sale.terminalId??sale.nodeId??sale.terminal,sale.material,
+      sale.marketId,sale.channel,sale.grade,q?.productGrade]);
+    if(!lots.has(key))lots.set(key,{...sale,tonnes:0,revenue:0,sulfurSum:0});
+    const lot=lots.get(key);
+    lot.tonnes+=sale.tonnes;
+    lot.revenue+=sale.revenue;
+    const sulfur=q?.sulfurMgKg??(Number.isFinite(q?.sulfurWtPct)?q.sulfurWtPct*10000:NaN);
+    lot.sulfurSum+=sulfur*sale.tonnes;
+  }
+  return Array.from(lots.values()).filter(s=>s.tonnes>.00001).sort((a,b)=>b.tonnes-a.tonnes);
+}
 function makeTable(base,plan,actual,tab,units){
   const stages=[base,plan,actual].filter(Boolean);
   const cols=['База','План','Проверка'].slice(0,stages.length);
@@ -98,7 +117,7 @@ function makeTable(base,plan,actual,tab,units){
     titles('Загрузка, %');
     head.push(plan?'Целевой режим':'Режим');
     for(const g of plan?.groups??base.groups){
-      const unit=units.find(u=>u.id===g.id),target=g.mode??unit?.mode;
+      const unit=units.find(u=>u.id===g.id),target=unit?.mode==='fixed'?'fixed':(g.mode??unit?.mode);
       const values=stages.map(s=>100*(s.groups.find(k=>k.id===g.id)?.load??0));
       rows.push([esc(g.label)+'<small>'+esc(g.id)+'</small>',...numbers(values,x=>n.format(x)),
         '<span class="pg-mode" title="'+esc(unit?.targets[target]??'')+'">'+(plan&&unit&&unit.mode!==target?modeNames[unit.mode]+' → ':'')+(modeNames[target]??'—')+'</span>']);
@@ -109,10 +128,11 @@ function makeTable(base,plan,actual,tab,units){
       rows.push([title,...numbers(stages.map(s=>s.money[key]),rubles,good)]);
     }
   }else{
-    head.push('Поток','Покупатель','Масса, т','Сера, мг/кг','₽/т');
-    for(const s of stages.at(-1).sales.filter(s=>s.tonnes>.00001).sort((a,b)=>b.tonnes-a.tonnes)){
-      const sulfur=s.quality?.sulfurMgKg??s.quality?.sulfurWtPct*10000;
-      rows.push([esc(MATERIALS[s.material]),esc(s.channel??s.marketId??'—'),tonnes(s.tonnes),
+    head.push('Поток','Марка или рынок','Масса, т/год','Сера, мг/кг','₽/т');
+    for(const s of annualLots(stages.at(-1).sales)){
+      const sulfur=s.sulfurSum/s.tonnes;
+      const terminal=s.terminal?'<small>'+esc(s.terminal)+'</small>':'';
+      rows.push([esc(MATERIALS[s.material])+terminal,esc(s.channel??s.marketId??'—'),tonnes(s.tonnes),
         Number.isFinite(sulfur)?n.format(sulfur):'—',whole.format(s.revenue/s.tonnes)]);
     }
   }

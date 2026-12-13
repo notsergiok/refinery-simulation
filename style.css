@@ -338,7 +338,17 @@ select,#installation-select {
 #period-ledger th { color:var(--muted); font-size:11px }
 
 #workspace-menu{max-width:min(28vw,210px);overflow:hidden;text-overflow:ellipsis}
-#site-list{display:grid;gap:6px;max-height:50vh;overflow:auto}
+#workspace-dialog{width:500px}
+.workspace-options{grid-template-columns:minmax(0,1fr)}
+.workspace-lists{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-height:53vh;overflow:auto}
+.workspace-lists h3{color:var(--accent);font-size:12px;font-weight:600}
+#site-list-title{margin-top:7px}
+#site-list,#reference-list{display:grid;gap:6px}
+#reference-list .site-choice:only-child{grid-column:1/-1}
+#reference-list .site-choice{background:#102439;border-color:#285874}
+#reference-list .site-choice:hover{border-color:var(--accent)}
+#reference-list .site-choice[aria-current=true]{background:var(--accent-soft);border-color:#347d89}
+.workspace-options button small{white-space:normal;line-height:1.4}
 .site-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px}
 .site-choice{min-width:0}.site-choice strong{white-space:normal;overflow-wrap:anywhere}
 .site-remove,[data-remove-installation]{color:#ffb1b8}

@@ -1,3 +1,4 @@
+import {attachSiteSummary} from './game-ledger-site-view.mjs';
 import {attachFuelBalance} from './game-ledger-fuel-balance-view.mjs';
 import {attachProductPools} from './game-ledger-pool-view.mjs';
 import {attachBoundary,plantBoundary,boundaryLabels} from './game-boundary-view.mjs';
@@ -249,6 +250,7 @@ export function renderLedger(container,initialWorld){
   const archiveHelp=details('О данных архива');archiveHelp.append(archiveNote);
   const content=el('div');content.className='ledger-content';panel.append(content,archiveHelp);container.replaceChildren(panel);
   const updateMetrics=metrics(content);
+  const updateSite=attachSiteSummary(content,{el,unit,pct,compactQuantity,table,replaceRows,details});
   const overview=el('div');overview.className='ledger-overview';content.append(overview);
   const statement=makeStatement(overview),composition=makeComposition(overview);
   const detailTitle=el('h3','Расшифровка показателей');detailTitle.className='ledger-detail-title';content.append(detailTitle);
@@ -389,6 +391,7 @@ export function renderLedger(container,initialWorld){
       local?['Расход в процессах',b.consumed,'т',average(b.consumed)]:
         ['Операционный результат',c?.operatingResult,'₽','Выручка '+compactQuantity(c?.revenue,'₽').join(' ')]
     ]);
+    updateSite(r,source,local);
     statement(r,local,boundary);composition(r,local);updateBoundary(r,boundary);
     materialNote.textContent=local?(level.value==='installation'?'Запас включает аппараты и внутренние линии установки. ':'Запас включает только содержимое выбранного аппарата. ')+'Вход и выход линий учитывают пересечение этой границы.':
       'Запас включает аппараты и трубопроводы. Внутренние перемещения между установками не меняют общий запас НПЗ.';

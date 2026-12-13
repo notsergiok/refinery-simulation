@@ -49,7 +49,7 @@ export function bindHydrogenReturns(nodes,pipes){
 
 // Material ports, not just groups. A multi-product header cannot convert
 // its contents, and coupled apparatus only run with every cofeed present.
-function network(w){
+function network(w,design){
   const live=new Map(),coupled=new Map(),jobs=[],initial=new Map(),links=new Map();
   function arc(a,b,delay){
     if(!links.has(a))links.set(a,[]);
@@ -64,10 +64,10 @@ function network(w){
       coupled.get(n.groupId).push(n);
     }else if(n.recipe)jobs.push([n]);
     for(const m of n.inputs){
-      if(positive(n.stock[m]-(n.finished?.[m]??0)))initial.set(inlet(n,m),ready);
+      if(!design&&positive(n.stock[m]-(n.finished?.[m]??0)))initial.set(inlet(n,m),ready);
       if(n.outputs.includes(m)&&!n.overlap.includes(m))arc(inlet(n,m),outlet(n,m),n.residence);
     }
-    for(const m of n.outputs)if(n.process==='source'||positive(n.overlap.includes(m)?n.finished[m]:n.stock[m]))
+    for(const m of n.outputs)if(n.process==='source'||!design&&positive(n.overlap.includes(m)?n.finished[m]:n.stock[m]))
       initial.set(outlet(n,m),ready);
   }
   for(const [id,nodes] of coupled)if(!w.nodes.some(n=>n.groupId===id&&n.process!=='design'&&!live.has(n.id)))jobs.push(nodes);
@@ -88,7 +88,7 @@ function network(w){
       const key=outlet(a,m);
       const reserve=a.type.startsWith('import:')||a.type==='hydrogenSupply'||a.process==='source';
       if((e.productionTargets?.[m]??1)>1e-8||(!reserve&&!allocated.has(key)))arc(key,dest,e.transit);
-      if(e.cells.some(c=>positive(c[m])))initial.set(dest,ready);
+      if(!design&&e.cells.some(c=>positive(c[m])))initial.set(dest,ready);
     }
   }
   const operations=jobs.map(nodes=>({
@@ -133,9 +133,20 @@ function lot(p,back,prices){
     costRubles:tonnes*pricePerTonne,producerGroupId:back.producer};
 }
 
+// A design check must not treat the current inventory of a full buffer or
+// one filled pipe as a permanent source. Keep the proven reachable inlets
+// for the steady solver, without posting a physical commissioning receipt.
+export function designStartup(world){
+  return commissioning(world,true);
+}
+
 export function startupPurchases(world){
   if(world.time>0||world.startupPurchases?.length)return [];
-  const {operations,reachable}=network(world);
+  return commissioning(world,false);
+}
+
+function commissioning(world,design){
+  const {operations,reachable}=network(world,design);
   const seeded=new Set(),plan=[];
   let supplied=reachable(seeded);
   for(;;){
@@ -157,15 +168,15 @@ export function startupPurchases(world){
       // The trial bypasses a demand only. Its physical inlet still has to
       // be reached independently via the actual downstream return line.
       if(!ports.every(p=>trial.get(p.key)?.producer))continue;
-      const lots=ports.map(p=>lot(p,trial.get(p.key),world.prices));
-      if(lots.some(r=>!positive(r.tonnes)))continue;
+      const lots=ports.map(p=>design?{groupId:p.node.groupId,material:p.material}:lot(p,trial.get(p.key),world.prices));
+      if(!design&&lots.some(r=>!positive(r.tonnes)))continue;
       for(const p of ports)seeded.add(p.key);
       plan.push(...lots);
       supplied=trial;
       advanced=true;
       break;
     }
-    if(!advanced)return plan;
+    if(!advanced)return design?{lots:plan,reached:(n,m)=>supplied.has(inlet(n,m))}:plan;
   }
 }
 

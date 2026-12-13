@@ -135,6 +135,9 @@ function compile(net,samples,options,road){
       const terms=outgoing.map(l=>[l.index,1]);
       const cap=n.nominalRate*3600*n.setting*n.outputRateFactor;
       if(!n.recipe)row(terms,'<=',Math.min(cap,n.capacity*3600/n.residence));
+      if(n.equalBranches&&outgoing.length>1){
+        for(const [j] of terms.slice(1))row([[terms[0][0],1],[j,-1]],'=',0);
+      }
       if(selector.has(n)){
         // A clean lot and an industrial lot do not share a single tank.
         const park=selector.get(n);
@@ -224,16 +227,24 @@ function compile(net,samples,options,road){
   return {model:{objective,upper,constraints},volume,meters,processes,groups,balances,samples,net,options};
 }
 
+// Parallel feeds with equal branch rates can leave many equivalent bases
+// at a binding crude limit. Retry that same LP in physical units if the
+// range-scaled simplex stalls. Keep all constraints and feasibility checks.
+function solveRates(model){
+  const result=solveLP(model);
+  return result.status==='limit'?solveLP({...model,scaleByRange:false}):result;
+}
+
 function solve(problem){
   const {model,options,volume}=problem;
   if(options.objective==='throughput'&&volume.length){
     const objective=model.objective.map(()=>0);
     for(const [j,q] of volume)objective[j]=q;
-    const first=solveLP({...model,objective});
+    const first=solveRates({...model,objective});
     if(first.status!=='optimal')return first;
     model.constraints.push({terms:volume,op:'>=',rhs:Math.max(0,first.value-1e-9)});
   }
-  return solveLP(model);
+  return solveRates(model);
 }
 
 function report(problem,result,passes,converged){
@@ -300,7 +311,7 @@ function report(problem,result,passes,converged){
 
 // A fixed LP has no nonlinear mixing. Rebuild its coefficients from the
 // solved inlet mass splits until the same physical routing is recovered.
-function evaluateProgram(net,bounds,road,solver=solve){
+function evaluateProgram(net,bounds,road,solver=solve,measure){
   let previous;
   for(let pass=1;pass<=7;pass++){
     const samples=evaluateAssays(net,previous);
@@ -316,9 +327,21 @@ function evaluateProgram(net,bounds,road,solver=solve){
     previous={flows,samples:samples.samples,ratios};
     if(stable||pass===7){
       if(!stable)problem.samples=evaluateAssays(net,previous);
+      if(measure)measure(problem,result.solution);
       return report(problem,result,pass,!!stable);
     }
   }
+}
+
+// Retain the solved columns inside the worker for metering the same flows,
+// including internal apparatus. Never re-fit the results to target outputs.
+export function continuousNetwork(world){
+  let columns;
+  const programme=evaluateProgram(physicalNetwork(world),settings(world,{objective:'throughput'}),false,solve,
+    (problem,x)=>{columns={...problem,x};});
+  if(programme.status!=='optimal')throw Error(programme.reason);
+  if(programme.maxResidualT>.001)throw Error('Расчёт не прошёл проверку материальных балансов');
+  return {programme,...columns};
 }
 
 // Offline studies can fit physical flow meters using the same graph,

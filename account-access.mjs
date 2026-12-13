@@ -1,4 +1,3 @@
-import {profiles} from './local-profiles.mjs';
 import {localVault,orderedVault,serverVault,unlock} from './project-vault.mjs';
 
 const $=id=>document.getElementById(id);
@@ -10,6 +9,7 @@ async function request(path,method='GET',body,user){
   const response=await fetch('/api/'+path,{method,body,headers,credentials:'same-origin',cache:'no-store',redirect:'error'});
   if(!response.ok){
     const error=new Error(response.status===401?(path==='login'?'Проверьте логин и пароль.':'Сеанс завершён. Войдите заново.'):
+      response.status===409?'Список площадок изменился в другой вкладке. Повторите действие.':
       response.status===429?'Слишком много попыток. Попробуйте позже.':'Сервер не смог выполнить запрос.');
     error.status=response.status;throw error;
   }
@@ -38,8 +38,7 @@ export async function enter(storage,indexed){
       return start(await serverVault(user,request));
     }
     const session=JSON.parse(sessionStorage.getItem(sessionId));
-    if(session&&!profiles[session.user]?.collection)return start(await localVault(session,storage,indexed));
-    if(session)forget();
+    if(session)return start(await localVault(session,storage,indexed));
   }catch(error){
     if(server && error.status!==401)issue.textContent='Сервер недоступен. Повторите вход.';
     if(!server)forget();
@@ -59,15 +58,8 @@ export async function enter(storage,indexed){
         }else{
           if(!globalThis.crypto?.subtle)throw new Error('Откройте сборку через HTTPS, localhost или отдельным HTML-файлом.');
           const session=await unlock(name,password);
-          if(profiles[name]?.collection)issue.textContent='Открываем зашифрованные площадки…';
           const access=await localVault(session,storage,indexed);
-          // In the protected workspace the unlock key lives in this tab's
-          // memory only. Reloading or duplicating the tab requires a login.
-          if(access.protected){
-            forget();
-            note.textContent='Изменения сохраняются в этом браузере. После обновления страницы потребуется повторный вход.';
-            issue.textContent='';
-          }else try{sessionStorage.setItem(sessionId,JSON.stringify(session));}catch{}
+          try{sessionStorage.setItem(sessionId,JSON.stringify(session));}catch{}
           resolve(start(access));
         }
       }catch(error){

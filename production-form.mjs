@@ -31,25 +31,27 @@ function feed(world,opt){
   const prices=[...new Set(sources.map(n=>purchasePrice(world.prices,M.crude,n.price)))];
   return '<details '+(opt?'open':'')+'><summary>Сырьевая корзина</summary>'+
     hint('Сейчас · '+esc(names.join(', '))+' · '+prices.map(p=>priceFormat.format(p)).join(' / ')+' ₽/т')+
-    '<label>Второй сорт<select id="pg-alt">'+option('','Только действующие поставки','')+
+    '<label>Дополнительный сорт<select id="pg-alt">'+option('','Только действующие поставки','')+
       gradeChoices.map(([id,c])=>option(id,c.label+(c.measured?'':' · сценарий'),opt?.id)).join('')+'</select></label>'+
-    '<div class="pg-additive" '+(opt?'':'hidden')+'><label>Цена второго сорта, ₽/т'+number('Цена второго сорта, ₽/т','pg-alt-price',opt?.price,1e7)+'</label>'+
+    '<div class="pg-additive" '+(opt?'':'hidden')+'><label>Цена дополнительного сорта, ₽/т'+number('Цена дополнительного сорта, ₽/т','pg-alt-price',opt?.price,1e7)+'</label>'+
     '<label>Массовая доля<select id="pg-share">'+option('auto','Подобрать с шагом 25 %',opt?.share==null?'auto':null)+
       [.25,.5,.75,1].map(v=>option(v,v*100+' %',opt?.share)).join('')+'</select></label>'+
     hint('Для всех вводов нефти. При применении обновятся анализ и средневзвешенная цена новых поставок. Запасы сохранят прежний состав.')+'</div></details>';
 }
 
 export function programForm(world,units,settings={}){
+  const flexible=units.some(u=>u.mode!=='fixed');
   return '<div class="pg-body"><div class="pg-row"><h3>Условия расчёта</h3><button id="pg-reset" type="button" class="pg-link">Сбросить</button></div>'+
     '<label>Цель<select id="pg-objective">'+option('profit','Максимум опер. прибыли',settings.objective)+
       option('throughput',crudeSources(world).length?'Максимум приёма нефти':'Максимум отгрузки',settings.objective)+'</select></label>'+
-    '<label class="pg-tick"><input id="pg-search" type="checkbox" '+(settings.search!==false?'checked':'')+'>Подобрать режимы установок</label>'+
+    (flexible?'<label class="pg-tick"><input id="pg-search" type="checkbox" '+(settings.search!==false?'checked':'')+'>Подобрать режимы установок</label>':
+      hint('Подбор загрузок при заданных режимах установок.'))+
     (world.nodes.some(n=>n.type==='blend'&&n.key==='mixer')?'<label class="pg-tick"><input id="pg-blend" type="checkbox" '+(settings.applyBlends?'checked':'')+'>Фиксировать рецепт бензина</label>'+
       '<p id="pg-risk" class="pg-hint" '+(settings.applyBlends?'':'hidden')+'>Жёсткое соотношение компонентов может вызвать переполнение парка и сократить выпуск.</p>':'')+
     hint('Пустые поля оставляют действующие пределы оборудования и линий. Цены берутся из проекта.')+
     feed(world,settings.alt)+boundary(world,'purchases',settings)+boundary(world,'sales',settings)+
     (units.length?'<details><summary>Установки <span>загрузка, %</span></summary>'+units.map(u=>{
-      const select='<select aria-label="Режим '+esc(u.label+' · '+u.id)+'">'+option('','По настройке цели','')+
+      const select=u.mode==='fixed'?hint(modeNames.fixed):'<select aria-label="Режим '+esc(u.label+' · '+u.id)+'">'+option('','По настройке цели','')+
         modes.map(m=>option(m,modeNames[m]+' · '+u.targets[m],settings.modes?.[u.id])).join('')+'</select>';
       return limits(settings,'loads',u.id,u.label+' · '+u.id,select);
     }).join('')+'</details>':'')+
@@ -59,11 +61,11 @@ export function programForm(world,units,settings={}){
 
 export function readProgramForm(world,form){
   const get=id=>form.querySelector('#pg-'+id);
-  const data={objective:get('objective').value,search:get('search').checked,applyBlends:!!get('blend')?.checked,
+  const data={objective:get('objective').value,search:!!get('search')?.checked,applyBlends:!!get('blend')?.checked,
     purchases:{},sales:{},loads:{},modes:{}};
   if(get('alt')?.value){
     const input=get('alt-price');
-    if(!input.value)throw new Error('Укажите цену поставки второго сорта нефти.');
+    if(!input.value)throw new Error('Укажите цену поставки дополнительного сорта нефти.');
     data.alt={id:get('alt').value,price:input.valueAsNumber,share:get('share').value==='auto'?null:Number(get('share').value)};
   }
   for(const box of form.querySelectorAll('.pg-bound')){

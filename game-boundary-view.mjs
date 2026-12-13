@@ -11,14 +11,15 @@ const groups={
     'isomerate reformate sweetDiesel cokerHeavy kerosene sweetKerosene hydroDiesel lightGasOil sweetGasOil fccFeed '+
     'fccNaphtha sweetFccNaphtha ethanol methanol alkylate deSulfurResidue unstableNaphtha naturalGasoline dieselAdditive '+
     'mtbe oligomerGasoline heavyOligomers aromaticRaffinate heavyAromatics fccHeavyOil fccSlurry deasphaltedOil sdaPitch '+
-    'oilDistillate aromaticExtract slackWax paraffinicDiesel hefaJet atjJet heavyWax treatedPyroOil syntheticGasOil polymerPitch ftKerosene'],
-  products:['Судовое топливо, битум, масла, кокс и ароматика','bunkerFuel bitumen baseOil coke wetCoke benzene toluene xylenes'],
+    'oilDistillate aromaticExtract slackWax paraffinicDiesel hefaJet atjJet heavyWax treatedPyroOil syntheticGasOil polymerPitch ftKerosene electrodePitch'],
+  products:['Судовое топливо, битум, масла, кокс и ароматика','bunkerFuel bitumen baseOil lubeOil coke wetCoke needleCoke calcinedCoke benzene toluene xylenes'],
+  chemical:['Олефины, полимеры и электроды','ethylene propylene polyethylene polypropylene electrode'],
   lpg:['СУГ и фракции C₃–C₄','lpg c3OlefinCut c4OlefinCut nButane iButane propane c4Raffinate'],
   hydrogen:['Водород','hydrogen'],
   sulfur:['Элементарная сера','sulfur'],
   gas:['Природный и заводские газы','fuelGas methane richGas sourGas acidGas stripperAcidGas syngas'],
   feed:['Прочее сырьё','coal syncrude lipidFeed polyolefinWaste pyroOil'],
-  reagents:['Реагенты и катализаторы','demulsifier acidMakeup catalystMakeup leanAmine richAmine caustic coalCatalyst'],
+  reagents:['Реагенты и катализаторы','demulsifier acidMakeup catalystMakeup leanAmine richAmine caustic coalCatalyst oilAdditive'],
   air:['Воздух, азот и кислород','air oxygen nitrogen'],
   water:['Вода, пар и конденсат','water steam deminWater steamCondensate hpSteam reactionWater'],
   exhaust:['Дымовые газы, CO₂ и инертный остаток','flueGas offGas co2 capturedCO2 airBallast'],

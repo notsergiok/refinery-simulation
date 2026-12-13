@@ -19,10 +19,5 @@ export const profiles={
   "test5": {
     "salt": "418d2f2c162721ef8f1e8d8fe4ee6fdb",
     "verifier": "fddeb72797007d050fe812249f0e4c5bf259fe598b7ec955097274bd83250916"
-  },
-  "test6": {
-    "salt": "867262e68ddc736e6e06d85002b5d73c",
-    "verifier": "b066f3bd1d29b74f2819450f89aa40fdccd376f530db3840425eddd7c4a475ed",
-    "collection": "2cb277dfd0247892d35267696fea7bc8740e4567.bin"
   }
 };

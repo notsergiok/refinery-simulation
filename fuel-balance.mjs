@@ -4,18 +4,27 @@ import {M,MATERIALS} from './scenario-data.mjs';
 import {defaultLHV} from './model/energy-properties.mjs';
 import {domesticFuels as fuels,domesticShare,utilityDemand} from './utility-dispatch.mjs';
 
-const poolIds=[...fuels.map(([m])=>m),M.vacuumResidue,M.coke,M.wetCoke,M.richGas,M.methane];
+const poolIds=[...fuels.map(([m])=>m),M.vacuumResidue,M.coke,M.wetCoke,M.richGas,M.methane,M.propane];
 const deposits=new Set(['card:3.02','card:4.01','card:4.02','card:4.03','card:4.08']);
 const generators=new Map([['card:5.05',M.fuelGas],['card:5.06',M.vacuumResidue]]);
+// The integrated energy train fires a blend. The PSA tail gas is modelled
+// with the same screening LHV as the utility system in reference-design.
+const trainFuels=[M.fuelGas,M.lpg,M.methane,M.richGas,M.propane];
+const heatingValues=new Map([...fuels,[M.methane,defaultLHV.methane],[M.richGas,16],[M.propane,46.35],[M.vacuumResidue,defaultLHV.vacuumResidue]]);
 const nonnegative=x=>Math.max(0,x??0);
 const percent=(t,base)=>base>0?100*t/base:null;
 const total=(rows,f)=>rows.reduce((s,r)=>s+f(r),0);
+// Sum of hundreds of process meters vs. a single generator. Keep round-off
+// in the raw readings, but do not treat it as a purchase or a CHP deficit.
+function gridDemandMWh({powerMWh,generatedMWh}){
+  const net=powerMWh-generatedMWh;
+  return net>Math.max(1,powerMWh,generatedMWh)*1e-10?net:0;
+}
 
 function scenario(site,pools,local){
   // For a sensitivity only, replace imported steam with steam from a
   // hypothetical CHP and boiler. Count useful recovered CHP heat once.
-  const demand=utilityDemand({fuelKWh:site.furnaceMWh*1000,electricityKWh:site.powerMWh*1000,
-    generatedKWh:site.generatedMWh*1000},site.steamReceivedT,local);
+  const demand=utilityDemand({fuelKWh:site.furnaceMWh*1000,electricityKWh:gridDemandMWh(site)*1000},site.steamReceivedT,local);
   const chpMWh=demand.chpKWh/1000,steamMWh=demand.steamKWh/1000;
   const cogeneratedSteamMWh=demand.recoveredKWh/1000,boilerMWh=demand.boilerKWh/1000;
   const requiredMWh=demand.requiredKWh/1000;
@@ -48,12 +57,15 @@ function scenario(site,pools,local){
     residualMWh,rows};
 }
 
-function fuelPools(materials,assignedMethaneT){
+function fuelPools(materials,assignedMethaneT,steady){
   const qty=(m,key)=>nonnegative(materials.get(m)?.[key]);
   return new Map(poolIds.map(material=>{
     const receivedT=qty(material,'received'),producedT=qty(material,'produced');
     const reclassifiedT=qty(material,'reclassifiedIn');
-    const ownShare=domesticShare(producedT,receivedT,qty(material,'opening'),reclassifiedT,
+    // Steady in-line inventory is already circulating at the same mix.
+    // Only inventory drawn down can constitute a separate supply.
+    const stock=qty(material,'opening')-(steady?qty(material,'closing'):0);
+    const ownShare=domesticShare(producedT,receivedT,Math.max(0,stock),reclassifiedT,
       material===M.fuelGas?assignedMethaneT:0);
     return [material,{material,label:MATERIALS[material],receivedT,producedT,reclassifiedT,
       consumedT:qty(material,'consumed'),soldT:qty(material,'sold'),offsiteT:qty(material,'offsite'),ownShare}];
@@ -90,11 +102,13 @@ function beforeDispatch(materials,gate){
 }
 
 function actualFuel(site,utilities){
-  if(!utilities)return null;
-  const {totals}=utilities;
-  const ownFuelLossT=site.explicitOwnT+site.burnedCokeT+totals.ownFuelT+site.lossT;
-  const grossFuelLossT=ownFuelLossT+site.explicitT-site.explicitOwnT+totals.methaneT;
-  return {...utilities,totals:{...totals,ownFuelLossT,grossFuelLossT,
+  // A physical energy train already posts every burner withdrawal. There
+  // need not be an additional battery-limit fuel dispatch for these sites.
+  if(!utilities&&!site.generation.some(g=>g.type==='train:utilities'))return null;
+  const totals=utilities?.totals;
+  const ownFuelLossT=site.explicitOwnT+site.burnedCokeT+(totals?.ownFuelT??0)+site.lossT;
+  const grossFuelLossT=ownFuelLossT+site.explicitT-site.explicitOwnT+(totals?.methaneT??0);
+  return {mode:'metered',...utilities,totals:{...totals,ownFuelLossT,grossFuelLossT,
     ownFuelLossPct:percent(ownFuelLossT,site.crudeT),grossFuelLossPct:percent(grossFuelLossT,site.crudeT)}};
 }
 
@@ -115,10 +129,11 @@ export function fuelBalance(world,report){
     values.set(s.material,(values.get(s.material)??0)+s.tonnes);
   }
   const h2={purchasedT:qty(M.hydrogen,'received'),producedT:qty(M.hydrogen,'produced'),
-    consumedT:qty(M.hydrogen,'consumed'),methaneToBurnersT:0,methaneT:0,steamReformerFuelT:0,steamReformerH2T:0,bySource:[]};
-  const generation=[];
+    consumedT:qty(M.hydrogen,'consumed'),methaneToBurnersT:0,methaneT:0,fuelGasT:0,lpgT:0,
+    steamT:0,tailGasT:0,steamReformerFuelT:0,steamReformerH2T:0,bySource:[]};
+  const generation=[],explicitRows=[];
   const firedMethane=new Map(),burnerDeliveries=new Map();
-  const burnerService=g=>g?.type==='card:2.09'||g?.type==='card:5.05';
+  const burnerService=g=>g?.type==='card:2.09'||g?.type==='card:5.05'||g?.type==='train:utilities';
   for(const s of report.streams){
     if(s.direction!=='incoming'||s.fromGroupId===s.toGroupId||
       (s.acceptedMaterial??s.material)!==M.fuelGas||!burnerService(groups.get(s.toGroupId)))continue;
@@ -133,28 +148,50 @@ export function fuelBalance(world,report){
     return delivered>0?Math.min(1,used/delivered)*t:0;
   }));
   const utilities=report.gate?.utilities,extra=utilities?.totals;
-  const pools=fuelPools(materials,assignedMethaneT);
-  const baseline=report.gate?fuelPools(beforeDispatch(materials,report.gate),assignedMethaneT):pools;
+  const steady=world.studyBasis==='continuous';
+  const pools=fuelPools(materials,assignedMethaneT,steady);
+  const baseline=report.gate?fuelPools(beforeDispatch(materials,report.gate),assignedMethaneT,steady):pools;
   let explicitT=0,explicitOwnT=0,burnedCokeT=0;
   for(const [id,{type,label}] of groups){
     const input=m=>feeds.get(id)?.get(m)??0,output=m=>products.get(id)?.get(m)??0;
     if(output(M.hydrogen)>0)h2.bySource.push({id,type,label,hydrogenT:output(M.hydrogen)});
-    if(type==='card:2.09'){
+    if(type==='card:2.09'||type==='train:smr'){
       h2.methaneT+=input(M.methane);
-      h2.methaneToBurnersT+=firedMethane.get(id)??0;
-      h2.steamReformerFuelT+=input(M.fuelGas);
+      h2.steamT+=input(M.steam)+input(M.hpSteam);
       h2.steamReformerH2T+=output(M.hydrogen);
+      if(type==='train:smr'){
+        // This train receives heat from the central energy system. Its dry
+        // gas and LPG are chemical feedstock. Only the returned PSA gas
+        // actually consumed by the energy train contributes to fuel losses.
+        h2.fuelGasT+=input(M.fuelGas);
+        h2.lpgT+=input(M.lpg);
+        h2.tailGasT+=output(M.richGas);
+      }else{
+        h2.methaneToBurnersT+=firedMethane.get(id)??0;
+        h2.steamReformerFuelT+=input(M.fuelGas);
+      }
     }
     // The combustion products include the air fed to the regenerator.
     // Only the mass gain represents carbon deposition in these recipes.
     if(deposits.has(type))burnedCokeT+=nonnegative(output(M.flueGas)-input(M.air));
-    const material=type==='card:2.09'?M.fuelGas:generators.get(type);
-    if(material==null)continue;
-    const fuelT=input(material);
-    explicitT+=fuelT;
-    explicitOwnT+=fuelT*baseline.get(material).ownShare;
-    if(generators.has(type))generation.push({id,type,label,fuelT,material,methaneToBurnersT:firedMethane.get(id)??0,
-      generatedMWh:total(energy.meters??[],r=>r.groupId===id?(r.generatedKWh??0)/1000:0),
+    const train=type==='train:utilities',material=type==='card:2.09'?M.fuelGas:generators.get(type);
+    if(!train&&material==null)continue;
+    const burned=[];
+    for(const m of train?trainFuels:[material]){
+      const fuelT=input(m);
+      if(!fuelT)continue;
+      explicitT+=fuelT;
+      explicitOwnT+=fuelT*baseline.get(m).ownShare;
+      const row={id,label,material:m,fuelT,energyMWh:fuelT*heatingValues.get(m)/3.6};
+      burned.push(row);
+      explicitRows.push(row);
+    }
+    if(!train&&!generators.has(type))continue;
+    const meters=(energy.meters??[]).filter(r=>r.groupId===id);
+    generation.push({id,type,label,material,fuels:burned,fuelT:total(burned,r=>r.fuelT),
+      methaneToBurnersT:(firedMethane.get(id)??0)+(train?input(M.methane):0),
+      generatedMWh:total(meters,r=>(r.generatedKWh??0)/1000),
+      heatingMWh:train?total(meters,r=>(r.heatingKWh??0)/1000):0,
       steamT:output(M.steam)+output(M.hpSteam)});
   }
   explicitOwnT=nonnegative(explicitOwnT-assignedMethaneT*baseline.get(M.fuelGas).ownShare);
@@ -163,10 +200,10 @@ export function fuelBalance(world,report){
     explicitMWh:energy.explicitFuelKWh/1000,
     gasReceivedT:qty(M.methane,'received'),steamReceivedT:qty(M.steam,'received')+qty(M.hpSteam,'received'),
     powerMWh:energy.electricityKWh/1000,generatedMWh:energy.generatedKWh/1000,
-    h2,burnedCokeT,explicitT,explicitOwnT,generation,pools:[...pools.values()]};
+    h2,burnedCokeT,explicitT,explicitOwnT,explicitRows,generation,pools:[...pools.values()]};
   const previous=extra?{...site,soldT:site.soldT+extra.divertedT,
     steamReceivedT:site.steamReceivedT+extra.steamT,
     generatedMWh:nonnegative(site.generatedMWh-extra.generatedKWh/1000)}:site;
   const scenarios={imported:scenario(previous,baseline,false),autonomous:scenario(previous,baseline,true)};
-  return {...site,actual:actualFuel(site,utilities),scenarios};
+  return {...site,gridMWh:gridDemandMWh(site),actual:actualFuel(site,utilities),scenarios};
 }

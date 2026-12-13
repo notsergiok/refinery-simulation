@@ -36,7 +36,12 @@ def run(page, url):
         page.set_viewport_size({'width':width,'height':890})
         check_fit()
     press('#open-streams')
-    expect(loc('#stream-list button')).to_have_count(118)
+    # Match the number of materials advertised by the register, including
+    # new trade products added after the original 118 streams.
+    entries = loc('#stream-list button > span').all_text_contents()
+    expect(loc('#streams-dialog .eng-head small')).to_contain_text(str(len(entries))+' потоков')
+    assert len(entries) >= 118 and len(set(entries)) == len(entries)
+    assert 'Водород' in entries and 'Нефть сырая' in entries
     loc('#stream-search').fill('Тяжёлый газойль коксования')
     expect(loc('.stream-title')).to_contain_text('Тяжёлый газойль коксования')
     for code in ['2.07','4.01','4.04','4.05']:

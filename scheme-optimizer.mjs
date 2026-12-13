@@ -4,7 +4,7 @@ export {canOptimizeScheme, captureSchemeLayout} from './scheme-layout-search.mjs
 
 export function layoutSignature(world) {
   return JSON.stringify([
-    (world.groups || []).map(g=>[g.id,g.type,g.offsiteId]),
+    (world.groups || []).map(g=>[g.id,g.type,g.offsiteId,g.offsiteZone]),
     (world.serviceDependencies??[]).map(d=>[d.serviceId,d.dependentId]),
     world.nodes.map(n=>[n.id,n.groupId]),
     world.edges.map(e=>[e.id,e.from,e.to]),
@@ -17,7 +17,7 @@ function drawing(world) {
   return {
     layoutRouting:world.layoutRouting,offsiteZones:world.offsiteZones,
     serviceDependencies:world.serviceDependencies,
-    groups:(world.groups || []).map(({id,type,label,x,y,width,height,offsiteId})=>({id,type,label,x,y,width,height,offsiteId})),
+    groups:(world.groups || []).map(({id,type,label,x,y,width,height,offsiteId,offsiteZone})=>({id,type,label,x,y,width,height,offsiteId,offsiteZone})),
     nodes:world.nodes.map(({id,type,process,equipmentType,groupId,key,label,apparatusId,inputs,outputs,x,y})=>
       ({id,type,process,equipmentType,groupId,key,label,apparatusId,inputs,outputs,x,y})),
     edges:world.edges.map(({id,from,to,kind,materials,groupId,schematic,streamType})=>

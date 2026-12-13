@@ -34,6 +34,9 @@ const networks={
   richAmine:'recovery',leanAmine:'recovery'
 };
 function facility(g) {
+  // A reference train may have its own process passport and still be a
+  // service plant. Persist the role with the group across project reloads.
+  if(Object.hasOwn(zones,g.offsiteZone))return g.offsiteZone;
   const code=g.offsiteId;
   if(code){
     if(/^P0[12]$/.test(code))return 'receipt';
@@ -254,4 +257,52 @@ export function offsiteCandidates(world) {
     emit(groupedPlan(world,seed,zones,owner,{feedFirst:true,laneLimit:2.7,fold:index===2,tall:index%2===1}));
   }
   return options;
+}
+
+// Preserve the process trains of a hand-drawn site. Insert parks near the
+// equipment they serve, keeping a clear corridor around the whole perimeter.
+export function anchoredParks(world,seed){
+  const zones=zoneList(offsiteAssignments(world));
+  const owner=new Map(world.nodes.map(n=>[n.id,n.groupId??n.id]));
+  const boxes=lots(seed,owner),shift=new Map(),related=new Map();
+  const members=new Set(zones.flatMap(z=>z.members));
+  const fixed=[...boxes.values()].filter(g=>!members.has(g.id));
+  if(!zones.length||!fixed.length)return null;
+  function attach(a,b){
+    if(!members.has(a)||!boxes.has(b)||a===b)return;
+    if(!related.has(a))related.set(a,[]);
+    related.get(a).push(boxes.get(b));
+  }
+  for(const e of world.edges){const a=owner.get(e.from),b=owner.get(e.to);attach(a,b);attach(b,a);}
+  const near=id=>related.get(id)??[boxes.get(id)];
+  const mean=(arr,dir)=>arr.reduce((q,b)=>q+b[dir],0)/arr.length;
+  for(const zone of [...zones].sort((a,b)=>b.members.length-a.members.length)){
+    const area=park(zone.kind,zone.members.map(id=>boxes.get(id)),b=>mean(near(b.id),'y'),true);
+    const links=zone.members.flatMap(near);
+    const [cx,cy]=[mean(links,'x'),mean(links,'y')];
+    const width=b=>(area.width+b.width)/2+92,height=b=>(area.height+b.height)/2+92;
+    const columns=[cx,...fixed.flatMap(b=>[b.x-width(b),b.x+width(b)])];
+    const rows=[cy,...fixed.flatMap(b=>[b.y-height(b),b.y+height(b)])];
+    let score=Infinity,center;
+    for(const x of columns)for(const y of rows){
+      if(fixed.some(b=>Math.abs(x-b.x)<width(b)-1e-6&&Math.abs(y-b.y)<height(b)-1e-6))continue;
+      let cost=links.reduce((q,b)=>q+Math.abs(x-b.x)+Math.abs(y-b.y),0);
+      if(zone.kind==='receipt'||zone.kind==='shipment'){
+        const sign=zone.kind==='receipt'?-1:1;
+        cost+=links.length*Math.max(0,area.width-sign*(x-cx))*2;
+      }
+      if(cost<score){score=cost;center={x,y};}
+    }
+    if(!center)return null;
+    fixed.push({...area,...center});
+    for(const [id,p] of area.offsets){
+      const b=boxes.get(id);
+      shift.set(id,{x:p.x+center.x-b.x,y:p.y+center.y-b.y});
+    }
+  }
+  function translate(item,id){
+    const delta=shift.get(id);
+    return delta?{...item,x:item.x+delta.x,y:item.y+delta.y}:item;
+  }
+  return {zones,groups:seed.groups.map(g=>translate(g,g.id)),nodes:seed.nodes.map(n=>translate(n,owner.get(n.id)))};
 }

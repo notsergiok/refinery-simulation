@@ -5,6 +5,7 @@ const compactNames={
   [M.naphtha]:'Нафта', [M.distillate]:'Дистилляты', [M.atmosphericResidue]:'Атм. остаток',
   [M.visResidue]:'Остаток висбрекинга', [M.vgo]:'ВГО', [M.sweetNaphtha]:'Очищенная нафта',
   [M.sweetDiesel]:'Дизельный компонент', [M.diesel]:'Депараф. ДТ', [M.cokerHeavy]:'Газойль коксования',
+  [M.lubeOil]:'Смазочное масло', [M.calcinedCoke]:'Прокалённый кокс', [M.electrode]:'Электроды',
   [M.richGas]:'Водородсод. газ', [M.acidGas]:'Сероводород', [M.loss]:'Потери',
 };
 const kinds={liquid:'Жидкий поток',gas:'Газовый поток',heavy:'Тяжёлый поток',solid:'Твёрдый продукт',all:'Смесь'};
@@ -128,26 +129,33 @@ function placeZone(c,{group:g,color},view,groupTexts) {
 
 function placePlot(c,item,view,hard,groupTexts) {
   const {group:g,offline,active}=item,{width,height,scale,screenX,screenY}=view;
-  const x0=Math.max(4,screenX(g.x-g.width/2)+3),y0=Math.max(4,screenY(g.y-g.height/2)+3);
-  const x1=Math.min(width-4,screenX(g.x+g.width/2)-3),y1=Math.min(height-4,screenY(g.y+g.height/2)-3);
+  const pad=scale<.2&&g.shortLabel&&!item.zone?1:3;
+  const x0=Math.max(4,screenX(g.x-g.width/2)+pad),y0=Math.max(4,screenY(g.y-g.height/2)+pad);
+  const x1=Math.min(width-4,screenX(g.x+g.width/2)-pad),y1=Math.min(height-4,screenY(g.y+g.height/2)-pad);
   const w=x1-x0,h=y1-y0;if(w<24||h<13)return null;
   if(item.zone)return placeZone(c,item,view,groupTexts);
   const full=(offline?'Стоп · ':'')+(g.label || g.type);
   const short=(offline?'Стоп · ':'')+(g.shortLabel || plotNames[g.type] || g.label || g.type);
-  const overview=scale<.38,fontSize=overview?11:12;
+  const overview=scale<.38,tiny=overview&&g.shortLabel&&(h<20||w<54);
+  const fontSize=tiny?Math.min(9,Math.max(8,Math.floor(h)-7)):overview?11:12;
   const font=(active?'700 ':'600 ')+fontSize+'px Inter, system-ui, sans-serif';c.font=font;
   const max=Math.min(w-12,overview?w:400);
-  const rows=overview?[fitText(c,measure(c,full)<=max?full:short,max)].filter(Boolean):wrap(c,full,max);
+  // A clipped suffix can turn two different product grades into the same
+  // label. Fit compact designations in full when modest compression suffices.
+  const compact=overview&&g.shortLabel&&measure(c,short)<=max*1.4;
+  const title=g.shortLabel||measure(c,full)>max?short:full;
+  const rows=compact?[short]:overview?[fitText(c,title,max)].filter(Boolean):wrap(c,full,max);
   if(!rows.length) return null;
-  const bw=Math.max(...rows.map(t=>measure(c,t)))+12,bh=5+rows.length*(fontSize+2);
-  if(bw>w || bh>h) return null;
+  const bw=Math.min(w,Math.max(...rows.map(t=>measure(c,t)))+12),bh=5+rows.length*(fontSize+2);
+  if(bh>h) return null;
   const left=x0+Math.min(4,Math.max(0,w-bw)),right=x1-bw,top=y0+Math.min(3,Math.max(0,h-bh));
   const xs=[left,right,(left+right)/2],ys=[top,Math.min(top+bh+3,y1-bh),y1-bh];
   let fallback=null;
   for(const y of ys) for(const x of xs) {
     const box=rect(clamp(x,x0,x1-bw),clamp(y,y0,y1-bh),bw,bh);
     if(groupTexts.hit(box)) continue;
-    const tag={box,rows,font,fontSize,color:item.color,active,offline};
+    const color=g.type?.startsWith('dispatch:')?'#ffc378':g.type?.startsWith('import:')?'#58e1d4':item.color;
+    const tag={box,rows,font,fontSize,color,active,offline};
     if(!hard.hit(box)) return tag;
     fallback??=tag;
   }
@@ -250,7 +258,7 @@ export function paintAnnotations(c,layout) {
     c.strokeStyle=t.zone?t.color:'#26384b';c.lineWidth=.7;c.strokeRect(x+.35,y+.35,r-x-.7,b-y-.7);
     c.fillStyle=t.offline?'#ec9aac':t.color;c.fillRect(x+.4,y+3,2.1,b-y-6);
     c.fillStyle=t.zone?t.color:t.offline?'#ffbcc1':t.active?'#aff7ff':'#d0deef';c.font=t.font;
-    t.rows.forEach((s,i)=>c.fillText(s,x+7,y+3+(i+.5)*(t.fontSize+2)));
+    t.rows.forEach((s,i)=>c.fillText(s,x+7,y+3+(i+.5)*(t.fontSize+2),r-x-11));
   }
   c.font=streamFont;
   for(const t of layout.streams) {

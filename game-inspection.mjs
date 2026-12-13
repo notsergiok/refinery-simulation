@@ -1,3 +1,4 @@
+import {referenceGrade} from './reference-products.mjs';
 import { M, MATERIALS } from './scenario-data.mjs';
 import { makeStream, densityProfile } from './model/quality.mjs';
 import { crudeAssays } from './model/assays.mjs';
@@ -19,6 +20,7 @@ const val=(n,unit)=>Number.isFinite(n)?precision.format(n)+' '+unit:'—';
 export function operatingControls(group,nodes) {
   if(!group)return '';
   const specs=nodes.filter(n=>n.recipe).map(n=>gameProcessSpec(n.type,n.key)).filter(Boolean);
+  if(nodes.some(n=>n.recipe?.train))return '<section class="model-section"><div id="operating-readout"></div></section>';
   if(!specs.length)return '';
   const spec=specs.find(s=>['card:2.04','card:1.02','card:3.01','card:3.02'].includes(s.id))??specs[0];
   const mode=group.operatingMode??'normal';
@@ -67,10 +69,30 @@ function products(calc,node){
   }
   return details.join('');
 }
+function trainReadout(world,node){
+  const train=node.recipe.train;
+  const rows=['<article class="process-target"><h4>Стационарный режим</h4>',
+    kv('Загрузка',val(100*node.rate/node.nominalRate,'%'))];
+  const gen=train.generator,rate=node.rate*3600;
+  rows.push(kv(gen?'Электрогенерация':'Потребление электроэнергии',val(rate*(gen?.electricity??train.electric)/1000,'МВт')),
+    kv(gen?'Тепло к установкам':'Потребление тепла',val(rate*(gen?.heat??train.heat)/1000,'МВт')));
+  for(const [key,caption] of [['to','Входы'],['from','Выходы']]){
+    const amounts=new Map();
+    for(const line of world.edges){
+      if(line[key]!==node.id||line.schematic)continue;
+      line.materials.forEach((m,i)=>amounts.set(m,(amounts.get(m)??0)+(line.deliveryRates?.[i]??0)));
+    }
+    rows.push('<p class="target-note">'+caption+' · т/сут</p>');
+    for(const [m,flow] of amounts)rows.push(kv(MATERIALS[m],num.format(flow*86400)));
+  }
+  rows.push('<p class="target-note">Проектная рецептура. Подачу ограничивают сырьё, оборудование и приём продуктов. Задание нагрузки доступно в карточке аппарата.</p></article>');
+  return rows.join('');
+}
 export function operatingReadout(world,group,nodes) {
   const cases=nodes.filter(n=>n.recipe && (!n.recipe.coupled || n.recipe.primaryBasis>0));
   const rows=[];
   for(const node of cases) {
+    if(node.recipe.train){rows.push(trainReadout(world,node));continue;}
     const spec=gameProcessSpec(node.type,node.key);
     if(!spec)continue;
     const calc=getOperatingCase(world,node);
@@ -188,11 +210,14 @@ export function qualityReadout(node,edge) {
     if(node?node.stock[i]<=1e-10:cell<0)continue;
     const q=inventoryQuality(object,i,cell??undefined);
     if(!q)continue;
-    rows.push('<article class="assay-readout" data-quality-grade="'+i+'"><h4>'+escapeText(MATERIALS[i])+'</h4>'+
+    rows.push('<article class="assay-readout" data-quality-grade="'+i+'"><h4>'+escapeText(referenceGrade(q.productGrade)?.label??MATERIALS[i])+'</h4>'+
       kv('Сера',val(q.sulfurWtPct*10000,'мг/кг'))+kv('Плотность при 15 °C',val(q.densityKgM3,'кг/м³'))+
       kv('Состояние', (phase[q.phase]??'')+' · '+val(q.temperatureC,'°C')+' · '+val(q.pressureBar,'бар абс.'))+
       (q.cetane!=null?kv('Цетановое число',num.format(q.cetane)):'')+(q.ron!=null?kv('ИОЧ',num.format(q.ron)):'')+
       (q.olefinsVolPct!=null?kv('Олефины',val(q.olefinsVolPct,'% об.')):'')+
+      (q.cfppC!=null?kv('Температура фильтруемости',val(q.cfppC,'°C')):'')+
+      (q.flashClosedC!=null?kv('Температура вспышки',val(q.flashClosedC,'°C')):'')+
+      (q.viscosity50!=null?kv('Вязкость при 50 °C',val(q.viscosity50,'мм²/с')):'')+
       cutTable(q)+'</article>');
   }
   return rows.join('') || '<p class="quiet">Для анализа нужна партия в этом аппарате или линии.</p>';

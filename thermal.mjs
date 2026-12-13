@@ -6,7 +6,7 @@ import { effectiveGroupOnline, inventoryQuality } from './engine.mjs';
 // of their source stream. This display calculation is separate from mass flow.
 const storage = new Map([
   [M.atmosphericResidue,105], [M.vacuumResidue,115], [M.vgo,80], [M.cokerHeavy,85],
-  [M.visResidue,90], [M.distillate,45], [M.diesel,35], [M.gasoline,30], [M.naphtha,35],
+  [M.electrodePitch,155], [M.propylene,25], [M.visResidue,90], [M.distillate,45], [M.diesel,35], [M.gasoline,30], [M.naphtha,35],
 ]);
 const atmosphericCuts = {
   [M.naphtha]:115, [M.distillate]:250, [M.atmosphericResidue]:335, [M.fuelGas]:100, [M.lpg]:100,
@@ -69,7 +69,11 @@ export function updateThermalState(world) {
   for(const node of world.nodes) {
     if(node.process==='design') continue;
     const train=node.type==='at' || node.type==='elouAt' ? 'avt' : node.type;
-    let target=processes[train]?.[node.key];
+    let target=node.recipe?.train?.deliveryC??processes[train]?.[node.key];
+    if(world.studyBasis==='continuous'&&node.process==='transfer'){
+      const supplied=node.outputs.map(m=>[m,node.quality?.[m]?.temperatureC]).filter(([,t])=>Number.isFinite(t));
+      if(supplied.length)target=Object.fromEntries(supplied);
+    }
     const spec=node.recipe && gameProcessSpec(node.type,node.key);
     if(spec){
       const mode=spec.modes[groups.get(node.groupId)?.operatingMode??'normal'];

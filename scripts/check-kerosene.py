@@ -69,9 +69,16 @@ def check(page, url, joint):
     print('Annual deliveries, t', supplied, shipped, flush=True)
     assert {src.split(' · ')[-1] for src, _, _ in supplied} == source_ids
     assert all(dst.endswith(unit) and t > 0 for _, dst, t in supplied)
-    assert all(src.endswith(unit) and 'Сдача' in dst and t > 0 for src, dst, t in shipped)
+    # The Sankey includes both delivery to the finished-goods park and the
+    # downstream site gate. Do not count the same tonne at both boundaries.
+    park = [(dst, t) for src, dst, t in shipped if src.endswith(unit)]
+    assert park and all('Сдача' in dst and t > 0 for dst, t in park)
+    gate = [(src, t) for src, dst, t in shipped if dst.endswith('site-gate-kerosene')]
+    assert len(shipped) == len(park) + len(gate) and gate, shipped
+    assert {src for src, _ in gate} == {dst for dst, _ in park}
     feed_t = sum(t for _, _, t in supplied)
-    product_t = sum(t for _, _, t in shipped)
+    product_t = sum(t for _, t in gate)
+    assert 0 < product_t <= sum(t for _, t in park)
     # 360 continuous days give 421,200 t before vessel holdup and limitations.
     if joint:
         distillates = deliveries('Дистилляты на гидроочистку')

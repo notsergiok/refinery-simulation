@@ -186,6 +186,19 @@ export function buildGroup(world, type, x, y, options = {}) {
   return instantiateGroup(world,type,x,y,spec);
 }
 
+// Site-specific design equipment uses the same port, inventory, pipe and
+// transaction model as a standard catalogue block. Its complete recipe and
+// exposed media travel with the project, including across worker boundaries.
+export function installTrain(world,type,x,y,spec){
+  checkGroupSpec(spec);
+  purchase(world,spec.cost);
+  const g=instantiateGroup(world,type,x,y,spec);
+  for(const node of world.nodes)if(node.groupId===g.id){
+    node.externalMedia=spec.externalMedia[node.key]??{inputs:[],outputs:[]};
+  }
+  return g;
+}
+
 function instantiateGroup(world,type,x,y,spec) {
   const group = {id:'B-' + world.nextId++, type, label:spec.label, x,y,
     width:spec.width, height:spec.height, reference:spec.reference, online:true};
@@ -264,6 +277,7 @@ export function transportable(a, b, kind) {
 // A process vessel may carry several internal streams, although only one
 // product crosses the battery limit through the external port at that vessel.
 export function portMaterials(node, direction) {
+  if(node.externalMedia)return node.externalMedia[direction];
   const descriptor = GROUP_TYPES[node.type];
   const ports = descriptor?.ports;
   if (node.groupId && ports && !ports[direction].includes(node.key)) return [];

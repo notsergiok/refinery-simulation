@@ -173,3 +173,50 @@ test('version 6 adds the side draw once to sized, rearranged atmospheric trains 
   restoreProductionControls(second.world,second.world.productionUndo.controls);
   assert.equal(second.world.nodes.find(n=>n.id===tower.id).setting,prior);
 });
+
+test('versions 5–7 retain material 117 through migration and extend every inventory and universal port',()=>{
+  const w=createEmptyWorld();
+  const group=buildGroup(w,'dispatch:reactionWater',120,40);
+  const sink=w.nodes.find(n=>n.groupId===group.id&&n.process==='sink');
+  const tank=addNode(w,'tank',720,40),sale=addNode(w,'market',1160,40);
+  const width=118;
+  assert.equal(M.reactionWater,width-1);
+  assert.equal(M.calcinedCoke,width);
+  tank.inputs.length=tank.outputs.length=sale.inputs.length=width;
+  sink.stock[M.reactionWater]=.05;
+  w.edges[0].cells[1][M.reactionWater]=.3;
+  sink.boundaryByMaterial=Array(width).fill(0);
+  sink.boundaryByMaterial[M.reactionWater]=2;
+  w.offsite=w.offsiteByMaterial[M.reactionWater]=2;
+  w.input=w.inputByMaterial[M.reactionWater]=2.35;
+  const vectors=world=>[world.inputByMaterial,world.offsiteByMaterial,world.soldByMaterial,
+    ...world.nodes.flatMap(n=>[n.stock,n.finished,n.boundaryByMaterial]).filter(Boolean),
+    ...world.edges.flatMap(e=>e.cells)];
+  for(const v of vectors(w))v.length=width;
+  const balance=totals(w);
+  for(const version of [5,6,7]){
+    const record={version,scenario,world:structuredClone(w)};
+    const loaded=readSavedWorld(record,scenario);
+    assert.equal(loaded.version,SAVE_VERSION);
+    assert.deepEqual(totals(loaded.world),balance);
+    assert.deepEqual(loaded.world.edges[0].materials,[M.reactionWater]);
+    assert.deepEqual(loaded.world.nodes.find(n=>n.id===sink.id).inputs,[M.reactionWater]);
+    assert.equal(loaded.world.nodes.find(n=>n.id===sale.id).inputs.length,MATERIALS.length);
+    assert.equal(loaded.world.nodes.find(n=>n.id===tank.id).outputs.length,MATERIALS.length);
+    const original=vectors(w);
+    for(const [index,v] of vectors(loaded.world).entries()){
+      assert.equal(v.length,MATERIALS.length);
+      assert.deepEqual(v.slice(0,width),original[index]);
+      assert.ok(v.slice(width).every(x=>x===0));
+    }
+    const second=JSON.parse(JSON.stringify(loaded));
+    assert.deepEqual(readSavedWorld(structuredClone(second),scenario),second);
+    step(loaded.world,20);
+    assert.ok(Math.abs(totals(loaded.world).error)<1e-8);
+  }
+  const malformed=structuredClone(w);
+  malformed.edges[0].cells[0].pop();
+  assert.equal(readSavedWorld({version:7,scenario,world:malformed},scenario),null);
+  assert.equal(malformed.inputByMaterial.length,width);
+  assert.equal(readSavedWorld({version:SAVE_VERSION,scenario,world:w},scenario),null);
+});

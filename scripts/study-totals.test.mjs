@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gasolineStudy,utilityGroups,dispatchTotals,dispatchComparison} from './source-review.mjs';
+import {gasolineStudy,utilityGroups,dispatchTotals,dispatchComparison} from './study-totals.mjs';
 
 const run=(site,target,before,after,options={},group=site)=>({
   id:site,label:'Площадка '+site,

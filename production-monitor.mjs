@@ -4,7 +4,8 @@ const number = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2})
 const signed = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2, signDisplay: 'exceptZero'})
 
 function cumulative(world) {
-  return [world.distilledTonnes, world.soldByMaterial[M.gasoline], world.soldByMaterial[M.diesel], world.sold]
+  const diesel=world.soldByMaterial[M.diesel]+(world.soldByMaterial[M.finishedDiesel]??0)
+  return [world.distilledTonnes, world.soldByMaterial[M.gasoline], diesel, world.sold]
 }
 
 // Record the last completed model tick just before the operator changes service
@@ -15,10 +16,10 @@ export function beginProductionComparison(world, label) {
     if (n.recipe?.distillation) rates[0] += n.rate * n.recipe.inputs[0][1]
     if (n.process !== 'sale') continue
     if (n.inputs.length === 1 && n.inputs[0] === M.gasoline) rates[1] += n.rate
-    if (n.inputs.length === 1 && n.inputs[0] === M.diesel) rates[2] += n.rate
+    if (n.inputs.length === 1 && (n.inputs[0] === M.diesel || n.inputs[0] === M.finishedDiesel)) rates[2] += n.rate
     rates[3] += n.rate
   }
-  world.productionComparison = {label, time:world.time, totals:cumulative(world), rates}
+  world.productionComparison = {label, time:world.time, totals:cumulative(world), rates,includesFinishedDiesel:true}
 }
 
 export function productionComparison(world) {
@@ -26,6 +27,8 @@ export function productionComparison(world) {
   if (!saved) return null
   const seconds = world.time - saved.time
   const totals = cumulative(world)
+  // An old observation stored only direct diesel sales as its baseline.
+  if(!saved.includesFinishedDiesel)totals[2]=world.soldByMaterial[M.diesel]
   const rows = ['Первичная перегонка', 'Отгрузка бензина', 'Отгрузка ДТ', 'Отгрузка всего'].map((label,i) => {
     const before = saved.rates[i] * 3600
     const after = seconds > 0 ? (totals[i] - saved.totals[i]) * 3600 / seconds : null

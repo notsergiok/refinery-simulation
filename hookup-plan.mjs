@@ -1,6 +1,7 @@
 // Commissioning is an engineering study on a disposable flowsheet. The user
 // approves concrete line IDs, source grades, duties, endpoints and buildings.
 // No tank stock is counted as a permanent source in this study.
+import {permitsSupply} from './routing-policy.mjs';
 import {buildGroup,connect,connectionOptions,createEmptyWorld,effectiveGroupOnline,getOperatingCase,lineCost,
   GROUP_TYPES,portMaterials,serviceBlockers} from './engine.mjs';
 import {M,MATERIALS,MATERIAL_PHASES} from './scenario-data.mjs';
@@ -30,7 +31,7 @@ function studyCopy(world){
   // Application and engine caches are keyed by object identity. Ports, edge
   // priorities, diesel lane reservations, costs and IDs must all be private.
   // Operation sizing only reads existing inventory and assay arrays.
-  const site=Object.assign(createEmptyWorld(),{nextId:world.nextId,engineeringMode:true,
+  const site=Object.assign(createEmptyWorld(),{nextId:world.nextId,engineeringMode:true,reference:world.reference,
     groups:world.groups.map(g=>({...g})),nodes:world.nodes.map(n=>({...n})),
     edges:world.edges.map(e=>({...e})),serviceDependencies:[...(world.serviceDependencies??[])]});
   getOperatingCase(site,null);
@@ -57,6 +58,9 @@ function equipment(site,plan){
     if(!failures.length){
       // A unit under maintenance is not a demand for a duplicate supply.
       for(const n of active){
+        // The PSA and header keep working when either optional import meter
+        // in the combined utility block is shut. Its own port stays closed.
+        if(n.process==='design'||(n.type==='utility'&&n.process==='source'))continue;
         if(!live(n)){
           failures.push(note(g.id,'equipment-offline',n.label+(n.online===false?' отключён.':' работает с нулевой нагрузкой.'),n.id));
         }else if(n.recipe&&(!n.recipe.coupled||n.recipe.primaryBasis>0)){
@@ -122,7 +126,7 @@ function requests(site,plan,state){
       intakeMaterial(node,o.material,ports)===m);
     if(!dependencies.has(node.groupId))dependencies.set(node.groupId,new Set());
     for(const o of suppliers)dependencies.get(node.groupId).add(o.node.groupId);
-    if(!GROUP_TYPES['import:'+gameMaterialKey(m)]||blockedSupplier(site,p))continue;
+    if(!permitsSupply(site,m)||!GROUP_TYPES['import:'+gameMaterialKey(m)]||blockedSupplier(site,p))continue;
     if(plan.options.allowedImports&&!plan.options.allowedImports.includes(m))continue;
     if(suppliers.length){waiting.push({p,suppliers});continue;}
     if(!purchases.has(m))purchases.set(m,{node,rate:0,targets:new Set()});
@@ -299,7 +303,7 @@ function discharge(site,plan,repair){
   }
   for(const issue of repair.other){
     if(issue.code==='offline'||issue.code==='no-feed')continue;
-    (issue.code==='outlet-offline'?plan.issues:plan.warnings).push(issue);
+    (issue.code==='outlet-offline'||issue.code==='internal-hydrogen'?plan.issues:plan.warnings).push(issue);
   }
 }
 
@@ -321,6 +325,7 @@ function evaluate(plan,after,site){
       const paused=blockedSupplier(site,p);
       const detail=paused?' Проверьте отключённый источник '+paused.groupId+'.':
         d.code==='stalled'?' Проверьте источники и участки до этого входа.':
+        !permitsSupply(site,d.material)?' Для автономной схемы требуется собственный источник.':
         !plan.options.imports||plan.options.allowedImports&&!plan.options.allowedImports.includes(d.material)?
           ' Новая внешняя поставка не разрешена.':' Проверьте пусковую подачу и недостающие входы предыдущих процессов.';
       plan.issues.push({...d,detail:d.detail+detail});

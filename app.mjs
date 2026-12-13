@@ -43,8 +43,8 @@ import { sizingOptions,quoteProcessSize } from './game-sizing.mjs';
 import { equipmentPassport,configureSizeDialog } from './build-sizing-view.mjs';
 import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
 import { setHeaderPriority } from './engine.mjs';
-import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, reviewTarget } from './site-directory.mjs';
-import {showSourceReview} from './source-review.mjs';
+import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, referenceSites, referenceFor, withReference } from './site-directory.mjs';
+import {createReferenceWorld} from './reference-refinery.mjs';
 import {enter,exitProfile} from './account-access.mjs';
 import { siteStore } from './site-save-store.mjs';
 
@@ -121,6 +121,7 @@ async function restore(site){
   return decoded;
 }
 function initialWorld(site){
+  if(referenceFor(site.template))return createReferenceWorld(site.template);
   if(site.template==='empty'){
     const empty=createEmptyWorld();
     empty.cash=1e9;
@@ -892,20 +893,6 @@ try {
     };
   }
 }catch { /* Browser storage can be disabled. */ }
-function reviewItems(){
-  return (repository.reviews??[]).filter(item=>reviewTarget(sites,item.id));
-}
-function reviewSite(id){
-  const items=reviewItems();
-  if(items.length)showSourceReview({id:siteById(id)?.calibratedFrom??id,items,openDialog,
-    openSite:key=>openSite(reviewTarget(sites,key)?.id).catch(e=>toast(e.message))});
-}
-$('review-site').onclick=()=>reviewSite(activeSite);
-const calibrationButton=document.createElement('button');
-calibrationButton.id='open-calibration';calibrationButton.value='calibration';
-calibrationButton.className='action';calibrationButton.hidden=true;
-calibrationButton.textContent='Открыть откалиброванную копию';
-$('review-all').before(calibrationButton);
 const showPolicy=bindSitePolicy(openDialog,policy=>{
   world.sitePolicy=policy;
   showPolicy(policy);
@@ -914,23 +901,37 @@ const showPolicy=bindSitePolicy(openDialog,policy=>{
   renderAside();
   save();
 });
+const templateSummary={
+  island:'Своё топливо, водород, тепло и электричество',
+  grid:'Внешний метан и покупная электроэнергия',
+  demo:'Стартовая схема · 5 000 тыс. т/год',
+  empty:'Собственная схема НПЗ'
+};
+for(const ref of referenceSites){
+  $('site-template').add(new Option(ref.label,ref.template));
+}
 function updateSiteControls(){
   showPolicy(world.sitePolicy);
   populateSites();
   const site=siteById(activeSite);
-  const old=!calibrationButton.hidden;
-  if(old)toast('Открыта схема до калибровки. Обновлённая копия доступна в меню площадок.');
-  $('workspace-menu').textContent=(old?'До калибровки · ':'')+(site.id==='demo'?'Площадки':site.label)+' ▾';
+  $('workspace-menu').textContent=(site.id==='demo'?'Площадки':site.label)+' ▾';
   $('workspace-menu').title='Выбрать площадку · '+site.label;
-  $('scenario-description').textContent=site.template==='demo'?demoDescription:'Собственная схема НПЗ. Задайте параметры оборудования и соедините совместимые потоки.';
+  $('scenario-description').textContent=referenceFor(site.template)?
+    'В исходной схеме две линии по 15 млн т/год. Одна принимает Urals, вторая — конденсат Eagle Ford. '+templateSummary[site.template]+'. Изменения сохраняются в вашей учётной записи.':
+    site.template==='demo'?demoDescription:'Собственная схема НПЗ. Задайте параметры оборудования и соедините совместимые потоки.';
 }
 async function openSite(id,{preserveCurrent=true}={}){
-  const site=siteById(id);
-  if(!site||switching||id===activeSite)return;
+  if(switching||id===activeSite)return;
   switching=true;
   try{
+  if(!siteById(id)){
+    if(!referenceSites.some(s=>s.id===id))return;
+    await editDirectory(rows=>withReference(rows,id));
+  }
+  const site=siteById(id);
   const record=await restore(site);
   if(!siteById(id))return;
+  const nextWorld=browserDesign(record?.world || initialWorld(site));
   arrangement.reset();settleClock();
   if(preserveCurrent)save();
   stopScheduling();
@@ -938,7 +939,7 @@ async function openSite(id,{preserveCurrent=true}={}){
   try{storage?.setItem(ACTIVE_SITE_KEY,id);}catch{}
   invalidateProgram();
   periodView?.destroy();periodView=null;
-  world=browserDesign(record?.world || initialWorld(site));
+  world=nextWorld;
   study.restart(world,record?.timing??null,unmodifiedExample(site,record));
   outletPlan=planOutletRepair(world);
   updateDesignControls();
@@ -974,13 +975,9 @@ async function editDirectory(edit){
   return apply();
 }
 function populateSites(){
-  const list=$('site-list');
-  const imported=reviewItems();
-  calibrationButton.hidden=!repository.calibrationUpdate?.(siteById(activeSite),world);
-  $('review-site').hidden=!imported.some(r=>r.id===(siteById(activeSite)?.calibratedFrom??activeSite));
-  $('review-all').hidden=!imported.length;
-  list.replaceChildren();
-  for(const site of sites){
+  const list=$('site-list'),examples=$('reference-list');
+  list.replaceChildren();examples.replaceChildren();
+  function addChoice(site,parent,canRemove){
     const row=document.createElement('div');row.className='site-row';
     const button=document.createElement('button');button.value=site.id;button.id='open-'+site.id;
     button.className='site-choice';button.disabled=site.id===activeSite;
@@ -989,56 +986,38 @@ function populateSites(){
     const note=document.createElement('small');
     const layout=button.disabled?world:sessionSaves.get(site.id)?.world;
     note.textContent=layout?(button.disabled?'Открыта':'Продолжить')+' · Установок '+layout.groups.length+' · Аппаратов '+layout.nodes.length:
-      site.template==='demo'?'Стартовая схема · 5 000 тыс. т/год':'Собственная схема НПЗ';
-    const source=imported.find(r=>r.id===(site.calibratedFrom??site.id))?.summary;
-    if(source)note.textContent=(button.disabled?'Открыта · ':'')+source.mapped+' уст. по данным · '+source.status;
-    if(button.disabled&&!calibrationButton.hidden)note.textContent='Открыта версия до калибровки · Изменения останутся в этой схеме';
+      templateSummary[site.template];
     button.append(label,note);
+    row.append(button);parent.append(row);
+    if(!canRemove)return;
     const remove=document.createElement('button');remove.value='delete:'+site.id;remove.textContent='Удалить';
     remove.className='site-remove';remove.setAttribute('aria-label','Удалить площадку «'+site.label+'»');
-    row.append(button,remove);list.append(row);
+    row.append(remove);
   }
+  for(const source of referenceSites){
+    const saved=siteById(source.id);
+    addChoice(saved??source,examples,!!saved);
+  }
+  for(const site of sites)if(!referenceSites.some(s=>s.id===site.id))addChoice(site,list,true);
+  $('site-list-title').hidden=!list.childElementCount;
 }
 function showSites(){
   populateSites();$('workspace-dialog').returnValue='cancel';openDialog($('workspace-dialog'));
 }
 $('workspace-menu').onclick=showSites;
-async function openCalibration(){
-  const source=activeSite;
-  const update=repository.calibrationUpdate?.(siteById(source),world);
-  if(!update||switching||!await save())return;
-  let target,created;
-  try{
-    await editDirectory(async current=>{
-      if(!current.some(s=>s.id===source))throw new Error('Площадка уже удалена.');
-      target=update.find(current);
-      if(target)return current;
-      const {site,record}=update.create();
-      if(!readSavedWorld(record,site.scenario))throw new Error('Не удалось открыть обновлённую схему.');
-      await repository.write(projectKey(site),record);
-      created=target=site;
-      return [...current,site];
-    });
-  }catch(error){
-    if(created)await repository.remove(projectKey(created));
-    throw error;
-  }
-  if(activeSite===source)await openSite(target.id);
-}
 let deletingSite;
 $('workspace-dialog').addEventListener('close',()=>{
   const action=$('workspace-dialog').returnValue;
-  if(action==='calibration'){openCalibration().catch(e=>toast(e.message));return;}
-  if(action==='review'){reviewSite(null);return;}
   if(action==='new'){
     $('site-name').value='';$('site-template').value='empty';
     $('site-create-dialog').returnValue='cancel';openDialog($('site-create-dialog'));$('site-name').focus();
   }else if(action?.startsWith('delete:')){
     deletingSite=siteById(action.slice(7));
     if(!deletingSite)return;
-    $('site-delete-info').textContent='Удалить «'+deletingSite.label+'» вместе с её установками и историей?';
+    $('site-delete-info').textContent='Удалить «'+deletingSite.label+'» вместе с её установками и историей?'+
+      (referenceSites.some(s=>s.id===deletingSite.id)?' Исходный пример останется доступен.':'');
     $('site-delete-dialog').returnValue='cancel';openDialog($('site-delete-dialog'));
-  }else if(siteById(action))openSite(action).catch(e=>toast(e.message));
+  }else if(action!=='cancel')openSite(action).catch(e=>toast(e.message));
 });
 $('site-create-dialog').addEventListener('close',async()=>{
   if($('site-create-dialog').returnValue!=='create'){showSites();return;}
@@ -1064,7 +1043,6 @@ $('site-delete-dialog').addEventListener('close',async()=>{
 });
 window.addEventListener('storage',async event=>{
   if(event.key===repository.directoryKey){
-    await repository.refreshDirectory?.();
     sites=loadDirectory(storage);
     if(!siteById(activeSite)){
       sessionSaves.delete(activeSite);

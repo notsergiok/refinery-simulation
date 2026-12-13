@@ -6,8 +6,9 @@ import {checkProductionTargets} from './production-controls.mjs';
 import {upgradeProductParks} from './park-upgrade.mjs';
 import {upgradeKeroseneDraws} from './kerosene-upgrade.mjs';
 
-export const SAVE_VERSION = 7;
-const previousMaterialCount = 26;
+export const SAVE_VERSION = 8;
+const originalMaterialCount = 26;
+const v7MaterialCount = 118;
 const nonnegative = value => Number.isFinite(value) && value >= 0;
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9._:-]+$/.test(id);
 const validSitePoint = n => (n.siteX === undefined && n.siteY === undefined)
@@ -17,9 +18,12 @@ const counters = ['time','remainder','distilledTonnes','cash','nextId','input','
 // Decode only a newly parsed record. The original browser storage is kept until
 // the game saves a complete upgraded world through its normal save path.
 export function readSavedWorld(record, scenario){
-  if(!record || record.scenario !== scenario || ![4,5,6,SAVE_VERSION].includes(record.version))return null;
+  if(!record || record.scenario !== scenario || ![4,5,6,7,SAVE_VERSION].includes(record.version))return null;
   const legacy = record.version === 4;
-  const count = legacy ? previousMaterialCount : MATERIALS.length;
+  // Historic fixtures may have been re-exported with current-size vectors.
+  // Accept a single known width across the complete save before widening it.
+  const v7=record.version<8 && record.world?.inputByMaterial?.length===v7MaterialCount;
+  const count=legacy?originalMaterialCount:v7?v7MaterialCount:MATERIALS.length;
   const stock = a => Array.isArray(a) && a.length === count && a.every(nonnegative);
   const w = record.world;
   if(!w || !Array.isArray(w.nodes) || !Array.isArray(w.groups) || !Array.isArray(w.edges))return null;
@@ -49,7 +53,7 @@ export function readSavedWorld(record, scenario){
   const ids = [...w.groups,...w.nodes,...w.edges].map(o=>o.id);
   if(new Set(ids).size!==ids.length)return null;
 
-  if(legacy){
+  if(count<MATERIALS.length){
     // Existing material IDs are stable. New feedstocks begin at zero in every
     // ledger, including the finished fraction and the inventories in transit.
     for(const a of ledgers)while(a.length<MATERIALS.length)a.push(0);
@@ -57,11 +61,13 @@ export function readSavedWorld(record, scenario){
       if(node.groupId || !['tank','market'].includes(node.type))continue;
       for(const field of ['inputs','outputs']){
         const mask=node[field];
-        if(mask.length===previousMaterialCount && mask.every((id,i)=>i===id)){
-          for(let id=previousMaterialCount;id<MATERIALS.length;id++)mask.push(id);
+        if(mask.length===count && mask.every((id,i)=>i===id)){
+          for(let id=count;id<MATERIALS.length;id++)mask.push(id);
         }
       }
     }
+  }
+  if(legacy){
     for(const g of [...w.groups])if(g.type==='design' && g.cardId)upgradeCardGroup(w,g);
   }
   if(record.version<6)upgradeProductParks(w);
@@ -69,9 +75,7 @@ export function readSavedWorld(record, scenario){
   const endpoints=new Map(w.nodes.map(n=>[n.id,n]));
   for(const e of w.edges)if(!e.schematic && e.materials==null)
     e.materials=transportable(endpoints.get(e.from),endpoints.get(e.to),e.kind);
-  if(record.version<SAVE_VERSION){
-    upgradeKeroseneDraws(w);
-    record.version=SAVE_VERSION;
-  }
+  if(record.version<7)upgradeKeroseneDraws(w);
+  record.version=SAVE_VERSION;
   return record;
 }

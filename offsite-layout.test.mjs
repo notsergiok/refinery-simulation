@@ -106,3 +106,11 @@ test('a product tank supplying a sales post and an intermediate tank feeding a p
   const pending=optimizeScheme(w,{offsites:true,signal:abort.signal});
   abort.abort();assert.equal(await pending,null);assert.deepEqual(captureSchemeLayout(w),before);
 });
+
+test('reference service trains retain their functional zone without a global catalogue entry',()=>{
+  const groups=['gas','energy','water','effluent','recovery','unknown'].map((offsiteZone,i)=>({
+    id:'P-'+i,type:'train:'+i,offsiteZone
+  }));
+  const roles=offsiteAssignments({groups,nodes:[],edges:[]});
+  assert.deepEqual([...roles.values()],['gas','energy','water','effluent','recovery']);
+});

@@ -1,4 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
+import {isDeepStrictEqual} from 'node:util';
 import {chmodSync} from 'node:fs';
 import {loadDirectory,validSite} from '../site-directory.mjs';
 import {readSavedWorld} from '../saved-world.mjs';
@@ -39,17 +40,7 @@ export function openProjects(filename){
     const row=lookup.get(owner);
     return {directory:row?.directory?JSON.parse(row.directory):null,active:row?.active??null};
   }
-  // A null payload is an untouched template. Keep its compressed design and
-  // reference data in the authenticated collection, outside the project DB.
-  // A removed row must never be silently reseeded at the next login.
-  function seed(owner,sites){
-    if(list(owner).directory)return;
-    transaction(()=>{
-      setRows.run(owner,JSON.stringify(sites),null);
-      for(const {id} of sites)store.run(owner,id,'null');
-    });
-  }
-  function update(owner,directory){
+  function update(owner,directory,previous){
     if(!Array.isArray(directory)||!directory.length ||
       !directory.every(r=>validSite(r)&&r.label.length<=80&&r.id.length<=128))return 400;
     const ids=new Set(directory.map(r=>r.id));
@@ -57,6 +48,8 @@ export function openProjects(filename){
     const rows=directory.map(({id,label,scenario,template})=>({id,label,scenario,template}));
     transaction(()=>{
       const {active,directory:before}=list(owner);
+      // Opening a template in a stale tab must not erase newer projects.
+      if(previous!==undefined&&!isDeepStrictEqual(previous,before))throw 409;
       for(const row of before??defaults)if(!ids.has(row.id))remove.run(owner,row.id);
       setRows.run(owner,JSON.stringify(rows),ids.has(active)?active:null);
     });
@@ -77,10 +70,5 @@ export function openProjects(filename){
   function erase(owner,id){
     transaction(()=>{remove.run(owner,id);clearActive.run(owner,id);});
   }
-  function project(owner,id,template){
-    const row=read.get(owner,id);
-    return row?.payload==='null'&&template?JSON.stringify(template.record()):row?.payload??'null';
-  }
-  const present=db.prepare('SELECT 1 FROM projects WHERE owner=? AND id=?');
-  return {list,update,save,erase,seed,read:project,has:(owner,id)=>!!present.get(owner,id),close:()=>db.close()};
+  return {list,update,save,erase,read:(owner,id)=>read.get(owner,id)?.payload??'null',close:()=>db.close()};
 }

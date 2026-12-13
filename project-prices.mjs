@@ -114,6 +114,10 @@ export function salePrice(prices,material,marketId){
 // calculateGameProcess supplies MW at a one-tonne-per-hour basis.
 export function operatingPrice(recipe,energy,prices,secondaryBlend=false){
   const base=recipe?.cost??0;
+  if(recipe?.train){
+    const electricity=recipe.train.gridPower?(energy?.electricityKWh??0)*(prices?.['utility:electricity']??utilities.electricity[0]):0;
+    return base+electricity+(energy?.coolingKWh??0)*(prices?.['utility:cooling']??utilities.cooling[0]);
+  }
   if(recipe?.coupled&&recipe.primaryBasis===0)return base;
   const electrolysis=recipe?.meteredElectricity||recipe?.id==='card:6.07';
   if(!prices&&!electrolysis)return base;
@@ -168,7 +172,7 @@ export function repriceReport(world,report,draft={}){
   const net=netUtilityPrices(prices,mode);
   const meters=(report.energy?.meters??[]).map(m=>{
     const node=nodes.get(m.nodeId);
-    const recipe={cost:(node?.recipe?.cost??0)*m.thermalBasisT,meteredElectricity:node?.type==='card:6.07'};
+    const recipe={train:node?.recipe?.train,cost:(node?.recipe?.cost??0)*m.thermalBasisT,meteredElectricity:node?.type==='card:6.07'};
     return {m,recipe};
   }).filter(({m})=>m.nodeId!=='site-gate-energy-meter');
   for(const name of Object.keys(utilities)){

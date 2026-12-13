@@ -9,14 +9,17 @@ export function crudeSources(world) {
 
 export function prepareDesign(world) {
   world.engineeringMode=true;
-  // Upgrade captions of existing sites, preserving the selected feed assay.
+  // Replace only the old catalogue's default captions. An assay name can
+  // also be a deliberate part of the project-specific line identifier.
+  const legacyUnits=new Set(['Трубопровод Urals · коммерческий учёт','Резервуар Urals А','Резервуар Urals Б']);
   for(const group of world.groups) {
     if(!['source','import:crude','dispatch:crude','header:crude','avt','elouAt','at'].includes(group.type))continue;
     const template=GROUP_TYPES[group.type];
     if(!template)continue;
-    if(group.label.includes('Urals'))group.label=template.label;
-    group.reference=template.reference;
-    for(const node of world.nodes)if(node.groupId===group.id && node.label.includes('Urals')) {
+    if(group.label==='Приём Urals и сырьевой парк'||group.label===template.label.replace('Нефть сырая','Нефть Urals'))
+      group.label=template.label;
+    if(group.reference?.includes('Urals TBP'))group.reference=template.reference;
+    for(const node of world.nodes)if(node.groupId===group.id && legacyUnits.has(node.label)) {
       node.label=template.units.find(u=>u.key===node.key)?.label??node.label;
     }
   }

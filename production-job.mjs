@@ -20,10 +20,21 @@ export function annualProgram(forecast,groups=[]){
   if(!report?.closed||report.partial)throw new Error('Нужен полный годовой расчёт.');
   const {money,balance,sales,materials,energy}=report;
   const purchases=materials.filter(x=>x.received>0).map(({material,received,purchaseRubles})=>({material,tonnes:received,purchaseRubles}));
+  // Each consumption posting carries both its equipment ID and group ID.
+  // Index them once: large refineries must not replay the whole ledger
+  // for every train. Group and equipment IDs are unique in a design.
+  const consumed=new Map();
+  for(const row of report.streams){
+    if(row.direction!=='consumed')continue;
+    for(const id of [row.groupId,row.nodeId]){
+      if(!id)continue;
+      if(!consumed.has(id))consumed.set(id,new Map());
+      const totals=consumed.get(id);
+      totals.set(row.material,(totals.get(row.material)??0)+row.tonnes);
+    }
+  }
   const loads=groups.map(({id,label,primary,capacityT})=>{
-    const scope=forecast.groups?.some(g=>g.id===id)?'group:':'process:';
-    const block=periodReport(forecast,'year',0,scope+id);
-    const throughputT=block?.materials.find(r=>r.material===primary)?.consumed??0;
+    const throughputT=consumed.get(id)?.get(primary)??0;
     return {id,label,throughputT,load:capacityT?throughputT/capacityT:0};
   });
   return {money,sales,purchases,groups:loads,mass:massAccount(report),heat:energy?.account?.closed,

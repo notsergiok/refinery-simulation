@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {M,MATERIALS} from '../scenario-data.mjs';
 import {classStudy} from './class-study.mjs';
-import {gasolineStudy} from '../source-review.mjs';
+import {gasolineStudy} from './study-totals.mjs';
 
 const sum=(rows,fn)=>rows.reduce((s,r)=>s+fn(r),0);
 const json=(...p)=>JSON.parse(readFileSync(join(...p)));

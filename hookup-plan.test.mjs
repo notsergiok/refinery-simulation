@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildGroup,connect,createEmptyWorld,createWorld,portMaterials,setGroupOnline,
+import {buildGroup,connect,createEmptyWorld,createWorld,portMaterials,setGroupOnline,setLoad,
   setServiceDependency,step,totals} from './engine.mjs';
 import {M,MATERIAL_PHASES} from './scenario-data.mjs';
 import {PROCESS_TYPES} from './process-catalog.mjs';
 import {receivedMaterial} from './feed-services.mjs';
 import {planHookup,applyHookup,productionAlternatives} from './hookup-plan.mjs';
 import {siteStreams} from './stream-explorer.mjs';
+import {gameAdvice} from './game-advisor.mjs';
+import {startupPurchases} from './startup-feed.mjs';
 
 function plant(...types){
   const w=createEmptyWorld();
@@ -218,4 +220,54 @@ test('on-site production replaces hydrogen procurement only with feasible feed, 
   const again=planHookup(w);
   assert.equal(again.status,'complete');
   assert.deepEqual(productionAlternatives(w,again),[]);
+});
+
+for(const kind of ['psa','utility'])test(kind+' · wizard and advice recognize a one-time hydrogen start without a permanent import',()=>{
+  const w=plant('import:naphtha','card:2.01','card:1.04','card:3.01',kind);
+  const [source,hydro,split,reform,psa]=w.groups;
+  for(const n of w.nodes)if(n.groupId===psa.id&&n.process==='source')setLoad(w,n.id,0);
+  link(w,source,hydro,M.naphtha);
+  link(w,hydro,split,M.sweetNaphtha);
+  link(w,split,reform,M.heavyNaphtha);
+  link(w,reform,psa,M.richGas);
+  link(w,psa,hydro,M.hydrogen);
+  const before=structuredClone(w),lots=startupPurchases(w);
+  assert.deepEqual(lots.map(l=>l.material),[M.hydrogen]);
+  const p=planHookup(w);
+  assert.deepEqual(p.issues,[]);
+  assert.deepEqual(purchased(p),[]);
+  assert.ok(shed(p).includes('dispatch:reformate'));
+  assert.deepEqual(w,before);
+  const advice=gameAdvice(w).rows;
+  assert.ok(advice.some(row=>row.action.kind==='repair'));
+  assert.ok(!advice.some(row=>row.action.type==='import:hydrogen'));
+  assert.deepEqual(startupPurchases(w),lots);
+  applyHookup(w,p);
+  assert.equal(planHookup(w).status,'complete');
+  step(w,1800);
+  assert.equal(w.inputByMaterial[M.hydrogen],lots[0].tonnes);
+  assert.ok(w.soldByMaterial[M.reformate]>1);
+  assert.equal(planHookup(w).status,'complete');
+  // Charged lines and residual stocks do not sustain a disconnected loop.
+  setGroupOnline(w,source.id,false);
+  assert.ok(planHookup(w).issues.some(d=>d.material===M.hydrogen&&d.code==='stalled'));
+});
+
+test('reference automation keeps H₂ onsite and respects the island energy boundary',()=>{
+  for(const mode of ['island','grid']){
+    const w=plant('card:2.09','dispatch:hydrogen');
+    w.reference={mode};
+    const [smr,terminal]=w.groups;
+    const p=planHookup(w);
+    const buysMethane=mode==='grid';
+    assert.equal(purchased(p).includes('import:methane'),buysMethane);
+    assert.equal(gameAdvice(w).rows.some(r=>r.action.type==='import:methane'),buysMethane);
+    assert.ok(!shed(p).includes('dispatch:hydrogen'));
+    assert.ok(!p.routes.some(r=>r.toGroup===terminal.id));
+    if(buysMethane)assert.ok(p.issues.some(r=>r.code==='internal-hydrogen'));
+    else assert.ok(p.issues.some(r=>r.material===M.methane&&r.detail.includes('собственный источник')));
+    // Manual topology edits remain possible when a designer changes the brief.
+    assert.ok(link(w,smr,terminal,M.hydrogen));
+  }
+  assert.ok(shed(planHookup(plant('card:2.09'))).includes('dispatch:hydrogen'));
 });

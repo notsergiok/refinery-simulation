@@ -10,7 +10,7 @@ import {setSourceQuality} from './engine.mjs';
 import {purchasePrice,setProjectPrices} from './project-prices.mjs';
 
 export const modes=['low','normal','high'];
-export const modeNames={low:'Мягкий',normal:'Базовый',high:'Жёсткий'};
+export const modeNames={low:'Мягкий',normal:'Базовый',high:'Жёсткий',fixed:'Фиксированный режим'};
 export const gradeChoices=Object.entries(crudeCatalog).sort(([,a],[,b])=>a.label.localeCompare(b.label,'ru'));
 export function crudeSources(world){
   return world.nodes.filter(n=>n.process==='source'&&n.outputs[0]===M.crude);
@@ -20,16 +20,21 @@ export function productionUnits(world){
   for(const n of world.nodes){
     if(!n.recipe||!n.groupId)continue;
     const spec=gameProcessSpec(n.type,n.key);
-    if(!spec)continue;
+    if(!spec&&!n.type?.startsWith('train:'))continue;
     if(!members.has(n.groupId))members.set(n.groupId,new Set());
-    members.get(n.groupId).add(spec);
+    if(spec)members.get(n.groupId).add(spec);
   }
   return world.groups.filter(g=>members.has(g.id)&&g.online!==false).map(g=>{
     const specs=[...members.get(g.id)];
     const targets=Object.fromEntries(modes.map(m=>[m,[...new Set(specs.map(s=>operatingTarget(s,m).label))].join(' · ')]));
     const first=world.nodes.find(n=>n.groupId===g.id&&n.recipe&&(!n.recipe.coupled||n.recipe.primaryBasis))??world.nodes.find(n=>n.groupId===g.id&&n.recipe);
-    const primary=M[specs[0].primary],capacityT=(g.sizing?.capacityTph??first.nominalRate*3600)*8640;
-    return {id:g.id,label:g.label,primary,capacityT,mode:g.operatingMode??'normal',targets};
+    const capacityT=(g.sizing?.capacityTph??first.nominalRate*3600)*8640;
+    // Static trains can be loaded, bounded and measured like the flexible
+    // units. They have one recipe and no mode variable in the search.
+    if(!specs.length)return {id:g.id,label:g.label,capacityT,mode:'fixed',
+      primary:first.recipe.primaryIndex??first.recipe.inputs[0][0],
+      targets:{fixed:'Меняется только загрузка установки'}};
+    return {id:g.id,label:g.label,primary:M[specs[0].primary],capacityT,mode:g.operatingMode??'normal',targets};
   });
 }
 
@@ -55,8 +60,8 @@ export function programOptions(world,input={}){
       if(Object.keys(clean).length)result[key][+id]=clean;
     }
   }
-  for(const {id} of units){
-    if(modes.includes(input.modes?.[id]))result.modes[id]=input.modes[id];
+  for(const {id,mode} of units){
+    if(mode!=='fixed'&&modes.includes(input.modes?.[id]))result.modes[id]=input.modes[id];
     const clean=check(input.loads?.[id],'',1);
     if(Object.keys(clean).length)result.loads[id]=clean;
   }
@@ -110,7 +115,7 @@ export function objectiveValue(objective,data,hasCrude){
 // Continuous quantities are optimized jointly at every point. Discrete modes
 // use full enumeration on small sites and a bounded coordinate search on large ones.
 export function* searchProgram(world,options,evaluate){
-  const units=productionUnits(world),flex=units.filter(u=>options.search&&!options.modes[u.id]);
+  const units=productionUnits(world).filter(u=>u.mode!=='fixed'),flex=units.filter(u=>options.search&&!options.modes[u.id]);
   const initial=Object.fromEntries(units.map(u=>[u.id,options.modes[u.id]??u.mode]));
   const shares=!options.alt?[0]:options.alt.share==null?[0,.25,.5,.75,1]:[options.alt.share];
   const full=Math.pow(3,flex.length)*shares.length<=30;

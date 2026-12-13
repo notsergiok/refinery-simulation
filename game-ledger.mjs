@@ -4,6 +4,7 @@
 import {usesFuelDispatch} from './site-policy.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
 import {recordFuelSale,mergeFuelSales} from './game-fuel-classes.mjs';
+import {recordGradeAnalysis,gradeAnalysis} from './grade-analysis.mjs';
 import {recordEnergy,reportEnergy,mergeEnergyByProcess} from './game-energy-ledger.mjs';
 import {activeGate,settleGate} from './site-gate.mjs';
 import {mergeGate} from './gate-history.mjs';
@@ -43,11 +44,12 @@ function takeSample(sample,q,mass){
   for(const name of ['ron','cetane'])if(Number.isFinite(q[name])){
     sample[name+'Sum']+=q[name]*volume;sample[name+'Weight']+=volume;
   }
+  if(q.productGrade)recordGradeAnalysis(sample,q,mass,volume);
 }
 function sampleValues(s,tonnes=s?.mass){
   const mean=(sum,weight)=>weight>0?sum/weight:null;
   const sulfurWtPct=mean(s?.sulfurMass,s?.sulfurWeight);
-  return {sulfurWtPct,sulfurMgKg:sulfurWtPct==null?null:sulfurWtPct*10000,densityKgM3:mean(s?.densityWeight,s?.volume),
+  return {...gradeAnalysis(s,tonnes,s?.volume),sulfurWtPct,sulfurMgKg:sulfurWtPct==null?null:sulfurWtPct*10000,densityKgM3:mean(s?.densityWeight,s?.volume),
     ...(s?.olefinsMass>0&&s.olefinsMass>=tonnes*(1-1e-9)?{olefinsVolPct:mean(s.olefinsSum,s.volume)}:{}),
     ron:mean(s?.ronSum,s?.ronWeight),cetane:mean(s?.cetaneSum,s?.cetaneWeight)};
 }
@@ -187,7 +189,8 @@ function lotFor(month,material,node,quote,monthIndex){
     ['industrialDistillate','industrialGasoline'].includes(marketId)?'off-spec':marketId==='offsite'?'offsite':quote?.eligible===true||marketId==='component'?'component':'unclassified');
   // One commercial lot per terminal, grade and market in this calendar
   // month. Weighted realized prices retain variable-price receipts exactly.
-  const key=terminalId+'|'+material+'|'+marketId+'|'+grade;
+  const target=quote?.quality?.productGrade;
+  const key=terminalId+'|'+material+'|'+marketId+'|'+grade+(target?'|'+target:'');
   let index=lotIndexes.get(month);
   if(!index){
     index=new Map(month.sales.map(l=>[l.key,l]));lotIndexes.set(month,index);

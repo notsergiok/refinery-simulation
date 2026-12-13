@@ -5,9 +5,9 @@ import {escapeText as esc} from './inspector-notes.mjs';
 
 const money=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
 const count=(n,key)=>'<strong data-hookup-count="'+key+'">'+n+'</strong>';
-function line(item){
+function line(item,groups){
   const alt=item.material!==item.inputMaterial && item.inputMaterial!=null;
-  const endpoint=side=>'<span>'+esc(item[side+'Label'])+'<small>'+esc([item[side+'Group'],item[side]].filter(Boolean).join(' · '))+'</small></span>';
+  const endpoint=side=>'<span>'+esc(item[side+'Label'])+'<small>'+esc([item[side+'Group'],item[side],groups.get(item[side+'Group'])?.shortLabel].filter(Boolean).join(' · '))+'</small></span>';
   return '<li class="hook-line"><div><b>'+esc(MATERIALS[item.material])+'</b><em>'+formatDaily(item.rateTph)+'</em></div>'+
     '<div class="hook-path">'+endpoint('from')+'<i aria-hidden="true">→</i>'+endpoint('to')+'</div>'+
     (alt?'<p>Позиция приёма · '+esc(MATERIALS[item.inputMaterial])+'</p>':'')+
@@ -22,8 +22,8 @@ function block(title,items,fn,expanded=false){
   if(!items.length)return '';
   return '<details class="hook-section" '+(expanded?'open':'')+'><summary>'+title+' <span>'+items.length+'</span></summary><ul>'+items.map(fn).join('')+'</ul></details>';
 }
-function diagnostic(d){
-  const meta=[d.groupId,d.nodeId].filter(Boolean).join(' · ');
+function diagnostic(d,groups){
+  const meta=[groups.get(d.groupId)?.shortLabel,d.groupId,d.nodeId].filter(Boolean).join(' · ');
   const rates=Number.isFinite(d.requiredTph);
   const name=MATERIALS[d.material]??'';
   const detail=name&&d.detail.startsWith(name+' · ')?d.detail.slice(name.length+3):d.detail;
@@ -47,7 +47,8 @@ function renderPlan(plan,groups){
   const unchanged=plan.status!=='ready';
   const prior=groups.get(plan.groupId)?.label??'Вся площадка';
   const title=plan.issues.length&&plan.status==='ready'?'Часть ограничений останется':states[plan.status];
-  const routes=block('Линии и направления',plan.routes,line,true);
+  const describe=d=>diagnostic(d,groups);
+  const routes=block('Линии и направления',plan.routes,r=>line(r,groups),true);
   const builds=block('Новые объекты',plan.builds,facility,true);
   const help=plan.status==='empty'?'Начните с установки или приёмного узла.':'Проверка связей не гарантирует фактическую загрузку. После расчёта сверьте расходы и запасы в балансе.';
   return '<div class="hook-summary"><div><small>'+esc(prior)+'</small><b>'+esc(title)+'</b></div>'+
@@ -56,15 +57,15 @@ function renderPlan(plan,groups){
     '<div class="hook-columns"><section><h3>Диагностика схемы</h3>'+
     (missing.some(d=>d.code==='missing')&&!plan.options.producer?
       '<details class="hook-section hook-production"><summary>Проверить собственное производство</summary><div></div></details>':'')+
-    block('Требуют внимания',missing,diagnostic,true)+
-    block('Частичная загрузка',partial,diagnostic,!missing.length)+
-    block('С подачей',available,diagnostic,!missing.length&&!partial.length)+
+    block('Требуют внимания',missing,describe,true)+
+    block('Частичная загрузка',partial,describe,!missing.length)+
+    block('С подачей',available,describe,!missing.length&&!partial.length)+
     (!plan.diagnostics.length?'<p>Нет входов для проверки.</p>':'')+'</section>'+
     '<section><h3>'+(unchanged?'Итог проверки':'Предлагаемые изменения')+'</h3>'+
     (partial.length?'<p>Частичная загрузка возможна при действующих связях. Мастер не покупает дополнительное сырьё только ради выхода на номинальную мощность.</p>':'')+
     (plan.diversions.length?'<p class="eng-warning">Будет перенаправлена часть действующей отгрузки. Линии '+plan.diversions.map(esc).join(', ')+'.</p>':'')+
-    block(unchanged?'Ограничения':'После обвязки останутся ограничения',plan.issues,diagnostic,true)+
-    block('Замечания',warn,diagnostic)+builds+routes+
+    block(unchanged?'Ограничения':'После обвязки останутся ограничения',plan.issues,describe,true)+
+    block('Замечания',warn,describe)+builds+routes+
     (!routes&&!builds?'<p>Объектов и линий для добавления нет.</p>':'')+
     '<p>'+help+'</p></section></div>';
 }

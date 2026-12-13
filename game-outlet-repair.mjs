@@ -1,6 +1,7 @@
 // Recover stranded product using physical boundary tanks and handling stations.
 // All internal duties are t/s. The preview and application use the same building
 // and connection operations, including grade segregation and site-based prices.
+import {permitsSale} from './routing-policy.mjs';
 import {GROUP_TYPES,buildGroup,connect,connectionOptions,createEmptyWorld,
   effectiveGroupOnline,lineCost,portMaterials} from './engine.mjs';
 import {M,MATERIALS,MATERIAL_PHASES} from './scenario-data.mjs';
@@ -238,6 +239,10 @@ function inspect(world,selected,study){
       }
     }
     if(gap<=EPS)continue;
+    if(!permitsSale(world,m)){
+      note(node.groupId,'internal-hydrogen','Экспорт водорода исключён. Проверьте подачу на внутренние процессы и загрузку производства водорода.',node.id,m);
+      continue;
+    }
     const options=(receivers.get(m)??[]).filter(r=>r.node.id!==node.id&&(!node.groupId||r.node.groupId!==node.groupId));
     const reachableSpare=options.filter(r=>path.seen.has(key(r.node.id,m))).reduce((q,r)=>q+r.free,0);
     if(reachableSpare>EPS){

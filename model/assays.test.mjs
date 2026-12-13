@@ -33,7 +33,7 @@ test('the original register preserves nulls, separate grade samples and explicit
       assert.ok(s.apiGravity>0);
       assert.match(s.source,/^https:\/\//);
       assert.ok(s.reference&&s.method&&s.notes);
-    }else assert.ok(['light','heavy'].includes(key));
+    }else assert.ok(['light','heavy','eagleFordCondensate'].includes(key));
   }
 });
 

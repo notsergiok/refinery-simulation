@@ -1,3 +1,4 @@
+import {continuousStudy} from './continuous-study.mjs';
 // Each study starts at the site's actual inventories. Rates, assays, elapsed
 // time and ledger postings belong to a separate world, including during replay.
 import {advanceTime,totals,refreshDisplayProcesses} from './engine.mjs';
@@ -76,7 +77,6 @@ function captureState(world,points,previous){
 export function* calculateStudy(world) {
   world.forecastOnly=true;
   world.engineeringMode=true;
-  world.initial=totals(world).stored;
   if(world.time>0)delete world.startupPurchases;
   world.time=world.remainder=world.input=world.sold=world.offsite=world.recovered=world.distilledTonnes=0;
   for(const key of ['inputByMaterial','soldByMaterial','offsiteByMaterial'])world[key].fill(0);
@@ -84,15 +84,17 @@ export function* calculateStudy(world) {
     n.processedTonnes=n.soldTonnes=0;
     n.boundaryByMaterial?.fill(0);
   }
-  resetLedger(world);
   const points=frameState(world);
+  const continuous=world.studyBasis==='continuous'?continuousStudy(world):null;
+  world.initial=totals(world).stored;
+  resetLedger(world);
   const sellers=world.nodes.filter(n=>n.process==='sale');
   let state=captureState(world,points);
   const frame=day=>({day,state,sales:sellers.map(n=>n.soldTonnes),crude:world.inputByMaterial[M.crude],shipped:world.sold});
   let frames=[frame(0)];
   let measured=0;
   for(let day=1;day<=horizons.year;day++){
-    const {exactSeconds}=advanceTime(world,DAY_SECONDS);
+    const {exactSeconds}=continuous?continuous():advanceTime(world,DAY_SECONDS);
     measured+=exactSeconds;
     state=captureState(world,points,exactSeconds?null:state);
     frames.push(frame(day));
@@ -121,5 +123,5 @@ export function studyReport(world){
     keep(calendar.open[kind].start);
     if(rows.length){keep(rows[0].start);keep(rows[0].end);}
   }
-  return {time,forecastApproximation,startupPurchases:world.startupPurchases,periodLedger:{...periodLedger,calendar:{...calendar,snapshots,closed}}};
+  return {time,studyBasis:world.studyBasis,forecastApproximation,startupPurchases:world.startupPurchases,periodLedger:{...periodLedger,calendar:{...calendar,snapshots,closed}}};
 }

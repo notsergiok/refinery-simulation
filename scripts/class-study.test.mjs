@@ -4,7 +4,7 @@ import {classStudy,contractGrades} from './class-study.mjs';
 import {M} from '../scenario-data.mjs';
 import {gasolineReceipts} from '../gasoline-receipts.mjs';
 import {fuelClassBreakdown} from '../game-fuel-classes.mjs';
-import {fuelStudy} from '../source-review.mjs';
+import {fuelStudy} from './study-totals.mjs';
 
 const sample={ron:96,mon:88,densityKgM3:743,sulfurMgKg:36};
 const sale={material:M.gasoline,tonnes:500,quality:sample};

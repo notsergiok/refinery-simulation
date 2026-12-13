@@ -26,16 +26,18 @@ export function createStudyView({changed,report,save,icon,paintIcons}){
     labels.forEach((id,i)=>{$(id).textContent=values[i]??'…';});
     const boundary=data&&plantBoundary(data);
     $('total-receipt').title=data?'С учётом всех внешних поставок, в том числе воздуха, воды и пара, принято '+tonnes(data.balance.received):'';
-    $('total-sales').title=data?'Отгрузка всех сред, включая полупродукты и компоненты '+tonnes(boundary.sold.intermediate):'';
+    const steam=data?.materials.reduce((t,m)=>t+([M.steam,M.hpSteam].includes(m.material)?m.sold:0),0)??0;
+    const shipped=steam>1e-8?'Экспорт пара '+tonnes(steam)+' · Отгрузка без пара '+tonnes(data.balance.sold-steam)+' · ':'';
+    $('total-sales').title=data?shipped+'Полупродукты и компоненты в общей отгрузке '+tonnes(boundary.sold.intermediate):'';
     $('total-offsite').title=data?'Отвод без продажи. Из него учтённые потери '+tonnes(boundary.offsite.loss):'';
     $('total-net').classList.toggle('negative',data?.money.operatingResult<0);
     for(const button of document.querySelectorAll('[data-horizon]')){
       button.setAttribute('aria-pressed',String(button.dataset.horizon===horizon));
     }
     const status=$('map-run-state');
-    status.textContent=error?'Ошибка расчёта':progress<1?'Расчёт года'+(progress?' · '+Math.floor(progress*100)+' %':'…'):forecast?.forecastApproximation?'Оценка режима':'Расчёт готов';
+    status.textContent=error?'Ошибка расчёта':progress<1?'Расчёт года'+(progress?' · '+Math.floor(progress*100)+' %':'…'):forecast?.studyBasis==='continuous'?'Стационарный режим':forecast?.forecastApproximation?'Оценка режима':'Расчёт готов';
     status.dataset.state=error?'error':progress===1?'ready':'pending';
-    status.title=error||(forecast?.forecastApproximation?'Переходный режим не стабилизировался. После измерения циклов использована приближённая стационарная оценка.':'Прогноз при заданных настройках и исходных запасах');
+    status.title=error||(forecast?.studyBasis==='continuous'?'360 рабочих суток при постоянной нагрузке. Без пусковых переходов и изменения запаса в парках.':forecast?.forecastApproximation?'Переходный режим не стабилизировался. После измерения циклов использована приближённая стационарная оценка.':'Прогноз при заданных настройках и исходных запасах');
     $('pause').disabled=!!error;
   }
   function transport(){

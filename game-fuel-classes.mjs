@@ -4,6 +4,7 @@
 // distribution after the fact.
 import {M} from './scenario-data.mjs';
 import {screenFuel} from './model/fuel-classes.mjs';
+import {referenceGrade,gradeDeviations} from './reference-products.mjs';
 import {screeningLimits} from './model/product-standards.mjs';
 
 export function additionalFuelLimits(product){
@@ -22,11 +23,18 @@ function profile(){
 // environmental class, so a low octane number alone cannot move K5 to K4.
 const cache={gasoline:new WeakMap(),diesel:new WeakMap()};
 function evaluate(product,sample){
-  const result=screenFuel(product,sample);
+  const target=referenceGrade(sample?.productGrade);
+  const grade=target?.product===product?target:null;
+  const result=screenFuel(product,sample,{season:grade?.season});
   const {sulfurClass,sulfurMgKg,ecoClass,classes}=result;
   const failed=new Set(classes.K5.failed),missing=new Set(classes.K5.missing);
   let failedRoad=false,missingRoad=false;
-  for(const [key,rule] of road[product]){
+  if(grade){
+    for(const key of gradeDeviations(grade,sample)){
+      if(sample[key]==null){missing.add(key);missingRoad=true;}
+      else{failed.add(key);failedRoad=true;}
+    }
+  }else for(const [key,rule] of road[product]){
     const value=sample[key];
     if(value==null){missing.add(key);missingRoad=true;}
     else if(!Number.isFinite(value)){failed.add(key);missingRoad=true;}

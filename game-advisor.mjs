@@ -5,7 +5,7 @@ import {GROUP_TYPES, connectionOptions, effectiveGroupOnline, getOperatingCase, 
 import {M, MATERIALS} from './scenario-data.mjs';
 import {calculateGameProcess,gameProcessSpec} from './game-process.mjs';
 import {recommendNext,recommendAfter} from './model/planning.mjs';
-import {makeStream,mixStreams} from './model/quality.mjs';
+import {makeStream,mixStreams,processAssay} from './model/quality.mjs';
 import {quoteSale} from './game-market.mjs';
 import {inspectProductPark} from './game-product-park.mjs';
 import {availableRouteGroups,planProcessRoutes,planBackupFeeds} from './process-routing.mjs';
@@ -33,7 +33,7 @@ function materialFlow(edge,index,delivery){
   return 0;
 }
 function addLot(lots,group,material,rate,quality){
-  if(rate>EPS)lots.push({id:group,stream:makeStream(material,rate,quality??{})});
+  if(rate>EPS)lots.push({id:group,stream:makeStream(material,rate,processAssay(quality)??{})});
 }
 function accumulateLots(lots){
   const stocks=new Map();
@@ -78,7 +78,7 @@ function readStages(world,group,nodes,installed,byGroup){
     // Alternating drums share one feed pump. A stopped parallel chamber is
     // never counted as a second nameplate of simultaneous cracking duty.
     unit.capacityTph=Math.max(unit.capacityTph,node.nominalRate*node.setting*hour,unit.actualTph);
-    for(const m of Object.keys(input))unit.feedQuality[m]=op?.inputQuality?.[M[m]] ?? inventoryQuality(node,M[m]);
+    for(const m of Object.keys(input))unit.feedQuality[m]=processAssay(op?.inputQuality?.[M[m]] ?? inventoryQuality(node,M[m]));
     for(const [m,c] of rows(output)){
       add(unit.actualOutputs,m,c*actual);
       unit.outputQuality[m]=op?.outputQuality?.[M[m]] ?? inventoryQuality(node,M[m]);
@@ -138,7 +138,7 @@ export function gamePlanningSnapshot(world){
       if(!total)addLot(lots,g.id,m,free,quality);
       for(const u of emitting)if(total>EPS){
         const attributed=free*u.actualOutputs[m]/total;
-        add(u.outputSurplus,m,attributed);addLot(lots,u.id,m,attributed,quality);u.outputQuality[m]=quality;
+        add(u.outputSurplus,m,attributed);addLot(lots,u.id,m,attributed,quality);u.outputQuality[m]=processAssay(quality);
       }
     }
 

@@ -2,6 +2,7 @@
 // Distinct retail and industrial lots on one meter retain their actual prices.
 import {assayBasis,addAssay,readAssay} from './game-history-assay.mjs';
 import {recordFuelSale} from './game-fuel-classes.mjs';
+import {recordGradeAnalysis,gradeAnalysis} from './grade-analysis.mjs';
 const records=new WeakMap();
 
 // Aggregate long runs of identical parcels with one weighted addition.
@@ -20,7 +21,7 @@ export function sampleAssay(row){
   if(!row.sums)return row.batch;
   row.sums=addAssay(row.sums,assayBasis(row.batch),row.pending);
   row.pending=0;
-  return {material:row.batch.material,...readAssay(row.sums)};
+  return {material:row.batch.material,...readAssay(row.sums),...gradeAnalysis(row.named,row.mass,row.sums[1])};
 }
 export function meterPipe(pipe,k,batch,mass,side){collectAssay(pipe.samples[side],k,batch,mass);}
 export function meterOffsite(n,m,q,mass) {
@@ -60,9 +61,11 @@ export function sampledReaction(n) {
 export function meterSale(n,m,q,batch,offer) {
   let sales=records.get(n);if(!sales){sales={};records.set(n,sales);}
   const row=sales[m]??={};
-  collectAssay(row,offer.marketId,batch,q);
-  row[offer.marketId].offer=offer;
-  recordFuelSale(row[offer.marketId],m,batch,q);
+  const key=batch?.productGrade?offer.marketId+'|'+batch.productGrade:offer.marketId;
+  collectAssay(row,key,batch,q);
+  if(batch?.productGrade&&batch.densityKgM3>0)recordGradeAnalysis(row[key].named??={},batch,q,q/batch.densityKgM3);
+  row[key].offer=offer;
+  recordFuelSale(row[key],m,batch,q);
 }
 export function sampledSales(n,m) {
   const lots=Object.values(records.get(n)?.[m]??{});

@@ -1,4 +1,5 @@
 import {offsiteCandidates} from './offsite-layout.mjs';
+import {referencePlan} from './reference-layout.mjs';
 import {layoutCandidates} from './auto-layout.mjs';
 import {layoutPipes} from './pipe-routing.mjs';
 import {measureLayout, scoreLayout} from './layout-quality.mjs';
@@ -34,15 +35,16 @@ export async function searchLayouts(world, {onProgress, isCancelled, yieldContro
   if(isCancelled?.() || !canOptimizeScheme(world)) return null;
   const before=measureLayout(world,layoutPipes(world));
   const grouped=world.groupOffsites;
-  const options=grouped?offsiteCandidates(world):layoutCandidates(world);
-  if(!grouped && world.layoutRouting!=='optimized' && world.edges.length) options.unshift(captureSchemeLayout(world));
+  const prepared=referencePlan(world,grouped);
+  const options=prepared?[prepared]:grouped?offsiteCandidates(world):layoutCandidates(world);
+  if(!prepared && !grouped && world.layoutRouting!=='optimized' && world.edges.length) options.unshift(captureSchemeLayout(world));
   // Applying the new park constraint can require additional piping. Compare
   // grouped proposals with one another, keeping the baseline for undo.
   let bestScore=grouped?Infinity:scoreLayout(before), best=null;
   for(let i=0;i<options.length;i++) {
     await yieldControl?.();
     if(isCancelled?.()) return null;
-    const layout={...options[i],routing:'optimized'};
+    const layout=prepared??{...options[i],routing:'optimized'};
     const candidate=withLayout(world,layout);
     const routes=layoutPipes(candidate);
     const after=measureLayout(candidate,routes);

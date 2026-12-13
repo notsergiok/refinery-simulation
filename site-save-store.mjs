@@ -4,7 +4,7 @@
 const pointer='@fraktsiya.site.v1';
 const dbName='fraktsiya-workspaces';
 const unique=()=>globalThis.crypto?.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-const localArchiveLimit=1300000;
+const localArchiveLimit=1300000,localCiphertextLimit=900000;
 
 function historyBytes(calendar){
   if(!calendar)return 0;
@@ -58,6 +58,7 @@ export function siteStore(storage,indexedDB){
     const refs=new Map();
     const record=JSON.parse(saved.core);
     mapArchive(record,id=>{refs.set(id,null);return id;});
+    if(!refs.size)return record;
     await transact('readonly',(_,history)=>{
       for(const id of refs.keys()){
         const get=history.get([key,id]);
@@ -86,7 +87,10 @@ export function siteStore(storage,indexedDB){
       return JSON.parse(raw);
     },
     write(key,record){
-      const large=historyBytes(record.world?.periodLedger?.calendar)>localArchiveLimit;
+      // Encryption hides the archive. Large refinery copies should not take
+      // up the synchronous storage quota shared by all five local accounts.
+      const encrypted=!!indexedDB&&typeof record.iv==='string'&&record.data?.length>localCiphertextLimit;
+      const large=encrypted||historyBytes(record.world?.periodLedger?.calendar)>localArchiveLimit;
       try{
         if(!large&&!queued.has(key)&&storage&&storage.getItem(key)!==pointer){
           storage.setItem(key,JSON.stringify(record));
@@ -101,10 +105,17 @@ export function siteStore(storage,indexedDB){
         return ref.id;
       }));
       return queue(key,async()=>{
-        await transact('readwrite',(sites,history)=>{
-          for(const [ref,box] of blocks)if(!ref.written)history.put(box,[key,ref.id]);
-          return sites.put({core},key);
-        });
+        try{
+          await transact('readwrite',(sites,history)=>{
+            for(const [ref,box] of blocks)if(!ref.written)history.put(box,[key,ref.id]);
+            return sites.put({core},key);
+          });
+        }catch(error){
+          // Some private browsing contexts expose IndexedDB but reject open.
+          if(!encrypted||!storage||storage.getItem(key)===pointer)throw error;
+          storage.setItem(key,core);
+          return;
+        }
         for(const ref of blocks.keys())ref.written=true;
         if(storage)storage.setItem(key,pointer);
       });

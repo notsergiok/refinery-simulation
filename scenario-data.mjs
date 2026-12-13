@@ -33,8 +33,22 @@ const materials = [
   ...HEAVY_MATERIALS,
   ...TAIL_GAS_MATERIALS,
   ...HEAVY_PROCESS_GRADES,
+  // Version 8. Indicative ex-works prices in scenario RUB/t.
+  ['calcinedCoke','Прокалённый электродный кокс','solid','#b5c6de',44000],
+  ['electrode','Углеродные электроды','solid','#96baef',190000],
+  ['lubeOil','Товарное смазочное масло','liquid','#b897fa',126000],
+  ['ethylene','Этилен','gas','#49d9cd',73500],
+  ['polyethylene','Полиэтилен','solid','#97ebe1',109000],
+  ['propylene','Пропилен','liquid','#31e8b5',77900],
+  ['polypropylene','Полипропилен','solid','#6eeaa9',113000],
+  ['needleCoke','Игольчатый кокс','solid','#92a6d8',48500],
+  ['electrodePitch','Электродный пек','heavy','#c993ca',41000],
+  ['oilAdditive','Пакет присадок для масел','liquid','#bb97da',239000],
   // Append subsequent additions here to preserve all indices in saved worlds.
 ];
+
+const pressurized=new Set(['lpg','propane','propylene','iButane','nButane','c3OlefinCut','c4OlefinCut','c4Raffinate']);
+export const isPressurizedLiquid = key => pressurized.has(key);
 
 export const M = Object.fromEntries(materials.map(([key], i) => [key, i]));
 export const MATERIALS = materials.map(row => row[1]);

@@ -8,7 +8,7 @@ import {rawQuality,passport,mixedAssay,sameAssay} from './game-transport.mjs';
 export const validBlendRatio=value=>Number.isFinite(value)&&value>=.05&&value<=12;
 const working=new WeakMap();
 const identity=new WeakMap();
-function duties(energy) {
+export function duties(energy) {
   const terms={};
   for(const name of ['boundaryInput','boundaryOutput','explicitFuel','reaction','ancillaryWork','processLoss','furnaceLoss','exhaustRejection','recovered','residual'])
     terms[name+'KWh']=(energy[name+'MW']??0)*1000;

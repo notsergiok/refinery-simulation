@@ -84,7 +84,7 @@ export function createProductionPage(host,world,{navigate,save,changed}){
   function variantLabel(row){
     const change=changes(row,units).length;
     const value=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(row.result.money.operatingResult/1e6);
-    return caption(row)+' · '+value+' млн ₽ · смена режима у '+change+' уст.';
+    return caption(row)+' · '+value+' млн ₽'+(change?' · смена режима у '+change+' уст.':'');
   }
   function alternatives(){
     result.replaceChildren();
@@ -117,7 +117,7 @@ export function createProductionPage(host,world,{navigate,save,changed}){
   function verify(){
     verification=null;
     setTask('verify');
-    status('Проверяем пуск и выход на режим…','verify',0);
+    status(world.studyBasis==='continuous'?'Проверяем годовой баланс в непрерывном режиме…':'Проверяем пуск и выход на режим…','verify',0);
     alternatives();render();
     cancel=runProduction(world,{stage:'verify',options,choice},m=>{
       if(gone)return;
@@ -145,7 +145,7 @@ export function createProductionPage(host,world,{navigate,save,changed}){
       if(gone)return;
       if(m.error){stopTask();status(m.error,'error');return;}
       if(!m.done){
-        status('Подбор режимов · '+m.value.tested+' вариантов, допустимых '+m.value.feasible,'solve');
+        status('Подбор программы · рассмотрено '+m.value.tested+', допустимо '+m.value.feasible,'solve');
         return;
       }
       stopTask();

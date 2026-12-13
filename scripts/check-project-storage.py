@@ -26,6 +26,12 @@ def check_archive(page):
       data.world.time=172800;const second=api.write('site-a',data);
       await Promise.all([first,second]);
       await api.write('site-b',{world:{time:7}});
+      await api.write('site-large',{iv:'iv',data:'a'.repeat(1400000)});
+      if(localStorage.getItem('site-large')!=='@fraktsiya.site.v1')throw Error('Large ciphertext in localStorage');
+      const blocked=siteStore(localStorage,{open(){throw Error('Blocked')}});
+      await blocked.write('site-fallback',{iv:'iv',data:'b'.repeat(1400000)});
+      if((await blocked.read('site-fallback')).data.length!==1400000)throw Error('Missing fallback');
+      await blocked.remove('site-fallback');
       if(old!==data.world.periodLedger.calendar.closed.day[0].packed)throw Error('Live archive mutated');
     }""")
     page.reload()
@@ -34,6 +40,9 @@ def check_archive(page):
       const api=siteStore(localStorage,indexedDB),s=await api.read('site-a'),b=await api.read('site-b');
       const db=await new Promise(ok=>{const r=indexedDB.open('fraktsiya-workspaces');r.onsuccess=()=>ok(r.result);});
       const count=()=>new Promise(ok=>{const r=db.transaction('history').objectStore('history').count();r.onsuccess=()=>ok(r.result);});
+      if((await api.read('site-large')).data.length!==1400000)throw Error('Lost large ciphertext');
+      await api.remove('site-large');
+      if(await api.read('site-large'))throw Error('Stale site after deletion');
       const blocksBefore=await count();
       await api.write('site-a',s);
       const blocksAfter=await count();

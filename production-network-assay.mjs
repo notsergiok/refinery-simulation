@@ -2,6 +2,7 @@
 // has one production extent even when the feeds react at different vessels.
 // Operating conditions are re-evaluated from incoming streams, never inherited
 // from a previous operating regime or from a different source's tank heel.
+import {evaluateTrain} from './train-operation.mjs';
 import {M} from './scenario-data.mjs';
 import {isNodeOnline,GROUP_TYPES} from './engine.mjs';
 import {calculateGameProcess,gameProcessSpec} from './game-process.mjs';
@@ -132,6 +133,7 @@ export function evaluateAssays(net,previous){
     try{
       if(spec)result=calculateGameProcess(owner.type,owner.key,qualities,mode,ratio?
         {inputRatios:{[M.reformate]:1,[M.isomerate]:ratio}}:{etherShare:owner.etherShare});
+      else if(owner.recipe.train)result=evaluateTrain(owner.recipe,qualities);
       else result={...owner.recipe,outputQuality:{},energy:null};
       result.qualities=qualities;
     }catch(error){
@@ -153,5 +155,6 @@ export function evaluateAssays(net,previous){
     parkSamples.set(park,{a,b,ratio:blend?.b>0?blend.b/blend.a:0});
     for(const line of net.inlets.get(key(nodes.diesel,material))??[])received(line);
   }
+  if(net.world.studyBasis==='continuous')for(const line of net.lines)received(line);
   return {runs,saleAssays,parkSamples,samples,lineQuality,warnings};
 }
