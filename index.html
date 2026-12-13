@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="prices.css">
   <link rel="stylesheet" href="sankey.css">
   <link rel="stylesheet" href="planning.css">
+  <link rel="stylesheet" href="source-review.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body class="locked">
@@ -84,6 +85,7 @@
     <section id="workspace">
       <div class="panel map-panel">
         <div class="map-nav"><div class="map-location"><button id="workspace-menu" title="Выбрать площадку" aria-label="Выбрать площадку" aria-haspopup="dialog">Площадки ▾</button><select id="installation-select" aria-label="Перейти к установке"></select></div><span class="subtle mono" id="map-count"></span>
+          <button id="review-site" aria-haspopup="dialog" title="Сверка с источником" hidden>Сверка</button>
           <button id="open-intake" title="Настроить мощность и сорт нефти"><i data-icon="settings"></i><span>Приём нефти</span><strong id="intake-limit"></strong></button>
           <button id="repair-outlets" hidden><i data-icon="output"></i><span>Добавить отгрузку</span></button><button id="inspect-toggle" title="Инспектор" aria-label="Показать или скрыть инспектор" aria-expanded="true"><i data-icon="inspect"></i><span>Инспектор</span></button></div>
         <div class="map-area">
@@ -179,6 +181,7 @@
   <dialog id="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-title">
     <h2 id="workspace-title">Площадки</h2><p>У каждой площадки своя схема, свои балансы и настройки.</p>
     <form method="dialog" class="workspace-options">
+      <button id="review-all" value="review" hidden>Сверка всех площадок</button>
       <div id="site-list"></div>
       <div class="dialog-actions"><button value="new" id="site-create" class="action">Добавить площадку</button><button value="cancel">Закрыть</button></div>
     </form>

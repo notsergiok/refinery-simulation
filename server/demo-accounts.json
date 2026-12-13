@@ -18,5 +18,9 @@
   "test5": {
     "salt": "667eb5cfaae8dc5f816ad09bd2c74639",
     "hash": "21c3730ecefa251118f07cbc1fa4b6838ec43be23b6493a1ff0110afd67a8f05"
+  },
+  "test6": {
+    "salt": "e77622515f8d306983274dfce1bbdae7",
+    "hash": "40ba28d3aa624340d3682d7494af3ad44477d0b753cd1fcd5b6c22700ce21ffa"
   }
 }

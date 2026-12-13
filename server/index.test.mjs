@@ -15,7 +15,7 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8')
   .replace('<script type="module" src="app.mjs"></script>','')
   .replace('</body>','<script>window.loadedApplication=true</script></body>');
 
-async function fixture(t){
+async function fixture(t,loadCollection){
   const dir=mkdtempSync(join(tmpdir(),'refinery-auth-'));
   const filename=join(dir,'projects.sqlite'),credentials=join(dir,'users.json');
   const secrets={north:randomBytes(18).toString('hex'),south:randomBytes(18).toString('hex')};
@@ -28,9 +28,9 @@ async function fixture(t){
     if(!server?.listening)return;
     server.close();await once(server,'close');
   }
-  async function restart(){
+  async function restart(loader=loadCollection){
     await close();
-    server=createRefineryServer({html,accounts,filename,now:()=>clock});
+    server=createRefineryServer({html,accounts,filename,now:()=>clock,loadCollection:loader});
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
     origin='http://127.0.0.1:'+server.address().port;
@@ -41,15 +41,16 @@ async function fixture(t){
     const headers={'Content-Type':'application/json',Origin:origin,...session,...extra};
     return fetch(origin+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
   }
+  const signIn=(user,session)=>request('/api/login',session,'POST',{user,password:secrets[user]});
   async function login(user,session){
-    const response=await request('/api/login',session,'POST',{user,password:secrets[user]});
+    const response=await signIn(user,session);
     assert.equal(response.status,200);
     assert.deepEqual(await response.json(),{user});
     const cookie=response.headers.get('Set-Cookie');
     assert.match(cookie,/HttpOnly; SameSite=Strict; Max-Age=43200/);
     return {Cookie:cookie.split(';')[0],'X-Refinery-User':user};
   }
-  return {request,login,restart,advance:ms=>{clock+=ms;}};
+  return {request,signIn,login,restart,advance:ms=>{clock+=ms;}};
 }
 
 test('anonymous requests only see the sign-in form, with host, origin, user, throttle and expiry checks',async t=>{
@@ -125,4 +126,64 @@ test('the same project ID has independent owners, survives a restart and rejects
   assert.equal(await read(item,a),null);
   assert.equal((await request(item,a,'PUT',siteRecord)).status,409);
   assert.deepEqual(await read(item,b),backup);
+});
+
+test('private starter sites, reference data and edits follow only their authenticated demo owner',async t=>{
+  const first=newSite('Первая'),second=newSite('Вторая');
+  const seed=site=>({version:SAVE_VERSION,scenario:site.scenario,world:createEmptyWorld()});
+  const details={audit:{year:2020}};
+  let opened=0;
+  const {request,login,restart}=await fixture(t,async user=>{
+    opened++;
+    if(user!=='north')return;
+    return [first,second].map(site=>({site,record:()=>seed(site),summary:{unitCount:3},detail:async()=>details}));
+  });
+  const projects='/api/projects',item=projects+'/'+first.id,review='/api/reviews/'+first.id;
+  const read=async (path,s)=>{const r=await request(path,s);assert.equal(r.status,200);return r.json();};
+  assert.equal((await request(review)).status,401);
+  assert.equal((await request('/api/login',null,'POST',{user:'north',password:'wrong'})).status,401);
+  assert.equal(opened,0);
+  let a=await login('north');
+  const b=await login('south');
+  const initial=await read(projects,a);
+  assert.deepEqual(initial.directory,[first,second]);
+  assert.deepEqual(initial.reviews,[first,second].map(({id,label})=>({id,label,summary:{unitCount:3}})));
+  assert.deepEqual(await read(item,a),seed(first));
+  assert.deepEqual(await read(review,a),details);
+  assert.equal((await request(review,b,'GET',undefined,sessionHeader('north'))).status,401);
+  assert.equal((await request(review,b)).status,404);
+  assert.equal(await read(item,b),null);
+  assert.deepEqual(await read(projects,b),{directory:null,active:null});
+  // Even an identical project ID in the other account gives no access.
+  assert.equal((await request(projects,b,'PUT',{directory:[first]})).status,200);
+  assert.equal((await request(review,b)).status,404);
+  assert.equal(await read(item,b),null);
+  const edit=seed(first);edit.world.cash=3456789;
+  assert.equal((await request(item,a,'PUT',edit)).status,200);
+  assert.equal((await request(projects,a,'PUT',{directory:[first]})).status,200);
+  assert.equal(await read(projects+'/'+second.id,a),null);
+  assert.equal((await request('/api/reviews/'+second.id,a)).status,404);
+  await restart(null); // Same database and login but no demo collection provider.
+  a=await login('north');
+  assert.deepEqual(await read(projects,a),{directory:null,active:null});
+  assert.equal(await read(item,a),null);
+  assert.equal((await request(review,a)).status,404);
+  await restart();
+  a=await login('north');
+  assert.deepEqual(await read(item,a),edit);
+  assert.deepEqual((await read(projects,a)).directory,[first]);
+  assert.deepEqual(await read(review,a),details);
+  assert.equal((await request(item,a,'DELETE')).status,200);
+  assert.equal(await read(item,a),null);
+  assert.equal((await request(review,a)).status,404);
+  assert.deepEqual((await read(projects,a)).reviews,[]);
+  assert.equal((await request('/api/logout',a,'POST',{})).status,200);
+  assert.equal((await request(review,a)).status,401);
+});
+
+test('a failed private collection load does not issue a session cookie',async t=>{
+  const {signIn}=await fixture(t,async()=>{throw Error('Unavailable');});
+  const response=await signIn('north');
+  assert.equal(response.status,500);
+  assert.equal(response.headers.get('Set-Cookie'),null);
 });

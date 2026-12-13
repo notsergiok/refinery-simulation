@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes,pbkdf2Sync,createHash} from 'node:crypto';
+import {profiles} from './local-profiles.mjs';
+import {localVault,orderedVault,unlock} from './project-vault.mjs';
+import {sealCollection,unpackCollection} from './protected-sites.mjs';
+import {loadDirectory,newSite,DIRECTORY_KEY} from './site-directory.mjs';
+
+test('a private collection cannot be opened with another key, owner or modified bytes',async t=>{
+  const user='collection-example',password=randomBytes(30).toString('hex');
+  const salt=randomBytes(16).toString('hex');
+  const key=pbkdf2Sync(password,salt,600000,32,'sha256');
+  profiles[user]={salt,collection:'test.bin',verifier:createHash('sha256').update(key).digest('hex')};
+  profiles.other={...profiles[user]};
+  t.after(()=>{delete profiles[user];delete profiles.other;});
+  const storage=new Map(),api={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+  await assert.rejects(unlock(user,'wrong'));
+  const session=await unlock(user,password);
+  const site=newSite('Закрытая площадка');
+  const record={scenario:site.id,world:{equipment:'test'}};
+  const bundle=await sealCollection(session,[{site,summary:{number:45},detail:{note:'только для владельца'},record}]);
+  const load=s=>unpackCollection(s,bundle);
+  assert.ok(!Buffer.from(bundle).includes(site.label));
+  await assert.rejects(load({...session,user:'other'}));
+  await assert.rejects(load({...session,key:randomBytes(32).toString('base64')}));
+  const damaged=bundle.slice();damaged[25]^=1;
+  await assert.rejects(unpackCollection(session,damaged));
+  const open=async()=>orderedVault(await localVault(session,api,null,load));
+  const owner=await open(),id=owner.siteKey(site);
+  assert.deepEqual(loadDirectory(owner.storage),[site]);
+  assert.deepEqual(await owner.reviews[0].detail(),{note:'только для владельца'});
+  const copy=await owner.read(id);
+  copy.world.equipment='changed';
+  assert.deepEqual(await owner.read(id),record);
+  await owner.write(id,copy);
+  const extra=newSite('Новый проект');
+  await owner.updateDirectory([site,extra]);
+  assert.deepEqual(await (await open()).read(id),copy);
+  assert.deepEqual(loadDirectory((await open()).storage),[site,extra]);
+  assert.ok(!JSON.stringify([...storage]).includes(site.label));
+  assert.ok(!JSON.stringify([...storage]).includes('changed'));
+  for(const name of Object.keys(profiles).filter(n=>!profiles[n].collection)){
+    const other=await localVault(await unlock(name,name),api,null,()=>assert.fail('Unexpected private download'));
+    assert.equal(other.storage.getItem(DIRECTORY_KEY),null);
+    assert.equal(other.reviews,undefined);
+    assert.equal(await other.read(other.siteKey(site)),null);
+    await assert.rejects(other.read(id));
+    await assert.rejects(other.write(id,'{}'));
+    assert.throws(()=>other.remove(id));
+    await assert.rejects(load({...session,user:name}));
+  }
+  await owner.updateDirectory([extra]);
+  await owner.remove(id);
+  const next=await open();
+  assert.deepEqual(loadDirectory(next.storage),[extra]);
+  assert.equal(await next.read(id),null);
+});

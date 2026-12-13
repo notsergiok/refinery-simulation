@@ -43,6 +43,7 @@ import { equipmentPassport,configureSizeDialog } from './build-sizing-view.mjs';
 import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
 import { setHeaderPriority } from './engine.mjs';
 import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey } from './site-directory.mjs';
+import {showSourceReview} from './source-review.mjs';
 import {enter,exitProfile} from './account-access.mjs';
 import { siteStore } from './site-save-store.mjs';
 
@@ -878,6 +879,14 @@ try {
     };
   }
 }catch { /* Browser storage can be disabled. */ }
+function reviewItems(){
+  return (repository.reviews??[]).filter(item=>siteById(item.id));
+}
+function reviewSite(id){
+  const items=reviewItems();
+  if(items.length)showSourceReview({id,items,openDialog,openSite:key=>openSite(key).catch(e=>toast(e.message))});
+}
+$('review-site').onclick=()=>reviewSite(activeSite);
 function updateSiteControls(){
   populateSites();
   const site=siteById(activeSite);
@@ -923,6 +932,7 @@ async function openSite(id,{preserveCurrent=true}={}){
 async function editDirectory(edit){
   async function apply(){
     // Another tab may have created or removed sites since this dialog opened.
+    await repository.refreshDirectory?.();
     const current=storage?.getItem(DIRECTORY_KEY)?loadDirectory(storage):sites;
     const rows=edit(current);
     await repository.updateDirectory?.(rows);
@@ -935,6 +945,9 @@ async function editDirectory(edit){
 }
 function populateSites(){
   const list=$('site-list');
+  const imported=reviewItems();
+  $('review-site').hidden=!imported.some(r=>r.id===activeSite);
+  $('review-all').hidden=!imported.length;
   list.replaceChildren();
   for(const site of sites){
     const row=document.createElement('div');row.className='site-row';
@@ -946,6 +959,8 @@ function populateSites(){
     const layout=button.disabled?world:sessionSaves.get(site.id)?.world;
     note.textContent=layout?(button.disabled?'Открыта':'Продолжить')+' · Установок '+layout.groups.length+' · Аппаратов '+layout.nodes.length:
       site.template==='demo'?'Стартовая схема · 5 000 тыс. т/год':'Собственная схема НПЗ';
+    const source=imported.find(r=>r.id===site.id)?.summary;
+    if(source)note.textContent=(button.disabled?'Открыта · ':'')+source.mapped+' уст. по данным · '+source.status;
     button.append(label,note);
     const remove=document.createElement('button');remove.value='delete:'+site.id;remove.textContent='Удалить';
     remove.className='site-remove';remove.setAttribute('aria-label','Удалить площадку «'+site.label+'»');
@@ -959,6 +974,7 @@ $('workspace-menu').onclick=showSites;
 let deletingSite;
 $('workspace-dialog').addEventListener('close',()=>{
   const action=$('workspace-dialog').returnValue;
+  if(action==='review'){reviewSite(null);return;}
   if(action==='new'){
     $('site-name').value='';$('site-template').value='empty';
     $('site-create-dialog').returnValue='cancel';openDialog($('site-create-dialog'));$('site-name').focus();
@@ -993,6 +1009,7 @@ $('site-delete-dialog').addEventListener('close',async()=>{
 });
 window.addEventListener('storage',async event=>{
   if(event.key===repository.directoryKey){
+    await repository.refreshDirectory?.();
     sites=loadDirectory(storage);
     if(!siteById(activeSite)){
       sessionSaves.delete(activeSite);

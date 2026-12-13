@@ -1,3 +1,4 @@
+import {fetchCollection} from './protected-sites.mjs';
 import {profiles} from './local-profiles.mjs';
 import {siteStore} from './site-save-store.mjs';
 import {ACTIVE_SITE_KEY,DIRECTORY_KEY,siteSaveKey} from './site-directory.mjs';
@@ -24,7 +25,7 @@ export async function unlock(user,password){
   return {user,key:base64(raw),expires:Date.now()+12*3600000};
 }
 
-export async function localVault(session,storage,indexed){
+export async function localVault(session,storage,indexed,load=fetchCollection){
   const {user}=session,bytes=unbase64(session.key);
   if(!(session.expires>Date.now()))throw new Error('Сеанс завершён');
   await verify(user,bytes);
@@ -34,24 +35,54 @@ export async function localVault(session,storage,indexed){
   const accountStore=siteStore(storage,indexed);
   const options=(key,iv)=>({name:'AES-GCM',iv,additionalData:encoder.encode(key)});
   const directoryKey=prefix+DIRECTORY_KEY;
-  return {
+  const owned=key=>{
+    if(typeof key!=='string'||!key.startsWith(prefix))throw new Error('Проект принадлежит другой учётной записи.');
+  };
+  const vault={
     user,siteKey,directoryKey,
     storage:storage && {
       getItem:key=>storage.getItem(prefix+key),
       setItem:(key,value)=>storage.setItem(prefix+key,value)
     },
     async read(key){
+      owned(key);
       const record=await accountStore.read(key);
       if(record==null)return null;
       const plain=await crypto.subtle.decrypt(options(key,unbase64(record.iv)),secret,unbase64(record.data));
       return JSON.parse(decoder.decode(plain));
     },
     async write(key,text){
+      owned(key);
       const iv=crypto.getRandomValues(new Uint8Array(12));
       const encrypted=await crypto.subtle.encrypt(options(key,iv),secret,encoder.encode(text));
       await accountStore.write(key,{iv:base64(iv),data:base64(new Uint8Array(encrypted))});
     },
-    remove:key=>accountStore.remove(key)
+    remove(key){owned(key);return accountStore.remove(key);}
+  };
+  if(!profiles[user].collection)return vault;
+
+  // Read-only originals plus a private overlay. Never save a plaintext index
+  // (even project names) or initialize dozens of large local saves at login.
+  const items=await load(session);
+  const templates=new Map(items.map(item=>[siteKey(item.site),item]));
+  const directory=async()=>await vault.read(directoryKey)??items.map(x=>x.site);
+  let rows=await directory();
+  return {...vault,protected:true,
+    reviews:items.map(({site,summary,detail})=>({id:site.id,label:site.label,summary,detail})),
+    storage:{
+      getItem(key){return key===DIRECTORY_KEY?JSON.stringify(rows):vault.storage?.getItem(key);},
+      setItem(key,value){
+        if(key===DIRECTORY_KEY)rows=JSON.parse(value);
+        else vault.storage?.setItem(key,value);
+      }
+    },
+    async refreshDirectory(){rows=await directory();},
+    async updateDirectory(next){await vault.write(directoryKey,JSON.stringify(next));rows=next;},
+    async read(key){
+      const original=templates.get(key);
+      if(original&&!rows.some(r=>r.id===original.site.id))return null;
+      return await vault.read(key)??original?.record()??null;
+    }
   };
 }
 
@@ -86,10 +117,11 @@ export function orderedVault(vault){
 
 export async function serverVault(user,request){
   const get=(path,method='GET',body)=>request(path,method,body,user);
-  const {directory,active}=await get('projects');
+  const {directory,active,reviews=[]}=await get('projects');
   const state=new Map([[ACTIVE_SITE_KEY,active],[DIRECTORY_KEY,directory?JSON.stringify(directory):null]]);
   return {
     user,server:true,siteKey:site=>site.id,directoryKey:'server.'+user+'.directory',
+    reviews:reviews.map(row=>({...row,detail:()=>get('reviews/'+encodeURIComponent(row.id))})),
     storage:{getItem:key=>state.get(key),setItem:(key,value)=>state.set(key,value)},
     async updateDirectory(rows){
       await get('projects','PUT',JSON.stringify({directory:rows}));

@@ -1,0 +1,115 @@
+"""Check owner access and logout across all demo profiles. Supply password on stdin."""
+import argparse
+import sys
+from playwright.sync_api import sync_playwright, expect
+from profile_login import sign_in
+
+
+def verify(browser, url, owner, password, expected):
+    context = browser.new_context(viewport={'width': 1440, 'height': 900})
+    page = context.new_page()
+    page.set_default_timeout(60000)
+    errors, downloads = [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('request', lambda req: downloads.append(req.url) if req.url.endswith('.bin') else None)
+    assert page.goto(url, timeout=90000).ok
+    server = page.locator('meta[name=refinery-api]').count()
+    loc, click = page.locator, page.click
+
+    def login():
+        loc('#login-user').fill(owner)
+        loc('#login-password').fill(password)
+        click('#login-form button')
+        expect(loc('#account-name')).to_have_text(owner, timeout=60000)
+        expect(loc('#review-site')).to_be_visible(timeout=60000)
+
+    def logout():
+        click('#account')
+        click('#logout')
+        expect(loc('#login-user')).to_be_visible(timeout=60000)
+        assert not loc('#workspace').is_visible()
+
+    loc('#login-user').fill(owner)
+    loc('#login-password').fill('incorrect')
+    click('#login-form button')
+    expect(loc('#login-error')).not_to_be_empty()
+    assert not downloads
+    login()
+    click('#workspace-menu')
+    labels = loc('.site-choice strong').all_text_contents()
+    assert len(set(labels)) == len(labels) == expected
+    first_id = loc('.site-choice').first.get_attribute('value')
+    click('#review-all')
+    expect(loc('.sr-all tbody tr')).to_have_count(expected)
+    loc('.sr-all .sr-link').first.click()
+    expect(loc('.sr-summary')).to_be_visible()
+    expect(loc('.sr-panel')).to_contain_text('Пуск с пустой схемы')
+    loc('.sr-nav button').nth(1).click()
+    expect(loc('.sr-panel')).to_contain_text('Пуск · 360 суток')
+    loc('.sr-nav button').nth(2).click()
+    expect(loc('.sr-panel meter').first).to_be_visible()
+    loc('.sr-nav button').nth(3).click()
+    expect(loc('.sr-image img')).to_be_visible()
+    page.wait_for_function("document.querySelector('.sr-image img').naturalWidth > 0")
+    click('.source-review .eng-head form button')
+    click('#workspace-menu')
+    second = loc('.site-choice').last
+    next_id = second.get_attribute('value')
+    second.click()
+    expect(loc('#workspace-menu')).to_contain_text(labels[-1], timeout=60000)
+    loc('#installation-select option').first.wait_for(state='attached')
+    assert loc('#installation-select option').count() > 2
+    click('#review-site')
+    expect(loc('.sr-summary')).to_be_visible()
+    click('.source-review .eng-head form button')
+    if not server:
+        assert len(downloads) == 1
+        assert not page.evaluate("Object.keys(sessionStorage).some(x=>x.startsWith('fraktsiya.access.'))")
+    logout()
+    print('Owner list, mapped equipment, drawings, navigation and logout OK', flush=True)
+    count = len(downloads)
+    for other in ('test1','tes2','test3','test4','test5'):
+        sign_in(page,other)
+        click('#workspace-menu')
+        names = loc('.site-choice strong').all_text_contents()
+        assert len(names) == 2 and not set(names).intersection(labels)
+        assert not loc('#review-site').is_visible() and not loc('#review-all').is_visible()
+        assert not loc('#open-'+next_id).count() and not loc('#open-'+first_id).count()
+        if server:
+            headers={'X-Refinery-User':other}
+            assert context.request.get(url+'api/projects/'+first_id,headers=headers).json() is None
+            assert context.request.get(url+'api/reviews/'+first_id,headers=headers).status == 404
+        else:
+            assert len(downloads) == count
+            assert not page.evaluate('(labels) => Object.values(localStorage).some(v=>labels.some(s=>v.includes(s)))',labels)
+        click('#workspace-dialog button[value=cancel]')
+        logout()
+        print(other, 'isolated', flush=True)
+    login()
+    expect(loc('#workspace-menu')).to_contain_text(labels[-1], timeout=60000)
+    click('#workspace-menu')
+    click('#review-all')
+    expect(loc('.sr-all tbody tr')).to_have_count(expected)
+    assert loc('.sr-all tbody tr').evaluate_all(
+        '(rows) => rows.every(row => row.cells[4].innerText.trim() !== "—")')
+    assert not errors, errors
+    print('Owner re-entry and persistence OK',flush=True)
+    context.close()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('url')
+    parser.add_argument('owner')
+    parser.add_argument('count',type=int)
+    parser.add_argument('--browser',choices=['webkit','chromium'],default='chromium')
+    parser.add_argument('--executable')
+    args = parser.parse_args()
+    secret = sys.stdin.readline().rstrip('\r\n')
+    assert secret
+    with sync_playwright() as pw:
+        browser = getattr(pw,args.browser).launch(executable_path=args.executable)
+        try:
+            verify(browser,args.url,args.owner,secret,args.count)
+        finally:
+            browser.close()

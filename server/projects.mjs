@@ -39,6 +39,16 @@ export function openProjects(filename){
     const row=lookup.get(owner);
     return {directory:row?.directory?JSON.parse(row.directory):null,active:row?.active??null};
   }
+  // A null payload is an untouched template. Keep its compressed design and
+  // reference data in the authenticated collection, outside the project DB.
+  // A removed row must never be silently reseeded at the next login.
+  function seed(owner,sites){
+    if(list(owner).directory)return;
+    transaction(()=>{
+      setRows.run(owner,JSON.stringify(sites),null);
+      for(const {id} of sites)store.run(owner,id,'null');
+    });
+  }
   function update(owner,directory){
     if(!Array.isArray(directory)||!directory.length ||
       !directory.every(r=>validSite(r)&&r.label.length<=80&&r.id.length<=128))return 400;
@@ -67,5 +77,10 @@ export function openProjects(filename){
   function erase(owner,id){
     transaction(()=>{remove.run(owner,id);clearActive.run(owner,id);});
   }
-  return {list,update,save,erase,read:(owner,id)=>read.get(owner,id)?.payload??'null',close:()=>db.close()};
+  function project(owner,id,template){
+    const row=read.get(owner,id);
+    return row?.payload==='null'&&template?JSON.stringify(template.record()):row?.payload??'null';
+  }
+  const present=db.prepare('SELECT 1 FROM projects WHERE owner=? AND id=?');
+  return {list,update,save,erase,seed,read:project,has:(owner,id)=>!!present.get(owner,id),close:()=>db.close()};
 }

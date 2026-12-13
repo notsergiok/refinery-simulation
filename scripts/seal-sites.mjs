@@ -1,0 +1,56 @@
+// Provision a private set from an offline study. The only deployment file
+// written is the authenticated ciphertext. Read the login secret from stdin.
+import {createHash,createHmac} from 'node:crypto';
+import {readFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {join,basename} from 'node:path';
+import {unlock} from '../project-vault.mjs';
+import {profiles} from '../local-profiles.mjs';
+import {sealCollection,unpackCollection} from '../protected-sites.mjs';
+import {readSavedWorld} from '../saved-world.mjs';
+import {newSite} from '../site-directory.mjs';
+
+const [user,study,output]=process.argv.slice(2);
+const filename=profiles[user]?.collection;
+if(!filename||!study||!output||process.stdin.isTTY)throw Error('Укажите профиль, папку исследования и папку сборки. Передайте пароль через stdin.');
+const session=await unlock(user,readFileSync(0,'utf8').replace(/\r?\n$/,''));
+const json=(...path)=>JSON.parse(readFileSync(join(study,...path)));
+const audit=json('audit','report.json'),figures=json('figures','index.json'),sets=[];
+for(const entry of json('index.json'))for(const {site:code,parameters} of entry.sites){
+  if(!/^[A-Za-z0-9-]+$/.test(code))throw Error('Некорректный код проекта.');
+  const group=entry.group,a=audit[group],flow=a.flows.find(r=>r.site===code);
+  const content=readFileSync(join(study,'final',code+'.json'));
+  const {record,mapping,simulation,summary}=JSON.parse(content);
+  if(entry.observations)simulation.note=entry.observations+" "+simulation.note;
+  if(mapping.reserveOfftake)simulation.issues.unshift('Для пуска предусмотрено резервное направление на отгрузку. Минимальная заявка на этих ветвях составляет 2 % от расхода, с ограничением по пропускной способности.');
+  const profile=parameters.find(p=>p.label==='Профиль')?.value;
+  const title=profile?code+' · '+profile:code;
+  const id='site-'+createHmac('sha256',Buffer.from(session.key,'base64')).update('collection/site/'+code).digest('hex').slice(0,32);
+  const site={...newSite(title.slice(0,80)),id,scenario:id};
+  record.scenario=id;
+  const images=figures[code].map(({title,file})=>{
+    if(basename(file)!==file||!(/\.(png|svg)$/.test(file)))throw Error('Недопустимый тип схемы.');
+    const mime=file.endsWith('.svg')?'svg+xml':'png';
+    const src='data:image/'+mime+';base64,'+readFileSync(join(study,'figures',file),'base64');
+    return {title,src};
+  });
+  Object.assign(summary,{site:code,group,feed:flow?.feed??null,products:flow?.products??null,gap:flow?.gap??null,
+    annualFeed:a.annual?.feed??null,annualProducts:a.annual?.products??null});
+  if(existsSync(join(study,'dyn',code+'.json'))){
+    const run=json('dyn',code+'.json');
+    if(run.day===360&&run.hash===createHash('sha256').update(content).digest('hex')){
+      simulation.run=run;
+      summary.observed=run.crude;
+      summary.estimated=run.approx;
+    }
+  }
+  sets.push({site,summary,record,detail:{mapping,simulation,images,audit:a,parameters}});
+}
+const sealed=await sealCollection(session,sets);
+const recovered=await unpackCollection(session,sealed);
+for(const [i,r] of recovered.entries()){
+  if(!readSavedWorld(r.record(),r.site.scenario)||JSON.stringify(r.record())!==JSON.stringify(sets[i].record)
+    ||JSON.stringify(await r.detail())!==JSON.stringify(sets[i].detail))throw Error('Ошибка обратной проверки площадки.');
+}
+mkdirSync(output,{recursive:true});
+writeFileSync(join(output,filename),sealed,{mode:0o600});
+console.log('Проверено проектов',sets.length,'годовых прогонов',sets.filter(s=>s.detail.simulation.run).length,'размер',sealed.byteLength);
