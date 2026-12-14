@@ -75,7 +75,7 @@ const assayProducts={fuelGas:refGas/100,lpg:refLpg/100,naphtha:refLight/100,
 function referenceRecipe(primary,outputs,source){
   return {inputs:[[M[primary],1]],outputs:Object.entries(outputs).map(([m,q])=>[M[m],q]),source};
 }
-const assamRecipe=referenceRecipe('crude',assayProducts,'R01, проектный массовый баланс Assam. В наиболее лёгком погоне газа и СУГ принимаются доли 0,1/16,35 и 0,9/16,35 соответственно.');
+const assamRecipe=referenceRecipe('crude',assayProducts,'R01, проектный массовый баланс Assam. В 16 350 кг наиболее лёгкого погона принято 100 кг газа и 900 кг СУГ.');
 bind(['column/tower'],assamRecipe,'1.02','АТ с раздельным выводом газа и СУГ',{
   internalOutputs:towerOptions.internalOutputs,
   productNames:{...towerOptions.productNames},note:'Общий выход головного погона и отбора 360+ зависит от фактической TBP.'});

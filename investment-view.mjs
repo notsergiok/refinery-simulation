@@ -1,11 +1,13 @@
+import {displayNumber} from './display-number.mjs';
 import {projectStages} from './investment-phasing.mjs';
 import {periodReport} from './game-ledger.mjs';
 import {constructionRate,plantEstimate,formatUsdMillion} from './construction.mjs';
 import {investmentBase,investmentBaseYear,investmentDefaults,investmentLabels,investmentMacro,
   investmentModes,investmentPeriods,investmentProjection,investmentRanges,investmentSettings} from './investment.mjs';
 
-const currency=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
-const mass=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
+const currency=displayNumber({minimumFractionDigits:2,maximumFractionDigits:2});
+const exchangeRate=displayNumber({maximumFractionDigits:4});
+const mass=displayNumber({maximumFractionDigits:1});
 const rub=n=>currency.format(n/1e9);
 const pct=n=>currency.format(n)+' %';
 const capitalKeys=['capex','sustaining'];
@@ -65,7 +67,7 @@ function chart(schedule){
   const x=i=>64+476*i/schedule.length,y=n=>10+98*(max-n)/span;
   const points=values.map((n,i)=>x(i)+','+y(n)).join(' ');
   const marks=[max,min].filter((n,i)=>!i||n!==max);
-  const tick=n=>Math.abs(n)>=10000?n.toExponential(1).replace('.',','):mass.format(n);
+  const tick=n=>Math.abs(n)>=1e6?n.toExponential(0):mass.format(n);
   return '<svg viewBox="0 0 558 134" role="img" aria-label="Дисконтированный поток нарастающим итогом, млрд рублей">'+
     '<path d="M64 '+y(0)+'H540" stroke="#526780" stroke-dasharray="4 4"/>'+
     marks.map(n=>'<text x="57" y="'+(y(n)+4)+'" text-anchor="end">'+tick(n)+'</text>').join('')+
@@ -99,8 +101,10 @@ function summary(result,base,pricing){
 function projectionTables(result,base,pricing){
   const {schedule,exposure,phasing,initialRub}=result;
   const usd=rub=>rub?formatUsdMillion(rub/1e6/pricing.rubPerUsd):'—';
+  // Half-year discount exponents must stay exact even after year ten.
+  const power=n=>n>=10?Math.floor(n)+'½':mass.format(n);
   const rows=schedule.map(r=>[r.year,r.operatingMonths,rub(r.revenue),rub(r.purchases),rub(r.operating),
-    usd(r.buildRub),usd(r.renewalRub),usd(r.sustainingRub),rub(r.flow),mass.format(r.discountPower),
+    usd(r.buildRub),usd(r.renewalRub),usd(r.sustainingRub),rub(r.flow),power(r.discountPower),
     rub(r.discounted),rub(r.cumulative)]);
   let accumulated=0;
   const months=phasing.months.map((m,i)=>{
@@ -268,7 +272,7 @@ export function openInvestment(study,openDialog,{world,settings,onSave}={}){
     capital.usePlantEstimate=!!stored.usePlantEstimate;
     function displayPricing(){
       find('estimate').textContent='Смета схемы · '+formatUsdMillion(pricing.plantUsdMillion,{unit:true})+
-      ' · '+pricing.rubPerUsd.toLocaleString('ru-RU',{maximumFractionDigits:4})+' ₽/$'+
+      ' · '+exchangeRate.format(pricing.rubPerUsd)+' ₽/$'+
       (estimate.unpriced.length?'. Объектов без оценки · '+estimate.unpriced.length+'.':'');
     }
     displayPricing();

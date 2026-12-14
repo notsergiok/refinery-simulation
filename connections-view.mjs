@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {constructionRate,formatConstruction} from './construction.mjs';
 import {formatDaily} from './capacity-units.mjs';
 import {availableFunds} from './game-money.mjs';
@@ -6,7 +7,7 @@ import {availableRouteGroups,planProcessRoutes,applyProcessRoutes,applyAdvisedRo
 import { GROUP_TYPES, MATERIALS, MATERIAL_PHASES, connectionOptions, connect, redirectMaterial, removeEdge, lineCost, portMaterials } from './engine.mjs';
 
 const lineLabels = {gas:'Газопровод', liquid:'Жидкостная линия', heavy:'Линия тяжёлого продукта', solid:'Транспорт твёрдого продукта'};
-const format = new Intl.NumberFormat('ru-RU');
+const format = displayNumber();
 const byId = id => document.getElementById(id);
 export function autoRouteMessage(result,world) {
   if(result.status==='offline')return 'Для автоподключения включите расчётную установку.';

@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {calculateStudy,copyDesign,studyReport} from './annual-study.mjs';
 import {massAccount,periodReport} from './game-ledger.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
@@ -5,6 +6,9 @@ import {optimizeNetwork} from './production-network.mjs';
 import {applyRecipe,programOptions,searchProgram} from './production-options.mjs';
 import {applyProductionControls,restoreProductionControls,snapshotProductionControls} from './production-controls.mjs';
 import {setProjectPrices} from './project-prices.mjs';
+
+const amount=displayNumber({maximumFractionDigits:3});
+const deviation=displayNumber({maximumFractionDigits:4});
 
 export function evaluateNetwork(world,recipe,settings){
   const study=copyDesign(world);
@@ -51,11 +55,17 @@ export function checkProgram(actual,options){
   if(actual.mass.state!=='closed')issues.push('Не сошёлся материальный баланс.');
   if(actual.heat===false)issues.push('Не сошёлся тепловой баланс.');
   if(!Number.isFinite(actual.money.operatingResult))issues.push('Проверьте операционный результат.');
-  const f=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:3});
   function check(label,value,min,max,unit){
     const eps=unit===' т'?.001:.0001;
-    if(value<min-eps||value>max+eps)issues.push(label+' · '+f(value)+unit+
-      (value<min?' ниже минимума '+f(min):' выше максимума '+f(max))+unit+'.');
+    const below=value<min-eps,above=value>max+eps;
+    if(!below&&!above)return;
+    const limit=below?min:max,reason=below?'ниже минимума':'выше максимума';
+    const actualText=amount.format(value),limitText=amount.format(limit);
+    // A small violation can otherwise read as “100 т ниже минимума 100 т”.
+    const comparison=actualText===limitText?
+      reason+' на '+deviation.format(Math.abs(value-limit))+(unit===' %'?' п. п.':unit):
+      actualText+unit+' '+reason+' '+limitText+unit;
+    issues.push(label+' · '+comparison+'.');
   }
   for(const key of ['sales','purchases']){
     for(const [m,range] of Object.entries(options[key])){

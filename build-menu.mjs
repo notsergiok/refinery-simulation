@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {constructionQuote,formatUsdMillion} from './construction.mjs';
 import {availableFunds} from './game-money.mjs';
 import {GROUP_TYPES} from './engine.mjs';
@@ -12,7 +13,7 @@ import {headerOptions} from './plant-headers.mjs';
 import {capacityMarkup} from './capacity-units.mjs';
 const sections={primary:'Первичная переработка',secondary:'Вторичная переработка',blending:'Смешение'};
 const categories={process:'Установки',storage:'Парки',offsite:'ОЗХ',lines:'Линии'};
-const money=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
+const money=displayNumber({maximumFractionDigits:0});
 const serviceGroups=[...new Set(offsites.map(item=>item.group))];
 
 function choices(id,label,options,selected){

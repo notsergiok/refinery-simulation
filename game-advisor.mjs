@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {formatDaily} from './capacity-units.mjs';
 import {availableFunds} from './game-money.mjs';
 import {receivedMaterial} from './feed-services.mjs';
@@ -16,8 +17,8 @@ import {constructionDuties,immediateRoute,initialChoices,missingFeeds,newProcess
 const EPS=1e-6;
 const hour=3600;
 const keys=Object.keys(M).sort((a,b)=>M[a]-M[b]);
-const fmt=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
-const money=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
+const fmt=displayNumber({maximumFractionDigits:2});
+const money=displayNumber({maximumFractionDigits:0});
 const nonnegative=x=>Number.isFinite(x)?Math.max(0,x):0;
 const add=(pool,key,x)=>{pool[key]=(pool[key]??0)+x;};
 const rows=Object.entries;

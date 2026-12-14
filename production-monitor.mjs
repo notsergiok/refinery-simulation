@@ -1,7 +1,8 @@
+import { displayNumber } from './display-number.mjs'
 import { M } from './scenario-data.mjs'
 
-const number = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2})
-const signed = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2, signDisplay: 'exceptZero'})
+const number = displayNumber({maximumFractionDigits: 2})
+const signed = displayNumber({maximumFractionDigits: 2, signDisplay: 'exceptZero'})
 
 function cumulative(world) {
   const diesel=world.soldByMaterial[M.diesel]+(world.soldByMaterial[M.finishedDiesel]??0)

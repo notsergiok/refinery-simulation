@@ -1,10 +1,11 @@
+import {displayNumber} from './display-number.mjs';
 import {crudeAssays,crudeCatalog} from './model/assays.mjs';
 import {crudeRegister} from './model/crude-register.mjs';
 import {makeStream,densityProfile} from './model/quality.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
-const significant=new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:4});
+const number=displayNumber({maximumFractionDigits:2});
+const significant=displayNumber({maximumSignificantDigits:4});
 const value=n=>Number.isFinite(n)?number.format(n):'—';
 const samples=Object.entries(crudeCatalog).filter(([,q])=>q.measured).sort((a,b)=>a[1].label.localeCompare(b[1].label));
 const scenarios=Object.entries(crudeCatalog).filter(([,q])=>!q.measured);

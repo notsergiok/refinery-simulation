@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {plantBoundary} from './game-boundary-view.mjs';
 import {advanceReplay,horizons,makeDisplay,replayDuration} from './annual-study.mjs';
 import {periodReport} from './game-ledger.mjs';
@@ -5,8 +6,8 @@ import {runStudy} from './study-runner.mjs';
 import {M} from './scenario-data.mjs';
 import {updateThermalState} from './thermal.mjs';
 
-const num=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
-const precise=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
+const num=displayNumber({maximumFractionDigits:1});
+const precise=displayNumber({maximumFractionDigits:3});
 const tonnes=n=>(Math.abs(n)<1?precise:num).format(n)+' т';
 const amount=n=>Math.abs(n)>=1e9 ? num.format(n/1e9)+' млрд ₽' :
   Math.abs(n)>=1e6?num.format(n/1e6)+' млн ₽':num.format(n)+' ₽';

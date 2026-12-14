@@ -1,8 +1,9 @@
+import {displayNumber} from './display-number.mjs';
 import { inspectProductPark } from './game-product-park.mjs';
 import { setProductParkStrategy } from './engine.mjs';
 import { escapeText } from './inspector-notes.mjs';
 
-const f=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const f=displayNumber({maximumFractionDigits:2});
 export function parkControls(world,group) {
   if(!['tank','finishedDieselPark'].includes(group.type) || !world.nodes.some(n=>n.groupId===group.id && n.key==='dieselA'))return '';
   const strategy=group.dieselStrategy??'separate';

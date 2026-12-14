@@ -4,7 +4,7 @@ import {M} from './scenario-data.mjs';
 import {buildGroup,createEmptyWorld,advanceTime} from './engine.mjs';
 import {applyProcessRoutes} from './process-routing.mjs';
 import {DAY_SECONDS,resetLedger,periodReport} from './game-ledger.mjs';
-import {fuelBalance} from './fuel-balance.mjs';
+import {fuelBalance,combustionSummary,coveredFuelBalance} from './fuel-balance.mjs';
 import {dispatchUtilities} from './utility-dispatch.mjs';
 
 const near=(a,b,eps=1e-7)=>assert.ok(Math.abs(a-b)<eps,`${a} vs ${b}`);
@@ -242,6 +242,14 @@ test('a cold distillation unit replaces consumed steam once, leaving buffer fill
   advanceTime(w,DAY_SECONDS);
   const report=periodReport(w,'day',0),r=fuelBalance(w,report),t=r.actual.totals;
   const material=m=>report.materials.find(row=>row.material===m);
+  const burn=combustionSummary(coveredFuelBalance(w,report));
+  near(burn.airT,t.airT);
+  near(burn.flueGasT,t.flueGasT);
+  near(burn.co2T,t.co2T);
+  near(burn.ipccT,0);
+  assert.equal(r.gasSources.filter(g=>g.id==='site-gate-energy').length,1);
+  assert.equal(coveredFuelBalance(w,{...report,scopeCoverage:null}),null);
+  assert.equal(combustionSummary(null),null);
   const steam=material(M.steam);
   assert.ok(steam.consumed>0&&steam.closing>0);
   near(steam.produced,steam.consumed);

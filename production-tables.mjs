@@ -1,11 +1,12 @@
+import {displayNumber} from './display-number.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 import {families,materialFamily,gradeName} from './sankey.mjs';
 import {totalT,crudeT,modeNames} from './production-options.mjs';
 
-const n=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
-const pct=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
-const whole=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
+const n=displayNumber({maximumFractionDigits:2});
+const pct=displayNumber({maximumFractionDigits:1});
+const whole=displayNumber({maximumFractionDigits:0});
 export const tonnes=x=>Math.abs(x)<1&&x!==0?n.format(x):whole.format(x);
 export function rubles(value){
   const v=Math.abs(value);

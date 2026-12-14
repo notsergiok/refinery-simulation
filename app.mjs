@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {syncCapitalRate} from './capital-view.mjs';
 import {constructionCost,formatConstruction,constructionRate} from './construction.mjs';
 import './browser-compat.mjs';
@@ -78,9 +79,9 @@ try{
   if(siteById(previous))activeSite=previous;
 }catch{}
 let switching=false, saveSequence=0;
-const fmt = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
-const hourlyRate = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 1});
-const money = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 0});
+const fmt = displayNumber({maximumFractionDigits: 2});
+const hourlyRate = displayNumber({maximumFractionDigits: 1});
+const money = displayNumber({maximumFractionDigits: 0});
 const sum = numbers => numbers.reduce((a,b) => a+b, 0);
 const amount = (n, unit) => (unit === '₽' ? money : fmt).format(n) + ' ' + unit;
 const pipeNames = {all:'Универсальная линия',gas:'Газопровод',liquid:'Жидкостная линия',heavy:'Линия тяжёлого продукта',solid:'Транспорт твёрдого продукта'};

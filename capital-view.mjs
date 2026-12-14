@@ -1,9 +1,11 @@
+import {displayNumber} from './display-number.mjs';
 import {fallbackQuote,fetchCbrRate} from './cbr-rate.mjs';
 import {moscowDate} from './cbr-series.mjs';
 import {formatUsdMillion,plantEstimate} from './construction.mjs';
 import {formatAnnual} from './capacity-units.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 
+const exchangeRate=displayNumber({minimumFractionDigits:4,maximumFractionDigits:4});
 const usd=n=>formatUsdMillion(n,{unit:true});
 const sources={benchmark:'Публикация',analogue:'Аналог',model:'Оценка проекта',composite:'По секциям'};
 const panels=new WeakMap(),jobs=new WeakMap();
@@ -22,7 +24,7 @@ function describe(panel,world){
     fx.automatic?'Резерв проекта':'Встроенные данные ЦБ';
   panel.querySelector('#capital-auto').checked=jobs.has(world)||!!fx.automatic;
   panel.querySelector('#capital-refresh').disabled=jobs.has(world);
-  panel.querySelector('#capital-rate').textContent=fx.rate.toLocaleString('ru-RU',{minimumFractionDigits:4,maximumFractionDigits:4})+' ₽/$';
+  panel.querySelector('#capital-rate').textContent=exchangeRate.format(fx.rate)+' ₽/$';
   panel.querySelector('#capital-status').textContent=status+' · с 01.01 по '+date+' · '+fx.days+' дн.';
 }
 

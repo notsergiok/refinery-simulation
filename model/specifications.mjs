@@ -1,6 +1,7 @@
+import {displayNumber,limitLabel,outsideLimit} from '../display-number.mjs';
 import {materials} from './catalog.mjs';
 
-const number = new Intl.NumberFormat('ru-RU', {maximumSignificantDigits:5});
+const number = displayNumber({maximumSignificantDigits:5});
 const EPS = 1e-8;
 const qualityNames = {sulfurWtPct:'сера, мас. %', densityKgM3:'плотность, кг/м³', ron:'исследовательское октановое число', cetane:'цетановое число'};
 
@@ -14,9 +15,9 @@ export function qualityChecks(streams,rules,side){
         throw new RangeError(`Некорректный диапазон ${material}.${property}`);
       const actual=streams[material]?.[property];
       if(!Number.isFinite(actual) || actual<(limit.min ?? -Infinity)-EPS || actual>(limit.max ?? Infinity)+EPS){
-        const criterion=[limit.min===undefined?'':`≥ ${number.format(limit.min)}`,limit.max===undefined?'':`≤ ${number.format(limit.max)}`].filter(Boolean).join(', ');
+        const criterion=[limit.min===undefined?'':`≥ ${limitLabel(limit.min)}`,limit.max===undefined?'':`≤ ${limitLabel(limit.max)}`].filter(Boolean).join(', ');
         issues.push({side,material,property,value:Number.isFinite(actual)?actual:null,...limit,
-          reason:`${materials[material]?.label ?? material} (${side==='input'?'сырьё':'продукт'}): ${qualityNames[property]} ${Number.isFinite(actual)?number.format(actual):'не определено'}, требуется ${criterion}.`});
+          reason:`${materials[material]?.label ?? material} (${side==='input'?'сырьё':'продукт'}): ${qualityNames[property]} ${Number.isFinite(actual)?outsideLimit(actual,limit,number.format):'не определено'}, требуется ${criterion}.`});
       }
     }
   }

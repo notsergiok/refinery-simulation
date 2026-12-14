@@ -1,5 +1,6 @@
 // A job owns its scratch designs. Never transfer the running plant, the
 // operating ledger or the controller of a half-built alternative to the UI.
+import {displayNumber} from './display-number.mjs';
 import {constructionRate,formatConstruction} from './construction.mjs';
 import {buildGroup,effectiveGroupOnline,GROUP_TYPES,portMaterials} from './engine.mjs';
 import {MATERIALS} from './scenario-data.mjs';
@@ -13,7 +14,7 @@ import {massAccount,periodReport} from './game-ledger.mjs';
 import {formatCapacity} from './capacity-units.mjs';
 import {updateThermalState} from './thermal.mjs';
 
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
+const number=displayNumber({maximumFractionDigits:1});
 const tonnes=t=>number.format(t)+' т';
 function processes(world){
   const ids=new Set(world.nodes.filter(n=>n.recipe&&n.type!=='utility').map(n=>n.groupId));

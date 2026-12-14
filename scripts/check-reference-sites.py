@@ -10,6 +10,19 @@ serve = runpy.run_path(str(Path(__file__).with_name('playtest-refinery-projects.
 
 
 def verify_year_panel(page, mode):
+    # New sites use a six-month diesel campaign. The two terminal streams
+    # and the estimated combustion component have different accounting roles.
+    statement = page.locator('.ledger-statement')
+    air, gas, sale, estimate = (('55 348 022', '58 507 381', '500 386', '8,7') if mode == 'island'
+                                else ('33 909 983', '35 799 425', '526 218', '5'))
+    for name, expected in [('Атмосферный воздух', air), ('Дымовые газы', gas)]:
+        row = statement.locator('dl > div').filter(has_text=name)
+        expect(row.locator('dd')).to_have_text(expected)
+    expect(statement.locator('.ledger-gases strong')).to_have_text(sale + ' т')
+    expect(statement.locator('.ledger-gases summary b')).to_have_text('≈ ' + estimate + ' млн т')
+    statement.locator('.ledger-gases summary').click()
+    expect(statement.locator('.ledger-gases tbody tr')).to_have_count(3)
+    statement.locator('.ledger-gases summary').click()
     panel = page.locator('.site-overview')
     expect(panel.locator('summary strong').first).to_have_text('99 %')
     if not panel.evaluate('d => d.open'):

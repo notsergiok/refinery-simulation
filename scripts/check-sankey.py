@@ -27,7 +27,10 @@ def check(page, url):
         return quantity(text)*(1000 if 'тыс.' in text else 1)
 
     def check_total(key, index):
-        assert abs(annual[key]-amount(loc('.sk-measures dd').nth(index)))<50.1, key
+        # The map uses tonnes, the annual Sankey shows whole thousands.
+        metric = loc('.sk-measures dd').nth(index)
+        assert 'тыс. т' in metric.inner_text(), key
+        assert amount(metric) == ((annual[key]+500)//1000)*1000, key
 
     # The petroleum total includes the new methane purchase. Only the
     # original intake and its two lines should match the crude indicator.

@@ -1,5 +1,7 @@
+import {displayNumber} from './display-number.mjs';
 import {constructionRate,formatConstruction} from './construction.mjs';
 import {attachSiteSummary} from './game-ledger-site-view.mjs';
+import {attachGasBalance} from './game-ledger-gas-view.mjs';
 import {attachFuelBalance} from './game-ledger-fuel-balance-view.mjs';
 import {attachProductPools} from './game-ledger-pool-view.mjs';
 import {attachBoundary,plantBoundary,boundaryLabels} from './game-boundary-view.mjs';
@@ -12,9 +14,9 @@ import {renderProductionComparison} from './production-monitor.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {ledgerScopes,ledgerPeriods,periodReport,massAccount} from './game-ledger.mjs';
 
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
-const assay=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
-const small=new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:3});
+const number=displayNumber({maximumFractionDigits:2});
+const assay=displayNumber({maximumFractionDigits:3});
+const small=displayNumber({maximumSignificantDigits:3});
 const unit=(v,u='')=>{
   if(!Number.isFinite(v))return '—';
   const x=Math.abs(v)<1e-8?0:v;
@@ -113,6 +115,7 @@ function makeStatement(parent){
   const accounts=el('div');accounts.className='ledger-accounts';
   const foot=el('div');foot.className='ledger-residual';
   block.append(heading,accounts,foot);parent.append(block);
+  const gases=attachGasBalance(block,{el,unit});
   function account(label,entries){
     const column=el('section'),list=el('dl');
     column.append(el('h4',label),list);
@@ -130,12 +133,12 @@ function makeStatement(parent){
     const small=[];
     let count=0;
     for(const [key,q] of rows){
-      if(key==='loss'||key==='crude'||count++<3)entries.push([field,boundaryLabels[key],q]);
+      if(['loss','crude','air','oxygen','nitrogen','exhaust','co2','capturedCO2','offGas','airBallast'].includes(key)||count++<3)entries.push([field,boundaryLabels[key],q]);
       else small.push(q);
     }
     if(small.length)entries.push([field,field==='offsite'?'Прочий отвод':'Прочий приём',small.reduce((a,b)=>a+b,0)]);
   }
-  return (r,local,breakdown)=>{
+  return (r,local,breakdown,source)=>{
     const b=r.balance,q=k=>b[k]??0;
     const incoming=[['opening','Начальный запас',q('opening')]];
     // At the plant boundary, listing the same tonne after every reaction
@@ -164,6 +167,8 @@ function makeStatement(parent){
       const explanation=terms.filter(([,v])=>Math.abs(v)>.0005).map(([key,v])=>key+' '+unit(v,'т'));
       if(explanation.length)foot.append(el('small','Весь приём за вычетом отгрузки — '+unit(q('received')-q('sold'),'т')+'. В том числе '+explanation.join(', ')+'.'));
     }
+    gases(source,r,breakdown);
+    foot.append(el('small','Строки округлены. Итоги и невязка рассчитаны до округления.'));
     if(audit.state!=='closed'){
       const message=audit.state==='shared'?
         'Выпуск минус расход по общей рецептуре составляет '+unit(audit.conversionNetT,'т')+'. Замыкайте баланс по всей установке.':
@@ -395,7 +400,7 @@ export function renderLedger(container,initialWorld){
         ['Операционный результат',c?.operatingResult,'₽','Выручка '+compactQuantity(c?.revenue,'₽').join(' ')]
     ]);
     updateSite(r,source,local);
-    statement(r,local,boundary);composition(r,local);updateBoundary(r,boundary);
+    statement(r,local,boundary,source);composition(r,local);updateBoundary(r,boundary);
     materialNote.textContent=local?(level.value==='installation'?'Запас включает аппараты и внутренние линии установки. ':'Запас включает только содержимое выбранного аппарата. ')+'Вход и выход линий учитывают пересечение этой границы.':
       'Запас включает аппараты и трубопроводы. Внутренние перемещения между установками не меняют общий запас НПЗ.';
     const regraded=r.materials.some(m=>m.reclassifiedIn||m.reclassifiedOut);

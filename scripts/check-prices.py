@@ -39,7 +39,7 @@ def check(page, url):
         assert not excess,(width,excess)
     click('#capital-panel summary')
     page.select_option('#price-year','2050')
-    expect(loc('#price-chart')).to_contain_text('86,93')
+    expect(loc('#price-chart')).to_contain_text('87 $/барр.')
     assert loc('#price-result').inner_text()==initial
     click('[data-price-kind="buy"]')
     loc('#price-search').fill('нефть')
@@ -66,7 +66,7 @@ def check(page, url):
         page.route('**/cbr-usd.json',lambda r:r.fulfill(body=json.dumps(sample),content_type="application/json"))
         loc('#capital-auto').check()
         expect(loc('#capital-status')).to_contain_text('Банк России')
-        expect(loc('#capital-rate')).to_contain_text('88,7654')
+        expect(loc('#capital-rate')).to_have_text('89 ₽/$')
         assert initial!=updated==loc('#price-result').inner_text()
         expect(crude).to_have_value('29 000,25')
         assert total==loc('#capital-total').inner_text()
@@ -117,6 +117,7 @@ def check(page, url):
     assert updated==loc('#price-result').inner_text()
     click('#price-investment')
     expect(loc('#inv-npv')).to_be_visible()
+    expect(loc('#inv-cash tbody tr').nth(10).locator('td').nth(8)).to_have_text('10½')
     assert not errors,errors
     print('Annual result ·',initial,'→',updated,flush=True)
 

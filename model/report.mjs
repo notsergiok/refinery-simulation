@@ -1,10 +1,12 @@
+import {displayNumber} from '../display-number.mjs';
 import { solveFlowsheet, planningState } from './flowsheet.mjs';
 import { exampleSite } from './examples.mjs';
 import { recommendNext, recommendAfter } from './planning.mjs';
 import { processes, materials } from './catalog.mjs';
 import { operationExample } from './operations.mjs';
 
-const fmt = (n, digits=2) => n==null ? '—' : n.toFixed(digits).replace('.',',');
+const formats = Array.from({length:7},(_,maximumFractionDigits)=>displayNumber({maximumFractionDigits}));
+const fmt = (n, digits=2) => n==null ? '—' : formats[digits].format(n);
 const hds = s => s.units.find(u => u.id==='ГО-ДТ');
 const actionNames={process:'Построить процесс',connect:'Догрузить установку',supply:'Обеспечить сырьём',import:'Организовать поставку',utility:'Обеспечить мощность',quality:'Проверить качество',mode:'Изменить режим',offsite:'Подключить ОЗХ',dispatch:'Организовать отгрузку',storage:'Предусмотреть хранение',retain:'Использовать существующую связь'};
 const statusNames={ready:'выполнимо',limited:'частично',conditional:'при условии'};

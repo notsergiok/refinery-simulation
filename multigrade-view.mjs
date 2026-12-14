@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
 import {fuelLabels,gasolineRons} from './model/fuel-classes.mjs';
@@ -6,7 +7,7 @@ import {gasolineReceipts} from './gasoline-receipts.mjs';
 import {blendTanks} from './blend-planner.mjs';
 import {periodReport} from './game-ledger.mjs';
 
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
+const number=displayNumber({maximumFractionDigits:3});
 const fmt=x=>!Number.isFinite(x)?'—':x>0&&x<.0005?'&lt;0,001':number.format(x);
 const quantity=(name,label,value='')=>'<input type="text" data-prop="'+name+'" inputmode="decimal" aria-label="'+label+'" value="'+value+'">';
 const grid=(head,rows)=>'<div class="mg-scroll"><table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+

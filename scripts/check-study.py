@@ -32,7 +32,10 @@ def check(page, url, full_replay):
     assert not page.locator('#repair-outlets').is_visible()
     for key, days in [('day', 1), ('week', 7), ('month', 30), ('year', 360)]:
         click(f'[data-horizon="{key}"]')
-        assert abs(number(read('#total-receipt')) - 15000*days) < 1
+        # The demo's sub-tonne difference from nameplate rounds to one
+        # tonne over the full year. The model checks unrounded mass separately.
+        expected = 5_399_999 if key == 'year' else 15_000 * days
+        assert number(read('#total-receipt')) == expected, read('#total-receipt')
         assert number(read('#total-sales')) > 14000*days
         print(key, read('#total-receipt'), read('#total-sales'), read('#total-net'), flush=True)
         click('#balance-tab')

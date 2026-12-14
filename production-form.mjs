@@ -1,10 +1,11 @@
+import {displayNumber} from './display-number.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
 import {crudeSources,gradeChoices,modes,modeNames,programOptions} from './production-options.mjs';
 import {purchasePrice} from './project-prices.mjs';
 import {crudeCatalog} from './model/assays.mjs';
 
-const priceFormat=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const priceFormat=displayNumber({maximumFractionDigits:2});
 const option=(id,label,selected)=>'<option value="'+esc(String(id))+'"'+(id===selected?' selected':'')+'>'+esc(label)+'</option>';
 const number=(label,id,value,max)=>'<input id="'+id+'" type="number" min="0" step="any"'+(max?' max="'+max+'"':'')+
   ' value="'+(Number.isFinite(value)?Number(value.toFixed(7)):'')+'" placeholder="—" aria-label="'+esc(label)+'">';

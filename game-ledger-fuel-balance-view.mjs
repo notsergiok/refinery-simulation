@@ -1,5 +1,5 @@
 import {M,MATERIALS} from './scenario-data.mjs';
-import {fuelBalance} from './fuel-balance.mjs';
+import {coveredFuelBalance} from './fuel-balance.mjs';
 import {defaultLHV} from './model/energy-properties.mjs';
 
 const poolLabel=m=>m===M.atmosphericResidue?'Мазут · атмосферный остаток':MATERIALS[m];
@@ -174,13 +174,7 @@ export function attachFuelBalance(parent,{el,table,replaceRows,unit}){
   }
   function draw(){
     if(!parent.open||parent.hidden||!ledger)return;
-    // Old archives can lack the detailed stream ledger or include processes
-    // dismantled since this period. In either case the fuel split is unknown.
-    const coverage=ledger.scopeCoverage;
-    const known=new Set(world.groups.map(g=>g.id));
-    const complete=coverage&&coverage.start===ledger.start&&coverage.end===ledger.end&&
-      ledger.streams?.every(s=>!['consumed','produced'].includes(s.direction)||known.has(s.groupId)||s.groupId?.startsWith('site-gate-'));
-    const r=complete?fuelBalance(world,ledger):null;
+    const r=coveredFuelBalance(world,ledger);
     missing.hidden=!!r;body.hidden=!r;
     if(!r)return;
     const mode=r.actual?.mode??'legacy';

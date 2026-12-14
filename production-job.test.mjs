@@ -157,6 +157,15 @@ test('industrial kerosene cannot fill an aviation contract even if its grade was
   assert.match(checkProgram(actual,options)[0],/выше максимума/);
 });
 
+test('rounded limits still explain small load and delivery violations',()=>{
+  const actual={mass:{state:'closed'},heat:true,money:{operatingResult:1},
+    sales:[{material:M.gasoline,tonnes:99.8}],groups:[{id:'rx',label:'Реактор',load:.901}]};
+  const options={sales:{[M.gasoline]:{minT:100}},purchases:{},loads:{rx:{max:.9}}};
+  const [delivery,load]=checkProgram(actual,options);
+  assert.match(delivery,/ниже минимума на 0,2 т/);
+  assert.match(load,/выше максимума на 0,1 п. п./);
+});
+
 test('grid refinery verifies, applies and releases a binding crude purchase limit with parallel feeds',()=>{
   const w=createReferenceWorld('grid'),limit=27e6;
   const options=programOptions(w,{purchases:{[M.crude]:{maxT:limit}}});

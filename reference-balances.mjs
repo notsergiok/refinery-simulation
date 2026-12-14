@@ -1,6 +1,7 @@
+import {displayNumber} from './display-number.mjs';
 import { EXAMPLES } from './balance-examples.mjs'
 
-const number = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 3})
+const number = displayNumber({maximumFractionDigits: 3})
 const evidence = {game_assumption:'Сценарное допущение', design:'Проектный баланс', textbook:'Учебный пример', illustrative:'Иллюстративный пример', stoichiometric:'Стехиометрический пример'}
 const total = streams => Object.values(streams).reduce((a,b) => a+b, 0)
 function item(tag, text) {

@@ -9,7 +9,8 @@ import {siteSummary} from './game-ledger-site-view.mjs';
 import {periodReport,massAccount,ledgerScopes} from './game-ledger.mjs';
 import {gradeDeviations,referenceGrade,referenceGradeIds} from './reference-products.mjs';
 import {fuelClassBreakdown} from './game-fuel-classes.mjs';
-import {fuelBalance} from './fuel-balance.mjs';
+import {plantBoundary} from './game-boundary-view.mjs';
+import {fuelBalance,combustionSummary,coveredFuelBalance} from './fuel-balance.mjs';
 import {annualSankey} from './sankey.mjs';
 import {gasolineReceipts} from './gasoline-receipts.mjs';
 import {optimizeGasolinePool} from './multigrade.mjs';
@@ -100,6 +101,21 @@ for(const mode of ['island','grid'])test(mode+' · saved plant, physical lines, 
     assert.ok(a.madeH2>0);
     near(a.hydrogen+a.boughtH2+a.steamBought,0);
     const fuel=fuelBalance(w,r);
+    const burn=combustionSummary(coveredFuelBalance(w,r)),boundary=plantBoundary(r);
+    near(sum(fuel.gasSources,s=>s.airT),boundary.received.air);
+    near(sum(fuel.gasSources,s=>s.flueGasT),boundary.offsite.exhaust);
+    near(burn.airT+burn.fuelT,burn.flueGasT);
+    near(burn.inertAirT,burn.airT*.768);
+    near(burn.elementalT,0);
+    near(boundary.offsite.co2,0);
+    assert.ok(burn.co2T>0&&burn.co2T<burn.flueGasT&&burn.flueGasT<boundary.offsite.exhaust);
+    if(kind==='year'){
+      const island=mode==='island';
+      near(boundary.received.air,island?54911447:33727125,1);
+      near(boundary.offsite.exhaust,island?58045060:35605191,1);
+      near(burn.co2T,island?8669420:4982339,1);
+      near(boundary.sold.co2,island?483680:508650,1);
+    }
     near(fuel.h2.producedT,fuel.h2.consumedT);
     assert.equal(fuel.actual.mode,'metered');
     near(sum(fuel.explicitRows,l=>l.energyMWh),fuel.explicitMWh);

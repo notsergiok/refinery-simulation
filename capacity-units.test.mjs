@@ -25,6 +25,18 @@ test('a daily rating uses 24 h and the annual nameplate uses 8,000 h, even when 
   assert.match(clean(capacityMarkup(312.5)),/2 500 ттг <small class="capacity-day">7 500 т\/сут<\/small>/);
 });
 
+test('capacity labels round each unit independently without rounding its editable counterpart',()=>{
+  const f=pair();
+  f.set(1.1875,sizingOptions('avt'));
+  assert.equal(formatCapacity(f.tph),'9,5 ттг · 29 т/сут');
+  assert.equal(f.year.value,'9,5');
+  assert.equal(f.day.value,'28,5');
+  f.year.edit('10,25');
+  assert.equal(formatCapacity(f.tph),'10 ттг · 31 т/сут');
+  assert.equal(f.day.value,'30,75');
+  assert.equal(f.tph,10.25/8);
+});
+
 test('editing either field accepts a pasted Russian measurement and clears stale quotes on invalid entry',()=>{
   const f=pair(),options=sizingOptions('avt');
   f.set(312.5,options);

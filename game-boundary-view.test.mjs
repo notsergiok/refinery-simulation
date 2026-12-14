@@ -72,3 +72,13 @@ test('plant annual assays and masses exclude both meters of internal transfers',
   assert.equal(r.inputQuality.sulfurMgKg,5000);
   assert.equal(r.outputQuality.sulfurMgKg,10000);
 });
+
+test('air, industrial gases, wet flue gas and concentrated CO₂ each have their own posting',()=>{
+  const materials=['air','oxygen','nitrogen','flueGas','co2','capturedCO2','offGas','airBallast']
+    .map((key,i)=>({material:M[key],received:i+1,sold:i+11,offsite:i+21}));
+  const {received,sold,offsite}=plantBoundary({materials});
+  assert.deepEqual([received.air,received.oxygen,received.nitrogen],[1,2,3]);
+  assert.deepEqual([offsite.exhaust,offsite.co2,offsite.capturedCO2,offsite.offGas,offsite.airBallast],[24,25,26,27,28]);
+  assert.equal(sold.co2,15);
+  assert.equal(Object.values(offsite).reduce((a,b)=>a+b),196);
+});

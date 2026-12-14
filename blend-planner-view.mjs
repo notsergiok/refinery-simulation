@@ -1,10 +1,11 @@
+import {displayNumber,outsideLimit} from './display-number.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 import {blendGrades,blendPlan,blendRatio,blendTanks,optimizeBlend} from './blend-planner.mjs';
 import {mountMultigrade} from './multigrade-view.mjs';
 import {createProductParkControls} from './game-product-park.mjs';
 
-const amount=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:4});
-const percent=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const amount=displayNumber({maximumFractionDigits:4});
+const percent=displayNumber({maximumFractionDigits:2});
 const fmt=x=>x>0&&x<.0001?'<0,0001':amount.format(x);
 const pct=x=>percent.format(x*100)+' %';
 const inputNumber=x=>Number.isFinite(x)?String(+(Math.abs(x)>=.0001?x.toFixed(4):x.toPrecision(3))).replace('.',','):'';
@@ -36,6 +37,10 @@ function limitText({min,max}){
   if(min!=null&&max!=null)return fmt(min)+'–'+fmt(max);
   return min!=null?'≥ '+fmt(min):'≤ '+fmt(max);
 }
+function qualityText(row,limits){
+  if(row?.value==null)return '—';
+  return row.status==='outside'?esc(outsideLimit(row.value,limits,fmt)):fmt(row.value);
+}
 function renderQuality(grade,plan){
   const limits=grade.limits;
   const fields=[
@@ -56,7 +61,7 @@ function renderQuality(grade,plan){
     '<div class="bp-checks">'+fields.map(([key,label,limits])=>{
       const row=plan?.checks.find(r=>r.key===key);
       return '<div data-quality="'+key+'" data-status="'+(row?.status??'')+'"><span>'+label+'</span><b>'+
-        (row?.value!=null?fmt(row.value):'—')+'</b><small>Цель '+limitText(limits)+
+        qualityText(row,limits)+'</b><small>Цель '+limitText(limits)+
         (row?.status==='outside'?' · отклонение':row?.status==='missing'?' · нет анализа':'')+'</small></div>';
     }).join('')+'</div><p class="bp-verdict" data-state="'+(plan?.sample?plan.passed?'pass':'fail':'')+'">'+result+
       (plan?.trial?' · с расчётной пробой':'')+'</p>';

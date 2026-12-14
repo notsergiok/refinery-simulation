@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 import {productionUnits,programOptions,modeNames} from './production-options.mjs';
 import {programForm,readProgramForm} from './production-form.mjs';
@@ -10,7 +11,8 @@ import {M} from './scenario-data.mjs';
 import {crudeCatalog} from './model/assays.mjs';
 
 const sections={sales:'Продукция',groups:'Установки',purchases:'Закупки',quality:'Качество и сбыт',money:'Финансы'};
-const count=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const count=displayNumber({maximumFractionDigits:2});
+const resultFormat=displayNumber({maximumFractionDigits:3});
 const notes=(items,style='')=>items.map(s=>'<p class="pg-hint '+style+'">'+esc(s)+'</p>').join('');
 const caption=choice=>choice.recipe.share?crudeCatalog[choice.recipe.alt.id].label+' · '+count.format(choice.recipe.share*100)+' %':'Текущее сырьё';
 const action=(id,text,style='')=>'<button type="button" id="pg-'+id+'" class="'+style+'">'+text+'</button>';
@@ -138,7 +140,7 @@ export function createProductionPage(host,world,{navigate,save,changed}){
   }
   function variantLabel(row){
     const change=changes(row,units).length;
-    const value=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(row.result.money.operatingResult/1e6);
+    const value=resultFormat.format(row.result.money.operatingResult/1e6);
     return caption(row)+' · '+value+' млн ₽'+(change?' · смена режима у '+change+' уст.':'');
   }
   function alternatives(){

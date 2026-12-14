@@ -4,7 +4,7 @@
 .control-bar #open-streams { margin-left:5px; border-left:1px solid var(--line) }
 .control-bar #production-tab i { color:var(--good) }
 .control-bar nav .nav-tab { padding-inline:7px }
-@media(max-width:1530px) {
+@media(max-width:1580px) {
   .control-bar { gap:10px; padding-inline:9px }
   .control-bar nav .nav-tab { font-size:11.5px; gap:4px; padding-inline:6px }
   .control-bar .commands { gap:5px }
@@ -49,7 +49,7 @@
   .control-bar .commands { gap:3px }
 }
 @media(max-width:390px) {
-  .control-bar nav { grid-template-columns:1fr 1fr .91fr 1.35fr 1fr }
+  .control-bar nav { grid-template-columns:repeat(5,auto) }
   .control-bar nav .nav-tab { font-size:9.5px }
 }
 .pg-wrap { max-width:1640px; margin:auto; padding:clamp(12px,2vw,32px); color:var(--body); font-size:13px }

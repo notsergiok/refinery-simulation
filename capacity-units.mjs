@@ -1,9 +1,10 @@
+import {displayNumber} from './display-number.mjs';
 import {OPERATING_HOURS} from './scenario-data.mjs';
 
 // Sizing and the saved engineering model always use t/h. A day describes
 // continuous duty, a nameplate year includes only scheduled running hours.
 const dayFactor=24,yearFactor=OPERATING_HOURS/1000;
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
+const number=displayNumber({maximumFractionDigits:3});
 const editable=new Intl.NumberFormat('ru-RU',{useGrouping:false,maximumSignificantDigits:12});
 export const nameplateYear=number.format(OPERATING_HOURS)+' рабочих часов в год';
 export const formatDaily=tph=>number.format(tph*dayFactor)+' т/сут';
@@ -26,7 +27,7 @@ export function bindCapacityFields(day,year,changed){
   function update(tph,editing){
     const {minTph,maxTph}=bounds;
     const format=editing===day?formatDaily:formatAnnual;
-    const error=!Number.isFinite(tph)?'Введите число, например 1 250,5.':
+    const error=!Number.isFinite(tph)?'Введите число, например 7,5.':
       tph<minTph||tph>maxTph
         ?'Диапазон · '+format(minTph)+' – '+format(maxTph)+'.'
         :'';

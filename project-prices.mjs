@@ -1,9 +1,11 @@
+import {displayNumber} from './display-number.mjs';
 // Sparse price overrides belong to one site. Keep the original meter contracts
 // intact: resetting a project must restore each contract, including mixed ones.
 import {usesFuelDispatch} from './site-policy.mjs';
 import {M,PRICES} from './scenario-data.mjs';
 import {boundaryOptions} from './process-boundaries.mjs';
 
+const tariff=displayNumber({maximumFractionDigits:4});
 const keys=Object.keys(M);
 const buys=keys.map(k=>'buy:'+k),sells=keys.map(k=>'sell:'+k);
 const discounts={
@@ -86,7 +88,9 @@ export function priceRows(world,report){
         base=sorted[0];
         if(sorted.length>1){
           contracts=sorted;
-          note='На площадке несколько тарифов ('+sorted.join(', ')+' ₽/т). Правка задаёт единую цену, сброс восстанавливает условия каждого узла.';
+          const labels=sorted.map(tariff.format);
+          const detail=new Set(labels).size===labels.length?' ('+labels.join(', ')+' ₽/т)':'';
+          note='На площадке несколько тарифов'+detail+'. Правка задаёт единую цену, сброс восстанавливает условия каждого узла.';
         }
       }
     }else if(utility&&(id==='utility:fuel'||id==='utility:electricity'&&utility.mode==='chp')){

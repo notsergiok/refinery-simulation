@@ -1,8 +1,9 @@
+import {displayNumber} from './display-number.mjs';
 import {constructionQuote,formatUsdMillion} from './construction.mjs';
 import { sizingOptions,quoteProcessSize,installedProcessSize } from './game-sizing.mjs';
 import { escapeText } from './inspector-notes.mjs';
 import { bindCapacityFields,formatAnnual,capacityMarkup,nameplateYear } from './capacity-units.mjs';
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const number=displayNumber({maximumFractionDigits:2});
 const fmt=q=>number.format(q);
 function equipmentTable(quote){
   const rows=quote.equipment.map(e=>{

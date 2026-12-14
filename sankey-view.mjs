@@ -1,13 +1,14 @@
+import {displayNumber} from './display-number.mjs';
 import {annualSankey,traceChain,families,gradeName,materialFamily} from './sankey.mjs';
 import {sankeyCamera} from './sankey-camera.mjs';
 import {sankeyLayout} from './sankey-layout.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 
-const exact=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:4});
-const tenth=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1});
-const pct=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
-const tonnes=x=>Math.abs(x)<.00005&&x!==0?(x<0?'−':'')+'&lt;0,0001 т':exact.format(x)+' т';
+const tonnage=displayNumber({maximumFractionDigits:4});
+const tenth=displayNumber({minimumFractionDigits:1,maximumFractionDigits:1});
+const pct=displayNumber({maximumFractionDigits:1});
+const tonnes=x=>Math.abs(x)<.00005&&x!==0?(x<0?'−':'')+'&lt;0,0001 т':tonnage.format(x)+' т';
 const sign=x=>x>0?'+':'';
 const compact=x=>x>0&&x<50?'&lt;0,1':tenth.format(x/1000);
 const short=s=>s.length>19?s.slice(0,18).trimEnd()+'…':s;
@@ -27,11 +28,11 @@ function role(n){
 const fullNode=n=>endpoint(n)+' · '+n.group;
 const lineName=(l,nodes)=>nodes.get(l.source).short+' → '+nodes.get(l.target).short;
 const lineAmount=l=>Math.max(l.sent,l.delivered);
-const lineInfo=(l,nodes)=>MATERIALS[l.material]+' · '+lineName(l,nodes)+' · '+exact.format(l.delivered)+' т';
+const lineInfo=(l,nodes)=>MATERIALS[l.material]+' · '+lineName(l,nodes)+' · '+tonnage.format(l.delivered)+' т';
 const signed=x=>sign(x)+tonnes(x);
 
 function metrics(t){
-  const amount=x=>Math.abs(x)>=1e4?tenth.format(x/1000)+'<small> тыс. т</small>':exact.format(x)+'<small> т</small>';
+  const amount=x=>Math.abs(x)>=1e4?tenth.format(x/1000)+'<small> тыс. т</small>':tonnage.format(x)+'<small> т</small>';
   const data=[
     ['Поступило',amount(t.received),'#ffb96d'],
     ['Отгружено',amount(t.sold),'#58e9c8'],
@@ -69,7 +70,7 @@ function chart(layout){
   for(const [i,n] of layout.nodes.entries()){
     const c=color(n),label=short(n.short),mass=compact(n.tonnes);
     body+='<g class="sk-node" data-sk-node="'+i+'" style="--tone:'+c+
-      '" tabindex="0" role="button" aria-label="'+esc(fullNode(n)+' · '+role(n)+' '+exact.format(n.tonnes)+' т')+'">'+
+      '" tabindex="0" role="button" aria-label="'+esc(fullNode(n)+' · '+role(n)+' '+tonnage.format(n.tonnes)+' т')+'">'+
       '<path class="sk-plaque" d="'+n.path+'"/>'+
       '<path class="sk-bar" d="M'+n.leftX+','+n.leftTop+'V'+n.leftBottom+'M'+n.rightX+','+n.rightTop+'V'+n.rightBottom+'" stroke="'+c+'"/>'+
       '<text class="sk-unit" x="'+pos(n.x)+'" y="'+pos(n.y-3)+'" font-size="'+(label.length>16?11.5:12.5)+'" text-anchor="middle">'+esc(label)+'</text>'+
@@ -83,7 +84,7 @@ function routeTable(graph,nodes){
   return '<table aria-label="Годовые показания на обоих концах линий"><thead><tr><th>Линия</th><th>Материал</th><th>Откуда</th><th>Куда</th><th>Подано, т</th><th>Принято, т</th><th>Δ в линии, т</th></tr></thead><tbody>'+
     graph.links.map((l,k)=>'<tr data-sk-row="'+k+'"><td><button type="button" data-sk-select="'+k+'">'+esc(l.allocation??l.edgeId)+'</button></td>'+
       '<td>'+tone(familyColor(l.material),MATERIALS[l.material])+'</td><td>'+esc(fullNode(nodes.get(l.source)))+'</td><td>'+esc(fullNode(nodes.get(l.target)))+'</td>'+
-      '<td>'+exact.format(l.sent)+'</td><td>'+exact.format(l.delivered)+'</td><td>'+exact.format(l.sent-l.delivered)+'</td></tr>').join('')+'</tbody></table>';
+      '<td>'+tonnage.format(l.sent)+'</td><td>'+tonnage.format(l.delivered)+'</td><td>'+tonnage.format(l.sent-l.delivered)+'</td></tr>').join('')+'</tbody></table>';
 }
 function routeDetail(l,nodes){
   const from=nodes.get(l.source),to=nodes.get(l.target);

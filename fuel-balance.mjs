@@ -2,7 +2,7 @@
 // counterfactual reallocates a given export or offsite parcel at most once.
 import {M,MATERIALS} from './scenario-data.mjs';
 import {defaultLHV} from './model/energy-properties.mjs';
-import {domesticFuels as fuels,domesticShare,utilityDemand} from './utility-dispatch.mjs';
+import {domesticFuels as fuels,domesticShare,utilityDemand,dryAirOxygenFraction} from './utility-dispatch.mjs';
 
 const poolIds=[...fuels.map(([m])=>m),M.vacuumResidue,M.coke,M.wetCoke,M.richGas,M.methane,M.propane];
 const deposits=new Set(['card:3.02','card:4.01','card:4.02','card:4.03','card:4.08']);
@@ -112,6 +112,16 @@ function actualFuel(site,utilities){
     ownFuelLossPct:percent(ownFuelLossT,site.crudeT),grossFuelLossPct:percent(grossFuelLossT,site.crudeT)}};
 }
 
+// Old archives may lack part of the detailed ledger or include dismantled
+// units. The plant total can still be shown, but its fuel split is unknown.
+export function coveredFuelBalance(world,report){
+  const coverage=report.scopeCoverage;
+  if(!coverage||coverage.start!==report.start||coverage.end!==report.end)return null;
+  const known=new Set(world.groups.map(g=>g.id));
+  if(!report.streams?.every(s=>!['consumed','produced'].includes(s.direction)||known.has(s.groupId)||s.groupId?.startsWith('site-gate-')))return null;
+  return fuelBalance(world,report);
+}
+
 export function fuelBalance(world,report){
   if(report?.scope?.kind&&report.scope.kind!=='plant')throw Error('Нужен сводный отчёт НПЗ');
   const energy=report.energy;
@@ -131,7 +141,7 @@ export function fuelBalance(world,report){
   const h2={purchasedT:qty(M.hydrogen,'received'),producedT:qty(M.hydrogen,'produced'),
     consumedT:qty(M.hydrogen,'consumed'),methaneToBurnersT:0,methaneT:0,fuelGasT:0,lpgT:0,
     steamT:0,tailGasT:0,steamReformerFuelT:0,steamReformerH2T:0,bySource:[]};
-  const generation=[],explicitRows=[];
+  const generation=[],explicitRows=[],gasSources=[];
   const firedMethane=new Map(),burnerDeliveries=new Map();
   const burnerService=g=>g?.type==='card:2.09'||g?.type==='card:5.05'||g?.type==='train:utilities';
   for(const s of report.streams){
@@ -154,6 +164,9 @@ export function fuelBalance(world,report){
   let explicitT=0,explicitOwnT=0,burnedCokeT=0;
   for(const [id,{type,label}] of groups){
     const input=m=>feeds.get(id)?.get(m)??0,output=m=>products.get(id)?.get(m)??0;
+    if(input(M.air)>0||output(M.flueGas)>0){
+      gasSources.push({id,label,airT:input(M.air),flueGasT:output(M.flueGas)});
+    }
     if(output(M.hydrogen)>0)h2.bySource.push({id,type,label,hydrogenT:output(M.hydrogen)});
     if(type==='card:2.09'||type==='train:smr'){
       h2.methaneT+=input(M.methane);
@@ -195,7 +208,11 @@ export function fuelBalance(world,report){
       steamT:output(M.steam)+output(M.hpSteam)});
   }
   explicitOwnT=nonnegative(explicitOwnT-assignedMethaneT*baseline.get(M.fuelGas).ownShare);
-  const site={assignedMethaneT,crudeT:qty(M.crude,'received'),soldT:report.balance.sold,lossT:qty(M.loss,'offsite')+qty(M.loss,'sold'),
+  // The virtual utility meter is outside world.groups. Its journal and its
+  // dispatch totals represent the same fuel, so include it exactly once.
+  if(extra?.airT||extra?.flueGasT)gasSources.push({id:'site-gate-energy',label:'Дополнительное сжигание',
+    airT:extra.airT,flueGasT:extra.flueGasT});
+  const site={gasSources,assignedMethaneT,crudeT:qty(M.crude,'received'),soldT:report.balance.sold,lossT:qty(M.loss,'offsite')+qty(M.loss,'sold'),
     furnaceMWh:nonnegative(energy.fuelKWh-(extra?.chpKWh??0)-(extra?.boilerKWh??0))/1000,
     explicitMWh:energy.explicitFuelKWh/1000,
     gasReceivedT:qty(M.methane,'received'),steamReceivedT:qty(M.steam,'received')+qty(M.hpSteam,'received'),
@@ -206,4 +223,33 @@ export function fuelBalance(world,report){
     generatedMWh:nonnegative(site.generatedMWh-extra.generatedKWh/1000)}:site;
   const scenarios={imported:scenario(previous,baseline,false),autonomous:scenario(previous,baseline,true)};
   return {...site,gridMWh:gridDemandMWh(site),actual:actualFuel(site,utilities),scenarios};
+}
+
+// IPCC 2006, vol. 2, table 1.4, kg CO₂/GJ on a net calorific basis.
+// PSA tail gas is approximated by refinery gas, propane by LPG. This is
+// gross CO₂ in the combustion products, never a second mass posting.
+const gasFactors=new Map([[M.fuelGas,57.6],[M.richGas,57.6],[M.methane,56.1],[M.propane,63.1],[M.lpg,63.1]]);
+export function combustionSummary(fuel){
+  if(!fuel)return null;
+  const extra=fuel.actual?.totals;
+  const generators=fuel.generation.filter(g=>g.type==='train:utilities'||g.type==='card:5.05');
+  const ids=new Set(generators.map(g=>g.id));
+  const sources=fuel.gasSources.filter(s=>ids.has(s.id)||s.id==='site-gate-energy');
+  const airT=total(sources,s=>s.airT),flueGasT=total(sources,s=>s.flueGasT);
+  if(!airT||!flueGasT)return null;
+  let fuelT=(extra?.ownFuelT??0)+(extra?.methaneT??0);
+  let ipccT=0;
+  for(const g of generators){
+    // Feed to a reformer, a gasifier or a Claus unit is not burner fuel.
+    for(const row of g.fuels){
+      const factor=gasFactors.get(row.material);
+      if(factor==null)return null;
+      fuelT+=row.fuelT;
+      ipccT+=row.energyMWh*3.6*factor/1000;
+    }
+  }
+  const elementalT=extra?.co2T??0;
+  const co2T=ipccT+elementalT;
+  if(!(co2T>0&&co2T<=flueGasT&&fuelT>0))return null;
+  return {airT,inertAirT:airT*(1-dryAirOxygenFraction),flueGasT,fuelT,ipccT,elementalT,co2T};
 }

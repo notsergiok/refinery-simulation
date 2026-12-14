@@ -1,7 +1,10 @@
+import {displayNumber} from './display-number.mjs';
 import {cardById,offsiteById} from './catalog.mjs';
 import {renderReferenceBalances} from './reference-balances.mjs';
 import {PROCESS_TYPES} from './process-catalog.mjs';
 import {MATERIALS} from './scenario-data.mjs';
+
+const number=displayNumber();
 
 export const escapeText = text => String(text ?? '').replace(/[&<>"']/g,char =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
@@ -44,14 +47,14 @@ export function appendTechnicalNotes(panel, group) {
     for(const card of records){
       const model=PROCESS_TYPES[group.type];
       const energy=model?.energyKWhPerT || 0;
-      const charge=model?.feedMix?.map(part=>MATERIALS[part.material]+' · '+(part.fraction*100).toLocaleString('ru-RU')+' %').join(', ');
+      const charge=model?.feedMix?.map(part=>MATERIALS[part.material]+' · '+number.format(part.fraction*100)+' %').join(', ');
       const basis=charge?'На 1 т основного компонента («'+MATERIALS[model.primaryMaterial]+'»). Таблица установки приведена к 100 т углеводородной шихты.':model?.basis;
       const stages=card.stages.map(stage=>'<li><strong>'+escapeText(stage.name)+'</strong><p>'+escapeText(stage.process)+'</p></li>').join('');
       const article=document.createElement('article');
       article.innerHTML='<h3>'+escapeText(card.id)+' · '+escapeText(model?.variantLabel || card.name)+'</h3>'+
         section('Принцип работы',card.principle)+section('Углеводородная шихта',charge)+section('Сырьё',card.feed)+section('Продукты',card.output)+
         section('Модельный баланс',model?.source)+section('База коэффициентов',basis)+section('Происхождение данных',evidence[model?.provenance])+
-        (energy?section(energy>0?'Генерация электроэнергии':'Расход электроэнергии',Math.abs(energy).toLocaleString('ru-RU')+' кВт·ч/т основного сырья'):'')+
+        (energy?section(energy>0?'Генерация электроэнергии':'Расход электроэнергии',number.format(Math.abs(energy))+' кВт·ч/т основного сырья'):'')+
         section('Ресурсы',card.utilities)+section('Контроль',card.control)+
         (stages?'<details><summary>Стадии процесса · '+card.stages.length+'</summary><ol>'+stages+'</ol></details>':'');
       const balances=document.createElement('div');

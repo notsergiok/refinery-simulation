@@ -1,7 +1,8 @@
+import {displayNumber} from './display-number.mjs';
 import { inspectHeader } from './plant-headers.mjs';
 import { MATERIALS } from './scenario-data.mjs';
 import { escapeText } from './inspector-notes.mjs';
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
+const number=displayNumber({maximumFractionDigits:3});
 export function headerPanel(group){
   if(!group.type?.startsWith('header:'))return '';
   return '<section class="model-section"><h3>Коллектор</h3><div id="header-meters"></div><div id="header-branches"></div></section>';

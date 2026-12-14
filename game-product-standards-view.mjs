@@ -1,3 +1,4 @@
+import {limitLabel,outsideLimit} from './display-number.mjs';
 import {M,MATERIALS} from './scenario-data.mjs';
 import {assessSpecification,productStandards} from './model/product-standards.mjs';
 import {commodityBenchmarks,gasoilFuture} from './model/commodity-benchmarks.mjs';
@@ -84,13 +85,13 @@ export function attachProductStandards(parent,{el,select,options,table,replaceRo
     rendered=key;
     const {rows}=assessSpecification(spec.id,current.quality,lab);
     replaceRows(body,rows.map(row=>{
-      let value=pct(row.value);
+      let value=row.status==='outside'?outsideLimit(row.value,row.limits,pct):pct(row.value);
       if(row.manual||row.status==='missing'||row.status==='invalid'&&row.key in lab){
         const input=el('input');input.type='text';input.inputMode='decimal';input.placeholder='—';input.autocomplete='off';
         input.setAttribute('aria-label',row.label);input.dataset.testValue=row.key;
         input.value=lab[row.key]==null?'':String(lab[row.key]).replace('.',',');value=input;
       }
-      const rule=Object.entries(row.limits).map(([op,v])=>operators[op]+' '+pct(v)).join(' … ');
+      const rule=Object.entries(row.limits).map(([op,v])=>operators[op]+' '+limitLabel(v)).join(' … ');
       return {attrs:{criterion:row.key},cells:[row.label,(row.alternative?'или ':'')+rule,value,'']};
     }));
     showChecks();

@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {referenceGrade} from './reference-products.mjs';
 import { M, MATERIALS } from './scenario-data.mjs';
 import { makeStream, densityProfile } from './model/quality.mjs';
@@ -11,8 +12,9 @@ import { assaySelector, browseCrudes, cutTable } from './crude-browser.mjs';
 import { formatDaily } from './capacity-units.mjs';
 
 const names = Object.keys(M);
-const num = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
-const precision = new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:4});
+const num = displayNumber({maximumFractionDigits:2});
+const precision = displayNumber({maximumSignificantDigits:4});
+const doseInput = new Intl.NumberFormat('ru-RU',{useGrouping:false,maximumSignificantDigits:12});
 const phase = {liquid:'Жидкость',gas:'Газ',solid:'Твёрдая фаза'};
 const kv=(label,value)=>'<div class="kv"><span>'+escapeText(label)+'</span><strong>'+escapeText(String(value))+'</strong></div>';
 const val=(n,unit)=>Number.isFinite(n)?precision.format(n)+' '+unit:'—';
@@ -27,7 +29,7 @@ export function operatingControls(group,nodes) {
   const doser=nodes.find(n=>n.type==='etherDosing'&&n.key==='mixer');
   const dosing=doser?'<div class="feed-analysis"><form id="ether-dose">'+
     '<label class="assay-bins">МТБЭ в готовой смеси на выходе дозатора, % масс.'+
-    '<input id="ether-percent" inputmode="decimal" required value="'+precision.format(100*(doser.etherShare??.05))+'"></label>'+
+    '<input id="ether-percent" inputmode="decimal" required value="'+doseInput.format(100*(doser.etherShare??.05))+'"></label>'+
     '<button type="submit">Применить дозировку</button></form>'+
     '<p class="target-note">До 10 % на этой ступени. Подача эфира обязательна. Остальной бензин можно направить на отдельную отгрузку.</p></div>':'';
   return '<section class="model-section"><label class="model-field" for="process-mode">Режим всей установки<select id="process-mode">'+
@@ -189,7 +191,9 @@ export function bindSourceControl(panel,world,apply,openDialog) {
       const fractions=Array.from({length:6},(_,j)=>input['cut'+j].valueAsNumber/100);
       const total=fractions.reduce((a,b)=>a+b,0);
       if(Math.abs(total-1)>1e-6){
-        input.cut0.setCustomValidity('Сумма выходов должна быть 100 %. Сейчас '+precision.format(total*100)+' %.');
+        // Report the difference, since an invalid 99.9 % also rounds to 100 %.
+        input.cut0.setCustomValidity('Сумма выходов должна быть 100 %. '+
+          (total<1?'Не хватает ':'Превышение на ')+precision.format(Math.abs(1-total)*100)+' п. п.');
         input.cut0.reportValidity();
         return;
       }

@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {renderCapital} from './capital-view.mjs';
 // A draft belongs to one editable design. Changing tabs and receiving a completed
 // forecast must not erase a pending edit or apply it to another project.
@@ -10,9 +11,9 @@ import {escapeText as esc} from './inspector-notes.mjs';
 const states=new WeakMap();
 const kinds={all:'Все',buy:'Закупки',sell:'Продажи',utility:'Энергия',discount:'Скидки'};
 const directions={buy:'Закупка',sell:'Продажа',utility:'Тариф',discount:'Скидка'};
-const rates=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:6});
-const number=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
-const whole=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
+const rates=displayNumber({maximumFractionDigits:6});
+const number=displayNumber({minimumFractionDigits:2,maximumFractionDigits:2});
+const whole=displayNumber({maximumFractionDigits:0});
 const sign=n=>n>0?'+':'';
 const percent=n=>sign(n)+number.format(n)+' %';
 const money=n=>{

@@ -1,3 +1,4 @@
+import {displayNumber} from '../display-number.mjs';
 import {materials, processes, offsites} from './catalog.mjs';
 import {ALTERNATIVE_IMPORTS} from './boundaries.mjs';
 import {makeStream, mixStreams, processCharge, transform} from './quality.mjs';
@@ -7,7 +8,7 @@ import {qualityChecks} from './specifications.mjs';
 const EPS = 1e-8;
 const powerServices = {electricityMW:'E01', heatingMW:'T04', coolingMW:'W06', fuelMW:'T01'};
 const powerNames = {electricityMW:'электроснабжение', heatingMW:'подвод тепла', coolingMW:'отвод тепла', fuelMW:'подача топлива'};
-const number = new Intl.NumberFormat('ru-RU', {maximumSignificantDigits:5});
+const number = displayNumber({maximumSignificantDigits:5});
 const entries = Object.entries;
 const value = (pool, key) => pool[key] ?? 0;
 const label = key => materials[key]?.label ?? powerNames[key] ?? key;

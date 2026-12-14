@@ -1,3 +1,4 @@
+import {displayNumber} from './display-number.mjs';
 import {coldMonths,dieselPlan,isDewax} from './diesel-season.mjs';
 import {needsSeasonalReserve} from './reference-season.mjs';
 import {periodReport} from './game-ledger.mjs';
@@ -6,7 +7,7 @@ import {M} from './scenario-data.mjs';
 const labels='Янв Фев Мар Апр Май Июн Июл Авг Сен Окт Ноя Дек'.split(' ');
 const grades={summerT:'Летнее',winterT:'Зимнее',arcticT:'Арктическое'};
 const keys=Object.keys(grades);
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const number=displayNumber({maximumFractionDigits:2});
 const kt=t=>number.format(t/1000);
 const sum=(rows,key)=>rows.reduce((total,r)=>total+r[key],0);
 const referenceDefaults={months:[1,2,3,10,11,12],winterT:2400000,arcticT:1100000};
@@ -63,7 +64,7 @@ export function mountDiesel(host,world,{annual,progress,onBuild,onApply}){
     const forecast=annual();
     if(!forecast){
       const step=progress();
-      result.textContent=typeof step==='string'?'Ошибка расчёта. '+step:'Рассчитываем год по схеме · '+step+' %';
+      result.textContent=typeof step==='string'?'Ошибка расчёта. '+step:'Рассчитываем год по схеме · '+number.format(step)+' %';
       last=null;
       return;
     }

@@ -7,6 +7,7 @@ import {materialQuality} from './model/quality-properties.mjs';
 import {boundaryOptions} from './process-boundaries.mjs';
 import {purchasePrice,salePrice} from './project-prices.mjs';
 
+export const dryAirOxygenFraction=.232;
 const keys=Object.keys(M);
 const tariffs=new Map(boundaryOptions.import.map(o=>[o.material,o.unitPrice]));
 const nonnegative=x=>Number.isFinite(x)?Math.max(0,x):0;
@@ -60,7 +61,7 @@ function burn(totals,{material,tonnes,quality}){
     material===M.lpg?[.82,.18,0,1.10]:[.86,.11,.001,1.15];
   const sulfurT=tonnes*quality.sulfurWtPct/100;
   const basis=tonnes-sulfurT;
-  totals.airT+=((c*32/12+h*8)*basis+sulfurT)*lambda/.232;
+  totals.airT+=((c*32/12+h*8)*basis+sulfurT)*lambda/dryAirOxygenFraction;
   totals.co2T+=c*basis*44/12;
   totals.so2T+=2*sulfurT;
   totals.ashT+=ash*basis;
