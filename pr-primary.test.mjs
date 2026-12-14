@@ -66,6 +66,13 @@ test('legacy check only matches the old automatic single atmospheric residue pat
   const branch=w.edges.find(e=>nodes.get(e.from).type==='elouAt'&&nodes.get(e.to).type==='coker');
   branch.productionTargets={};
   assert.equal(legacyCrudeTrain(w),null);
+  const coker=nodes.get(branch.to).groupId;
+  const loads=measuredLoads(w,{start:0,end:3600,streams:[
+    {direction:'incoming',edgeId:branch.id,toGroupId:coker,fromGroupId:match.at.id,material:M.atmosphericResidue,tonnes:145},
+    {direction:'consumed',groupId:coker,material:M.vacuumResidue,tonnes:140}
+  ]});
+  near(loads.get(coker).rate,140);
+  assert.match(loads.get(coker).detail,/Атмосферный остаток/);
 });
 
 test('five specified units commission into a 4500 kt/y refinery with graded fuel shipments and no seasonal curtailment',()=>{

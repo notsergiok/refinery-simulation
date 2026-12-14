@@ -7,6 +7,7 @@ import {formatAnnual} from './capacity-units.mjs';
 import {ratedProduct} from './gas-capacity.mjs';
 import {installedProcessSize} from './game-sizing.mjs';
 import {jointCharge} from './pr-primary.mjs';
+import {receivedMaterial} from './feed-services.mjs';
 import {fuelSummary} from './pr-fuels.mjs';
 
 const number=displayNumber({maximumFractionDigits:1});
@@ -15,8 +16,19 @@ const linked=(group,detail)=>({label:group.label+' · '+group.id,groupId:group.i
 const key=(group,material)=>group+'|'+material;
 export function measuredLoads(world,year){
   const hours=(year.end-year.start)/3600;
-  const rates=new Map();
+  const rates=new Map(),feeds=new Map(),lines=new Map(world.edges.map(e=>[e.id,e]));
   for(const s of year.streams){
+    // Several commercial cuts can share the same internal recipe slot.
+    // Label that slot with the actual materials delivered, but measure
+    // throughput from consumption so stock changes cannot inflate it.
+    if(s.direction==='incoming'&&s.toGroupId!==s.fromGroupId&&s.tonnes>1e-7){
+      const edge=lines.get(s.edgeId);
+      if(!edge)continue;
+      const slot=key(s.toGroupId,receivedMaterial(edge,s.material));
+      if(!feeds.has(slot))feeds.set(slot,new Set());
+      feeds.get(slot).add(MATERIALS[s.material]);
+      continue;
+    }
     if(!['consumed','received','produced'].includes(s.direction)||!s.groupId)continue;
     const k=key(s.groupId,s.material)+'|'+s.direction;
     rates.set(k,(rates.get(k)??0)+s.tonnes/hours);
@@ -31,7 +43,8 @@ export function measuredLoads(world,year){
     const rate=(rates.get(key(g.id,m)+'|'+direction)??0)/(product?.yieldPerT??1);
     const fraction=rate/size.capacityTph;
     const label=product?'Выпуск':source?'Приём':'Подача';
-    const unit=(product?product.label:MATERIALS[m])+' · ';
+    const actual=feeds.get(key(g.id,m));
+    const unit=(product?product.label:actual?[...actual].join(' + '):MATERIALS[m])+' · ';
     const detail=unit+label+' в среднем '+formatAnnual(rate*(product?.yieldPerT??1))+' из '+
       formatAnnual(size.capacityTph*(product?.yieldPerT??1))+' · '+pct(fraction);
     loads.set(g.id,{rate,design:size.capacityTph,fraction,detail,source});
