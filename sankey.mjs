@@ -5,6 +5,7 @@ import {crudeCatalog} from './model/assays.mjs';
 import {BUILTIN_BUILD_CLASSES,PROCESS_TYPES} from './process-catalog.mjs';
 import {periodReport,YEAR_SECONDS} from './game-ledger.mjs';
 import {calendarSlice} from './game-history-archive.mjs';
+import {isMotorFuel,shipmentBreakdown} from './sankey-fuel.mjs';
 
 // These are masses of refinery streams (including mixtures), not an
 // elemental analysis. Keep petroleum coke visible with the saleable products.
@@ -233,10 +234,34 @@ export function sankeyGraph(world,report,{all=false,forecast}={}){
   }
   for(const n of nodes)if(n.terminal&&!nodes.some(p=>p!==n&&p.terminal&&p.group===n.group&&p.material===n.material))
     n.short=nodeGrade(n.material);
+  // A grade is a property of a sale, not of a pipe. Keep a single band
+  // per physical meter, and list the net grades on the terminal itself.
+  const sales=(report.sales??[]).filter(s=>s.tonnes>0&&selected(s.material));
+  const shipments=shipmentBreakdown(sales),byTerminal=new Map();
+  for(const s of sales){
+    if(!isMotorFuel(s.material))continue;
+    const terminal=resolve(s.terminalId,s.material,false);
+    if(!terminal?.sold)continue;
+    if(!byTerminal.has(terminal))byTerminal.set(terminal,[]);
+    byTerminal.get(terminal).push(s);
+  }
+  for(const [n,lots] of byTerminal){
+    // Partial archives must not silently spread the known grades over
+    // unclassified tonnage or over the balance sent to another pool.
+    const delta=n.sold-lots.reduce((t,s)=>t+s.tonnes,0);
+    if(delta < -1e-8*n.sold)continue;
+    if(delta>1e-8*n.sold)lots.push({material:n.material,tonnes:delta});
+    n.fuelSales=shipmentBreakdown(lots);
+    n.short=n.fuelSales.map(s=>s.label).join(' / ');
+    n.displayRows=n.fuelSales.map(({label,tonnes})=>({label,tonnes}));
+    if(n.allocated)n.displayRows.push({label:'На нужды НПЗ',tonnes:n.allocated});
+    if(n.offsite+n.removed)n.displayRows.push({label:'Отвод',tonnes:n.offsite+n.removed});
+  }
   const links=Array.from(lines.values());
   const grades=new Set(links.map(l=>l.material));
   for(const n of nodes)for(const b of n.boundary)grades.add(b.material);
-  return {nodes,links,totals,grades:Array.from(grades),all};
+  return {nodes,links,totals,grades:Array.from(grades),all,shipments,
+    fuelSales:shipments.filter(s=>isMotorFuel(s.material))};
 }
 
 export function annualSankey(world,forecast,all=false){

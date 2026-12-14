@@ -131,6 +131,16 @@ export function installedProcessSize(group){
   return historical.get(group.type);
 }
 
+// The legacy automatic router saved a material or delivery label, while
+// manually drawn lines have no such marker. Explicit splits and controls
+// always win, even on a line originally chosen by the commissioning wizard.
+export function adjustableProcessLine(edge,to,added=false){
+  if(edge.schematic||edge.groupId||edge.materials?.length!==1||edge.priority==='metered'||
+    edge.baseDuty!=null||edge.productionTargets||edge.headerInletPriority||edge.drawFraction!=null||edge.spillAbove!=null)return false;
+  const label=MATERIALS[edge.materials[0]];
+  return added||edge.label===label||edge.label===label+' → '+to.label;
+}
+
 export function connectionDesignRate(a,b,materials,accepted=materials){
   function port(node,side,grades){
     const ratios=node.recipe?.[side].filter(([m])=>grades.includes(m));
@@ -157,8 +167,11 @@ export function sizedGroupSpec(type,capacityTph,world){
     // Desalter figures are shell volumes. Use 80% at design crude density as
     // the playable working inventory. Other vessels use their reference hold-up.
     const capacity=volume?e.count*volume*.80*.8735:stage.capacity*factor;
+    // The coker furnace and both alternating drums share one feed meter.
+    // The pump's spare installed capacity is not independent crude demand.
+    const metered=produces || type==='coker' && (stage.key==='feed'||stage.key==='heater');
     return {...stage,nominalRate:stageRate,capacity,
-      setting:(stage.setting??1)*(produces?Math.min(1,info.capacityTph/sectionMax):1),
+      setting:(stage.setting??1)*(metered?Math.min(1,info.capacityTph/sectionMax):1),
       ...(stage.limits?{limits:stage.limits.map(([m,v])=>[m,v*capacity/stage.capacity])}:{})};
   });
   const links=base.links.map(link=>{

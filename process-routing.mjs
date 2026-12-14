@@ -116,7 +116,18 @@ function makeNetwork(world,includeInventory=true) {
     role.set(id,type);
     // Preserve the passport's primary feed ordering, but use the model's
     // current coefficients across stages (e.g. sulfur-dependent H₂ uptake).
-    const base=GROUP_TYPES[groups.get(id).type]?.recipe;
+    const processType=groups.get(id).type;
+    // Alternating drums share one feed and one product train. Summing
+    // both paths through the heater would count every parcel twice.
+    if(processType==='coker'){
+      const drums=arr.filter(n=>n.drumSlot!=null&&n.recipe);
+      if(drums.length){
+        const {inputs,outputs}=drums[0].recipe;
+        recipes.set(id,{inputs,outputs,drumDuty:drums.reduce((sum,n)=>sum+dutyOf(n),0)/drums.length});
+      }
+      continue;
+    }
+    const base=GROUP_TYPES[processType]?.recipe;
     if(base){
       const coefficients=side=>{
         const total=new Map();
@@ -155,7 +166,10 @@ function makeNetwork(world,includeInventory=true) {
         const spec=GROUP_TYPES[node.type];
         const coefficient=recipes.get(node.groupId)?.[dir].find(([i])=>i===m)?.[1];
         const installed=groups.get(node.groupId).sizing;
-        if(coefficient!=null)cap=Math.min(cap,(installed?installed.capacityTph/3600:spec.nominalRate)*coefficient);
+        if(coefficient!=null){
+          const rated=installed?installed.capacityTph/3600:spec.nominalRate;
+          cap=Math.min(cap,Math.min(rated,recipes.get(node.groupId).drumDuty??Infinity)*coefficient);
+        }
         if(cap>EPS)ports[dir].set(key(node.id,m),{node,m,cap});
       }
     }
@@ -193,7 +207,8 @@ function makeNetwork(world,includeInventory=true) {
       const recipe=recipes.get(id);
       if(!recipe)continue;
       let extent=g.sizing?g.sizing.capacityTph/3600:spec.nominalRate;
-      if(members.get(id)?.some(n=>n.recipe&&!enabled(n)))extent=0;
+      if(recipe.drumDuty!=null)extent=Math.min(extent,recipe.drumDuty);
+      else if(members.get(id)?.some(n=>n.recipe&&!enabled(n)))extent=0;
       const supplied=new Map();
       for(const n of members.get(id)||[])for(const m of portMaterials(n,'inputs')||[])
         add(supplied,m,receipts.get(key(n.id,m))||0);
@@ -337,7 +352,9 @@ function routeState(net,planned,diverted){
     outlets.add(l.src);append(graph,key(l.from.groupId,l.m),key(l.to.groupId,l.input));
     add(receipts,key(l.to.groupId,l.input),q);
     if(l.soft){
-      add(sales,l.src,l.limit);
+      // A hydrogen spill to the refinery fuel system accepts only surplus.
+      // It has no customer nomination to reserve against a process demand.
+      if(l.m!==M.hydrogen||l.to.type!=='offsites')add(sales,l.src,l.limit);
       if(l.edge)append(salesLines,l.src,l.edge);
     }else{
       add(processFlow,l.src,q);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {findProduction} from './build-menu.mjs';
+import {findProduction,offsiteCatalogue} from './build-menu.mjs';
+import {GROUP_TYPES} from './plant.mjs';
+import {offsites} from './catalog.mjs';
 import {sizingOptions,quoteProcessSize} from './game-sizing.mjs';
 import {bindCapacityFields,formatCapacity,normalHydrogenFlow} from './capacity-units.mjs';
 import {ratedProduct,formatPlantCapacity} from './gas-capacity.mjs';
@@ -30,6 +32,28 @@ test('the same production catalogue finds the principal plants, alternative H₂
   assert.deepEqual(new Set(findProduction('H₂').map(x=>x.type)),new Set(['card:2.09','psa','card:5.10','card:6.07']));
   assert.ok(!findProduction('H₂S').some(x=>x.type==='card:2.09'));
   assert.equal(findProduction('ЭЛОУ-АВТ')[0].type,'avt');
+});
+
+test('hydrogen and sulfur offsite sections reference real equipment and keep service symbols separate',()=>{
+  const contents=(scope,main,required)=>{
+    const groups=offsiteCatalogue(scope);
+    const types=groups.flatMap(g=>g.rows.map(o=>o.type));
+    assert.equal(types[0],main);
+    assert.equal(types.length,new Set(types).size);
+    for(const type of required)assert.ok(types.includes(type),type);
+    for(const group of groups)for(const row of group.rows){
+      assert.equal(row.type.startsWith('offsite:'),!!group.service);
+      if(group.service)assert.ok(offsites.some(s=>s.id===row.code&&s.name===row.label));
+      else assert.equal(GROUP_TYPES[row.type].label,row.label);
+    }
+    return types;
+  };
+  const h=contents('hydrogen','card:2.09',['psa','card:5.10','card:6.07','hydrogenSupply','header:hydrogen',
+    'header:richGas','import:hydrogen','import:richGas','offsite:G05','offsite:G06','offsite:G07']);
+  const s=contents('sulfur','card:2.12',['card:2.10','card:2.10:amine','card:2.11','header:acidGas',
+    'header:sulfur','dispatch:sulfur','offsite:S01','offsite:S02','offsite:S03','offsite:S04','offsite:S05']);
+  assert.ok(!h.includes('card:2.12')&&!s.includes('card:2.09'));
+  assert.ok(!h.includes('import:acidGas')&&!s.includes('import:hydrogen'));
 });
 
 test('normal gas volume, H₂ mass and methane feed agree without rounding the calculation',()=>{

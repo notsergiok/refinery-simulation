@@ -14,7 +14,25 @@ import {plantCapacityMarkup} from './gas-capacity.mjs';
 const sections={primary:'Первичная переработка',secondary:'Вторичная переработка',blending:'Смешение'};
 const categories={process:'Установки',storage:'Парки',offsite:'ОЗХ',lines:'Линии'};
 const money=displayNumber({maximumFractionDigits:0});
-const serviceGroups=[...new Set(offsites.map(item=>item.group))];
+// The offsite sections index the existing equipment. The same process can
+// also be found by feed, the same collector by material, and so on.
+const areas={
+  hydrogen:{
+    label:'Водород',plants:['card:2.09','psa','card:6.07','card:5.10'],
+    utilities:['hydrogenSupply','utility','offsites'],materials:['hydrogen','richGas'],
+    services:['G05','G06','G07']
+  },
+  sulfur:{
+    label:'Сера',plants:['card:2.12','card:2.10','card:2.10:amine','card:2.11'],
+    utilities:['offsites'],materials:['sulfur','acidGas','sourGas'],
+    extra:['sourWater','stripperAcidGas','leanAmine','richAmine','spentAmine'],
+    services:['S01','S02','S03','S04','S05']
+  }
+};
+const dedicatedServices=new Set(Object.values(areas).flatMap(area=>area.services));
+const generalServices=offsites.filter(o=>!dedicatedServices.has(o.id));
+const serviceGroups=[...new Set(generalServices.map(item=>item.group))];
+const serviceEntry=o=>({type:'offsite:'+o.id,label:o.name,cost:0,code:o.id});
 
 // Keep a single production entry for each technology. A service object
 // such as S03 has no material balance and cannot stand in for a Claus unit.
@@ -25,8 +43,11 @@ const aliases={
   'card:2.10:amine':'амин сероводород h2s кислый газ',
   'card:6.07':'водород h2 электролиз',
   'card:5.10':'водород h2 газификация',
+  hydrogenSupply:'водород h2 закупка',
+  utility:'водород h2 всг кца вода',
   psa:'водород h2 кца psa короткоцикловая адсорбция'
 };
+const byMedium={hydrogen:'водород h2',richGas:'водород всг',acidGas:'сероводород h2s',sourGas:'сероводород h2s',stripperAcidGas:'сероводород h2s'};
 const normalize=s=>s.trim().toLowerCase().replace(/ё/g,'е').replace(/₂/g,'2');
 const production=[
   ...Object.entries(BUILTIN_BUILD_CLASSES).filter(([type,c])=>(sections[c.section]||type==='psa')&&GROUP_TYPES[type])
@@ -34,8 +55,29 @@ const production=[
   ...Object.entries(PROCESS_TYPES).map(([type,model])=>({type,label:model.label,cost:GROUP_TYPES[type].cost,
     feed:model.feedClass,section:model.section,code:model.id}))
 ];
+
+export function offsiteCatalogue(scope){
+  const area=areas[scope];
+  if(!area)return [];
+  const equipment=type=>({type,label:GROUP_TYPES[type].label,cost:GROUP_TYPES[type].cost});
+  const forMedia=(mode,keys=area.materials)=>keys.map(key=>mode+':'+key).filter(type=>GROUP_TYPES[type]).map(equipment);
+  const groups=[
+    {title:scope==='hydrogen'?'Производство и выделение':'Производство и подготовка сырья',
+      rows:area.plants.map(type=>production.find(item=>item.type===type))},
+    {title:'Заводская сеть',rows:area.utilities.map(equipment)},
+    {title:'Сбор и распределение',rows:forMedia('header')},
+    {title:'Внешние поставки',rows:forMedia('import')},
+    {title:'Отгрузка и отвод',rows:forMedia('dispatch')}
+  ];
+  if(area.extra)groups.push({title:'Кислые воды и амины · линии и терминалы',collapsed:true,
+    rows:['header','import','dispatch'].flatMap(mode=>forMedia(mode,area.extra))});
+  groups.push({title:'Обслуживание · без выпуска',collapsed:true,service:true,
+    rows:offsites.filter(o=>area.services.includes(o.id)).map(serviceEntry)});
+  return groups;
+}
+
 function matches(item,words){
-  const text=normalize([item.label,item.code,item.feed,aliases[item.type]].filter(Boolean).join(' '));
+  const text=normalize([item.label,item.code,item.feed,aliases[item.type],byMedium[item.type.split(':')[1]]].filter(Boolean).join(' '));
   return words.every(word=>{
     // Hydrogen sulfide and hydrocarbons are not hydrogen production.
     if(['водород','водорода','h2'].includes(word))return text.split(/[^a-zа-я0-9]+/).some(s=>s===word);
@@ -58,12 +100,24 @@ function price(type,capacityTph){
   const estimate=constructionQuote(type,capacityTph);
   return estimate?formatUsdMillion(estimate.usdMillion,{unit:true}):'Без оценки';
 }
+function nameplate(type,capacity){
+  if(!(capacity>0))return '';
+  const line=text=>'<span class="catalog-nameplate">'+text+'</span>';
+  // The utility block's common rating is not its hydrogen production.
+  if(type==='utility'){
+    const rate=key=>GROUP_TYPES.utility.units.find(u=>u.key===key).nominalRate*3600;
+    return line('КЦА · '+plantCapacityMarkup('psa',rate('psa')))+
+      line('Подпитка H₂ · '+plantCapacityMarkup(type,rate('h2in')))+
+      line('Вода · '+plantCapacityMarkup(type,rate('water')));
+  }
+  return line((type==='offsites'?'На поток · ':'')+plantCapacityMarkup(type,capacity));
+}
 function row(type,label,cost,tool,world,code='',buildCapacity){
   const cash=availableFunds(world);
   const size=Number.isFinite(cash)&&sizingOptions(type);
   const threshold=size?quoteProcessSize(type,size.minTph,world).cost:cost;
   const capacity=tool===type&&buildCapacity!=null?buildCapacity:GROUP_TYPES[type]?.nominalRate*3600;
-  const rating=capacity>0?plantCapacityMarkup(type,capacity):'';
+  const rating=nameplate(type,capacity);
   return '<button class="palette-item'+(tool===type?' active':'')+'" data-build="'+escapeText(type)+'" data-price="'+threshold+'"'+(cash<threshold?' disabled':'')+'>'+
     '<span>'+escapeText(label)+(type.startsWith('offsite:')?'<span class="service-only">Обслуживание · без выпуска</span>':'')+(code?'<small class="build-code">'+escapeText(code)+'</small>':'')+rating+'</span><small>'+price(type,capacity)+'</small></button>';
 }
@@ -75,7 +129,7 @@ export function createBuildMenu(){
   }
   function render(panel,world,tool,{setTool,selectBuild,setLine,connectSite,pipeNames,pipeKind,removeId,onRemove,buildCapacity,onSize}){
     const tabs=Object.entries(categories).map(([key,title])=>'<button data-category="'+key+'" class="'+(key===category?'active':'')+'" aria-pressed="'+(key===category)+'">'+title+'</button>').join('');
-    let filters='',intro='',entries=[];
+    let filters='',intro='',entries=[],groups=[];
     const builtin=(where)=>Object.entries(BUILTIN_BUILD_CLASSES).filter(([type,c])=>c.section===where && GROUP_TYPES[type])
       .map(([type,c])=>({type,label:GROUP_TYPES[type].label,cost:GROUP_TYPES[type].cost,feed:c.feedClass}));
     if(category==='process'){
@@ -90,11 +144,16 @@ export function createBuildMenu(){
       entries=builtin('storage');
     }else if(category==='offsite'){
       filters=choices('build-offsite-scope','Раздел ОЗХ',[
-        ['operating','Снабжение и отгрузка'],['boundaries','Внешние поставки и отгрузка'],
-        ...serviceGroups.map(name=>['service:'+name,name])
+        ['operating','Снабжение и отгрузка'],
+        ...Object.entries(areas).map(([key,area])=>[key,area.label]),
+        ['boundaries','Внешние поставки и отгрузка'],
+        ...serviceGroups.map(name=>['service:'+name,name==='Сера, выбросы и отходы'?'Выбросы и отходы':name])
       ],service);
       if(service==='operating')entries=builtin('offsite');
-      else if(service==='boundaries'){
+      else if(areas[service]){
+        groups=offsiteCatalogue(service);
+        entries=groups.flatMap(group=>group.rows);
+      }else if(service==='boundaries'){
         filters+=choices('boundary-mode','Направление',[['import','Внешняя поставка'],['dispatch','Отгрузка или вывод']],boundary);
         const available=boundaryOptions[boundary];
         if(!available.some(o=>o.type===boundaryType))boundaryType=available[0]?.type || '';
@@ -108,7 +167,7 @@ export function createBuildMenu(){
           intro='<p class="quiet terminal-price">'+transaction+'</p>';
         }
       }else {
-        entries=offsites.filter(o=>'service:'+o.group===service).map(o=>({type:'offsite:'+o.id,label:o.name,cost:0,code:o.id}));
+        entries=generalServices.filter(o=>'service:'+o.group===service).map(serviceEntry);
         intro='<p class="quiet terminal-price">Обслуживаемые установки можно назначить в инспекторе размещённого объекта.</p>';
       }
     }
@@ -122,12 +181,9 @@ export function createBuildMenu(){
     const lines='<div class="line-tools">'+Object.entries(pipeNames).map(([kind,label])=>'<button data-line="'+kind+'" class="'+(tool==='connect'&&pipeKind===kind?'active':'')+'">'+escapeText(label)+'</button>').join('')+'</div><p class="quiet">Выберите на карте аппарат-отправитель и аппарат-получатель.</p>';
     const searchable=category!=='lines' && !(category==='offsite' && service==='boundaries');
     const allProcesses=searchable&&(category==='process'||category==='offsite');
-    const searchLabel=allProcesses?'Поиск по всем установкам':'Поиск в текущем разделе';
-    const shortcuts=allProcesses?
-      '<div class="gas-shortcuts"><button data-quick-build="card:2.09" aria-haspopup="dialog"><b>УПВ</b> Водород</button>'+
-      '<button data-quick-build="card:2.12" aria-haspopup="dialog"><b>УПС</b> Сера</button></div>':'';
-    panel.innerHTML=design+'<div class="build-global"><button id="connect-site">Соединить площадку</button></div><div class="build-categories">'+tabs+'</div>'+shortcuts+filters+
-      (searchable?'<input id="build-search" class="build-search" type="search" aria-label="'+searchLabel+'" placeholder="'+(allProcesses?'Все установки · УПВ, сера, 2.09…':'Найти в этом разделе…')+'" value="'+escapeText(search)+'">':'')+
+    const searchLabel=allProcesses?'Поиск по всем установкам и текущему разделу':'Поиск в текущем разделе';
+    panel.innerHTML=design+'<div class="build-global"><button id="connect-site">Соединить площадку</button></div><div class="build-categories">'+tabs+'</div>'+filters+
+      (searchable?'<input id="build-search" class="build-search" type="search" aria-label="'+searchLabel+'" placeholder="'+(allProcesses?'Название или код объекта…':'Найти в этом разделе…')+'" value="'+escapeText(search)+'">':'')+
       (category==='lines'?lines+headerPicker:intro+'<div id="build-items"></div>')+
       '<div class="group"><button id="demolish">Демонтировать объект</button>'+
       (tool==='delete'&&removeId?'<button id="remove-current">Демонтировать выбранный объект · '+escapeText(removeId)+'</button>':'')+'</div>';
@@ -143,25 +199,24 @@ export function createBuildMenu(){
     function list(){
       if(!items)return;
       const q=searchable?normalize(search):'';
-      const quick=panel.querySelector('.gas-shortcuts');
-      if(quick)quick.hidden=!!q;
       const linesFor=rows=>rows.map(o=>row(o.type,o.label,o.cost,tool,world,o.code,buildCapacity)).join('');
       const found=q?entries.filter(o=>matches(o,q.split(/\s+/))):entries;
+      const group=(name,rows)=>rows.length?'<h4 class="build-feed-title">'+escapeText(name)+'</h4>'+linesFor(rows):'';
       if(q&&allProcesses){
         const results=findProduction(q);
-        const group=(name,rows)=>rows.length?'<h4 class="build-feed-title">'+name+'</h4>'+linesFor(rows):'';
         items.innerHTML=(group('Установки · все разделы',results)+
           (category==='offsite'?group('ОЗХ · текущий раздел',found.filter(o=>!results.some(p=>p.type===o.type))):''))||'<p class="quiet">Подходящих объектов нет.</p>';
         return;
       }
       if(!found.length){items.innerHTML='<p class="quiet">В этом разделе подходящих объектов нет.</p>';return;}
-      if(category==='process' && section==='secondary' && !feed){
-        const groups=PROCESS_FEED_CLASSES.map(name=>[name, found.filter(o=>o.feed===name)]).filter(([,rows])=>rows.length);
-        items.innerHTML=groups.map(([name,rows])=>'<h4 class="build-feed-title">'+escapeText(name)+'</h4>'+linesFor(rows)).join('');
+      if(groups.length){
+        items.innerHTML=groups.map(({title,rows,collapsed})=>collapsed?
+          '<details class="recipe"><summary>'+escapeText(title)+'</summary>'+linesFor(rows)+'</details>':group(title,rows)).join('');
+      }else if(category==='process' && section==='secondary' && !feed){
+        items.innerHTML=PROCESS_FEED_CLASSES.map(name=>group(name,found.filter(o=>o.feed===name))).join('');
       }else items.innerHTML=linesFor(found);
     }
     list();
-    for(const b of panel.querySelectorAll('[data-quick-build]'))b.onclick=()=>selectBuild(b.dataset.quickBuild);
     if(items)items.onclick=event=>{
       const b=event.target.closest('button[data-build]');
       if(b&&!b.disabled)selectBuild(b.dataset.build);
@@ -182,6 +237,8 @@ export function createBuildMenu(){
     if(remove)remove.onclick=()=>onRemove(removeId);
   }
   function selectProcess(type){
+    const area=Object.keys(areas).find(key=>areas[key].plants.includes(type));
+    if(area){selectCategory('offsite');service=area;return;}
     if(type.startsWith('header:')){selectCategory('lines');headerType=type;return;}
     if(GROUP_TYPES[type]?.boundary){
       selectCategory('offsite');

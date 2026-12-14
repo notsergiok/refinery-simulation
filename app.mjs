@@ -10,6 +10,7 @@ import {setProjectPrices} from './project-prices.mjs';
 import {openStreams} from './stream-explorer.mjs';
 import {createPrView} from './pr-view.mjs';
 import {runCommission} from './production-runner.mjs';
+import {dutyReport,measuredLoads} from './pr-performance.mjs';
 import {activeProcesses} from './pr-commission.mjs';
 import {periodReport} from './game-ledger.mjs';
 import {openHookup} from './hookup-view.mjs';
@@ -50,7 +51,7 @@ import {SAVE_VERSION, readSavedWorld} from './saved-world.mjs';
 import { sizingOptions,quoteProcessSize } from './game-sizing.mjs';
 import { equipmentPassport,configureSizeDialog } from './build-sizing-view.mjs';
 import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
-import { setHeaderPriority,resizeGasPlant } from './engine.mjs';
+import { setHeaderPriority,resizeGasPlant,resizePrimaryPlant,isPrimaryPlant } from './engine.mjs';
 import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, referenceSites, referenceFor, withReference, isArchivedReference, latestReference, withUpgrade } from './site-directory.mjs';
 import {copyDesign} from './annual-study.mjs';
 import {openTour} from './tour-view.mjs';
@@ -592,11 +593,17 @@ function serviceLinks(group) {
 function productRating(group){
   // Old sites may already contain a service symbol (G06 or S03). Leave
   // its outage dependencies intact and offer the physical process here.
-  const service={G06:'card:2.09',G07:'card:2.09',S03:'card:2.12'}[group.offsiteId];
+  const service={G05:'card:2.09',G06:'card:2.09',G07:'card:2.09',S03:'card:2.12'}[group.offsiteId];
   if(service){
     const name=service==='card:2.09'?'УПВ · Водород':'УПС · Сера';
     return '<p class="quiet">Объект обслуживания без выпуска. Мощность задаётся на производственной установке.</p>'+
       '<button class="product-rating" data-add-gas="'+service+'" aria-haspopup="dialog">Добавить '+name+'</button>';
+  }
+  if(isPrimaryPlant(group.type)){
+    const basis=group.type==='card:1.03'?'Мощность по мазуту':'Мощность по нефти';
+    const feed=group.sizing?.capacityTph??GROUP_TYPES[group.type].nominalRate*3600;
+    return '<button class="product-rating" data-resize-primary aria-haspopup="dialog"><span>'+basis+'<br>'+
+      plantCapacityMarkup(group.type,feed)+'</span><b>Изменить</b></button>';
   }
   if(!ratedProduct(group.type))return '';
   const feed=group.sizing?.capacityTph??GROUP_TYPES[group.type].nominalRate*3600;
@@ -613,7 +620,7 @@ function renderGroup(group) {
   return '<div class="identity"><div class="object-icon">'+icon('map')+'</div><div><h3>'+escapeText(group.label)+'</h3><div class="item-code">'+escapeText(group.id)+' · '+label+'</div></div></div>'+
     (['diesel','train:winter','train:blend-summer','train:blend-winter','train:blend-arctic'].includes(group.type)?
       '<div class="group-actions"><button data-diesel-program>Программа ДТ · сезон и выпуск</button></div>':'')+
-    productRating(group)+intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group,members)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button><button data-move>Переместить</button>'+connectionControls(group)+
+    productRating(group)+'<p class="quiet" id="annual-duty" hidden></p>'+intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group,members)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button><button data-move>Переместить</button>'+connectionControls(group)+
     (group.qualitative?'':'<button data-period-report>Баланс установки</button>')+
     '<button data-remove-installation>Демонтировать установку</button></div>'+
     (!group.qualitative?renderProcessUses(group,members,world):'')+offsiteDetails(offsite)+serviceLinks(group)+
@@ -820,6 +827,14 @@ function renderAside(){
   const selectedGroup=g || world.groups.find(site=>site.id===(n||e)?.groupId);
   const addGas=panel.querySelector('[data-add-gas]');
   if(addGas)addGas.onclick=()=>sizeNewPlant(addGas.dataset.addGas,chooseBuild);
+  const resizePrimary=panel.querySelector('[data-resize-primary]');
+  if(resizePrimary&&selectedGroup)resizePrimary.onclick=()=>{
+    const {type,id,sizing}=selectedGroup;
+    openCapacity(type,sizing?.capacityTph,Infinity,selectedGroup.label,world,(_,feed)=>guard(()=>{
+      resizePrimaryPlant(world,id,feed);
+      renderAside();toast('Мощность изменена. Нажмите «П.Р.» для проверки подачи и отвода фракций.');
+    }));
+  };
   const resizeGas=panel.querySelector('[data-resize-gas]');
   if(resizeGas&&selectedGroup)resizeGas.onclick=()=>{
     const {type,id,sizing}=selectedGroup;
@@ -914,6 +929,7 @@ function updateMapRates(){
   setText($('map-feed-rate'),hourlyRate.format(feed*3600)+' т/ч');
   setText($('map-sale-rate'),hourlyRate.format(shipped*3600)+' т/ч');
 }
+const annualLoads=new WeakMap();
 function updateReadouts(){
   setText($('map-count'),world.groups.length+' уст.  /  '+world.nodes.length+' апп.');
   if(view==='balance'){
@@ -927,6 +943,13 @@ function updateReadouts(){
   const current=study.view;
   const group=current.groups.find(g=>g.id===selected);
   if(group){
+    const annual=$('annual-duty'),forecast=study.annual;
+    if(annual){
+      if(forecast&&!annualLoads.has(forecast))annualLoads.set(forecast,measuredLoads(world,periodReport(forecast,'year',0)));
+      const load=annualLoads.get(forecast)?.get(group.id);
+      annual.hidden=!load;
+      if(load)setText(annual,'Прогноз · '+load.detail+(load.fraction<.97?'. Ограничения — в отчёте «П.Р.».':''));
+    }
     if($('header-meters'))setMarkup($('header-meters'),headerReadout(current,group));
     if(!$('group-stats'))return;
     const members=current.nodes.filter(n=>n.groupId===group.id);
@@ -1222,8 +1245,10 @@ function commission(){
     prView.result({state:'error',title:'Схема не изменена',summary:error,canUndo:!!prUndo});
   };
   try{
-    const activeIds=study.annual?activeProcesses(periodReport(study.annual,'year',0)):undefined;
-    job.stop=runCommission(world,{activeIds},message=>{
+    const year=study.annual?periodReport(study.annual,'year',0):null;
+    const activeIds=year?activeProcesses(periodReport(study.annual,'month',11)??year):undefined;
+    const performance=year?dutyReport(world,year):undefined;
+    job.stop=runCommission(world,{activeIds,performance},message=>{
       if(commissioning!==job||world!==job.original)return;
       if(message.error)return failed(message.error);
       if(!message.done)return prView.busy(message.value.message);

@@ -2,9 +2,12 @@
 // operating ledger or the controller of a half-built alternative to the UI.
 import {displayNumber} from './display-number.mjs';
 import {constructionRate,formatConstruction} from './construction.mjs';
-import {buildGroup,effectiveGroupOnline,GROUP_TYPES,portMaterials} from './engine.mjs';
+import {buildGroup,effectiveGroupOnline,GROUP_TYPES,portMaterials,resizeCrudeIntake,resizePrimaryPlant} from './engine.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {intakeMaterial} from './feed-services.mjs';
+import {legacyCrudeTrain} from './pr-primary.mjs';
+import {dutyReport} from './pr-performance.mjs';
+import {installFuelFinishing,repairFuelMeters,needsFuelFinishing} from './pr-fuels.mjs';
 import {productionPaths} from './pr-paths.mjs';
 import {completeOffsites} from './pr-offsites.mjs';
 import {terminalPosition} from './game-outlet-repair.mjs';
@@ -41,14 +44,25 @@ function installPaths(world,paths){
   }
 }
 
-function draw(original,paths){
+function draw(original,paths,finish){
   const design=copyDesign(original);
   design.engineeringMode=true;
+  const resize=legacyCrudeTrain(design);
+  if(resize){
+    const {at,source,target,oldAT,oldMeter}=resize;
+    if(oldAT)resizePrimaryPlant(design,at.id,target);
+    if(oldMeter)resizeCrudeIntake(design,source.id,target);
+  }
   installPaths(design,paths);
+  const meters=repairFuelMeters(design);
+  if(finish)installFuelFinishing(design);
   const repair=completeOffsites(design);
+  repair.meters=meters;
+  repair.resize=resize;
+  repair.joint=paths.some(p=>p.joint);
   const addedGroups=design.groups.slice(original.groups.length);
   const pipes=design.edges.slice(original.edges.length).filter(e=>!e.groupId);
-  if(!addedGroups.length&&!pipes.length)return null;
+  if(!addedGroups.length&&!pipes.length&&!repair.upgradedEdges.length&&!repair.upgradedGroups.length&&!meters&&!resize)return null;
   delete design.productionUndo;
   updateThermalState(design);
   return {design,addedGroups,pipes,repair,cost:design.construction-original.construction};
@@ -82,7 +96,7 @@ function* verify(candidate){
   const idle=units.filter(g=>!active.has(g.id));
   const verified={day:360,world:studyReport(run),frames};
   const receipts=year.materials.filter(m=>m.received>0).map(m=>m.material);
-  return {...candidate,active,idle,units,verified,receipts,sold:year.balance.sold,approximate:!!run.forecastApproximation};
+  return {...candidate,active,idle,units,verified,receipts,year,sold:year.balance.sold,approximate:!!run.forecastApproximation};
 }
 
 function linked(group,detail){
@@ -101,10 +115,16 @@ function result(candidate,reason){
     details.push(linked(g,detail));
   }
   if(reason)details.push(reason);
+  if(repair.resize)details.push('Снято ограничение старой схемы по мазуту. Приём и перегонка · '+formatPlantCapacity('elouAt',repair.resize.target)+'.');
+  if(repair.meters)details.push('Пропускная способность узлов учёта бензина пересчитана по сумме компонентов.');
+  const performance=dutyReport(design,candidate.year);
+  if(repair.joint)details.push('Мощность ЭЛОУ-АВТ выбрана по совместной потребности в нафте, дистиллятах и гудроне с учётом возврата продуктов УЗК.');
+  details.push(...performance.details);
   if(approximate)details.push('Переходный режим не стабилизировался. Годовая оценка приближённая.');
   details.push('Материальный и тепловой балансы за 360 суток сходятся. Работа установок проверена по расходу сырья за последний месяц.');
   if(cost>0)details.push('Строительство по ценам модели · '+formatConstruction(cost,constructionRate(design)));
   const groups=new Map(design.groups.map(g=>[g.id,g]));
+  for(const id of repair.upgradedGroups)details.push(linked(groups.get(id),'Увеличена пропускная способность ОЗХ.'));
   const issues=[...(repair.issues??[]),...(repair.warnings??[])];
   for(const i of issues){
     const group=groups.get(i.groupId);
@@ -117,40 +137,52 @@ function result(candidate,reason){
   for(const g of newUnits.reverse())details.push(linked(g,'Добавлена установка'+(g.sizing?' · '+formatPlantCapacity(g.type,g.sizing.capacityTph):'')));
   for(const g of addedGroups)if(!installed.has(g.id))details.push(linked(g,'Добавлен объект ОЗХ'));
   const byNode=new Map(design.nodes.map(n=>[n.id,groups.get(n.groupId)]));
+  for(const id of repair.upgradedEdges){
+    const e=design.edges.find(p=>p.id===id);
+    details.push(linked(byNode.get(e.to),'Расширена линия от «'+byNode.get(e.from).label+'» · '+MATERIALS[e.materials[0]]));
+  }
   for(const pipe of pipes){
     const a=byNode.get(pipe.from),b=byNode.get(pipe.to);
     if(a&&b)details.push(linked(b,MATERIALS[pipe.materials[0]]+' от «'+a.label+'» · '+a.id));
   }
-  const changes='Новые установки — '+newUnits.length+', объекты ОЗХ — '+(addedGroups.length-newUnits.length)+', линии — '+pipes.length+'.';
+  const modified=repair.upgradedEdges.length+repair.upgradedGroups.length+repair.meters;
+  const changes=(modified?'Устранено ограничений ОЗХ и линий · '+modified+'. ':'')+'Новые установки — '+newUnits.length+', объекты ОЗХ — '+(addedGroups.length-newUnits.length)+', линии — '+pipes.length+'.';
   const partial=idle.length>0||repair.issues?.length>0;
   const report={state:partial?'partial':'success',title:'Установки в работе · '+(units.length-idle.length)+' из '+units.length,
-    summary:changes+(approximate?' Оценка отгрузки за год · ':' Отгрузка за год · ')+tonnes(sold)+'.',details};
+    summary:performance.summary+changes+(approximate?' Оценка отгрузки за год · ':' Отгрузка за год · ')+tonnes(sold)+'.',details};
   return {design,verified,report};
 }
 
 const unchanged=(title,summary,details=[],state='info')=>({report:{title,summary,details,state}});
-export function* commissionJob(original,{activeIds}={}){
+export function* commissionJob(original,{activeIds,performance}={}){
   const units=processes(original);
   if(!units.length)return unchanged('Выберите первую установку',
     'Нажмите «Добавить» и поставьте на схему, например, ЭЛОУ-АВТ или установку гидроочистки. Затем нажмите «П.Р.»');
   yield {message:'Проверяю входы, выходы и существующие линии…'};
   const check=planHookup(original);
-  if(check.status==='complete'){
-    const idle=activeIds?units.filter(g=>!activeIds.includes(g.id)):[];
-    if(!idle.length)return unchanged('Схема уже обвязана','Дополнительные объекты и линии не нужны.');
-    return unchanged('Схема обвязана, есть простои','Проверьте режимы работы и загрузку оборудования.',
-      idle.map(g=>linked(g,'В годовом балансе нет расхода сырья.')),'partial');
-  }
-  yield {message:'Подбираю цепочки получения сырья…'};
-  const paths=productionPaths(original);
+  const connected=check.status==='complete';
+  if(original.reference&&connected)return unchanged('Схема уже обвязана',(performance?.summary??'')+'Референсная схема сохранена.',performance?.details);
+  yield {message:'Проверяю мощности, сезонные расходы и отгрузку…'};
+  const paths=connected?[]:productionPaths(original);
   let best,reason,problem;
   const targets=units.filter(g=>effectiveGroupOnline(original,g));
+  const options=[],finishExisting=needsFuelFinishing(original);
   for(const option of paths.length?[paths,[]]:[[]]){
+    // Try finishing process streams on site before leaving them as
+    // merchant components. A failed trial must never strand a new mixer.
+    if(finishExisting||option.some(p=>['gasoline','card:3.01','card:3.02','card:3.03'].includes(p.type)))options.push({option,finish:true});
+    options.push({option,finish:false});
+  }
+  for(const {option,finish} of options){
     yield {message:option.length?'Размещаю недостающие процессы и ОЗХ…':'Проверяю подачу сырья и отгрузку…'};
     try{
-      const draft=draw(original,option);
+      const draft=draw(original,option,finish);
       if(!draft)continue;
       const trial=yield* verify(draft);
+      if(finish&&trial.addedGroups.some(g=>g.type==='blend')&&!trial.year.sales.some(s=>s.marketId==='roadGasoline'&&s.tonnes>1)){
+        reason='Смешение доступных компонентов не дало дорожного бензина. Сохранена раздельная отгрузка.';
+        continue;
+      }
       // A click just after placement can race the normal annual forecast.
       // Only pay for a baseline rerun if an existing unit could be lost.
       if(!activeIds&&targets.some(g=>!trial.active.has(g.id))&&original.edges.some(e=>!e.groupId)){
@@ -170,6 +202,18 @@ export function* commissionJob(original,{activeIds}={}){
     }catch(error){problem=error.message;}
   }
   if(best)return result(best,reason);
+  if(connected&&!problem){
+    if(!activeIds){
+      const run=yield* forecast(original);
+      activeIds=activeProcesses(periodReport(run,'month',11));
+      performance=dutyReport(original,periodReport(run,'year',0));
+    }
+    const idle=units.filter(g=>!activeIds.includes(g.id));
+    if(!idle.length)return unchanged('Схема уже обвязана',(performance?.summary??'')+'Проверены линии, насосы и снабжение. Дополнительная обвязка не нужна.',
+      [...(performance?.details??[]),...check.warnings.map(i=>i.detail)]);
+    return unchanged('Схема обвязана, есть простои','Проверьте режимы работы и загрузку оборудования.',
+      idle.map(g=>linked(g,'В годовом балансе нет расхода сырья.')),'partial');
+  }
   const issues=check.issues.map(i=>{
     const group=original.groups.find(g=>g.id===i.groupId);
     return group?linked(group,i.detail):i.detail;

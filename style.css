@@ -288,7 +288,7 @@ input[type="range"] { margin: 8px 0 0; width: 100%; height: 15px }
 .capacity-rating { font-variant-numeric:tabular-nums }
 .capacity-rating .capacity-day { font-size:.86em; color:var(--muted); font-weight:400; white-space:nowrap }
 .capacity-day::before { content:"· "; }
-.palette-item .capacity-rating { display:block; margin-top:3px; color:var(--accent); font-size:11.5px }
+.palette-item .catalog-nameplate { display:block; margin-top:3px; color:var(--accent); font-size:11.5px }
 .palette-item .capacity-day { margin-left:0; font-family:inherit }
 .equipment-ratings .capacity-day,#place-config .capacity-day { display:block }
 .equipment-ratings .capacity-day::before,#place-config .capacity-day::before { content:none }
@@ -761,16 +761,11 @@ body.locked > :not(#entry) {display:none!important}
   #open-intake i { display:block }
 }
 
-/* Product nameplates and direct access from the construction catalogue. */
-.gas-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-bottom:12px }
-.gas-shortcuts button,.product-rating { color:var(--body); background:#102535; border-color:#265469; gap:6px }
-.gas-shortcuts button { font-size:12px; padding:7px 4px }
-.gas-shortcuts b,.product-rating b { color:var(--accent); font-weight:650; font-size:12px }
-.gas-shortcuts button:last-child { background:#282333; border-color:#554163 }
-.gas-shortcuts button:last-child b { color:#d6b8ff }
-.gas-shortcuts button:hover,.product-rating:hover { border-color:var(--accent) }
+/* Product nameplates. */
+.product-rating b { color:var(--accent); font-weight:650; font-size:12px }
+.product-rating:hover { border-color:var(--accent) }
 .service-only { display:block; margin-top:3px; color:var(--muted); font-size:11px }
-.product-rating { width:100%; text-align:left; justify-content:space-between; margin:8px 0; font-size:12px; padding:9px 11px; line-height:1.6 }
+.product-rating { color:var(--body); background:#102535; border-color:#265469; gap:6px; width:100%; text-align:left; justify-content:space-between; margin:8px 0; font-size:12px; padding:9px 11px; line-height:1.6 }
 .product-rating .capacity-rating { color:var(--ink); font-weight:600 }
 #capacity-dialog #capacity-note { font-size:11px; line-height:1.4; color:var(--muted); margin:0 }
 #capacity-dialog #capacity-summary { font-size:12px; margin:1px 0; line-height:1.55 }

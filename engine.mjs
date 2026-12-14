@@ -15,7 +15,7 @@ import {createProductParkControls,prepareProductPark,setProductParkStrategy as u
 import {beginLedger,resetLedger,recordProcessing,recordTransaction,advanceLedgerTime,DAY_SECONDS,bindPipeHistory} from './game-ledger.mjs';
 export {inventoryQuality};
 import {GROUP_TYPES, INITIAL_GROUPS, INITIAL_LINKS} from './plant.mjs';
-import {sizedGroupSpec,connectionDesignRate} from './game-sizing.mjs';
+import {sizedGroupSpec,connectionDesignRate,adjustableProcessLine} from './game-sizing.mjs';
 import {ratedProduct} from './gas-capacity.mjs';
 import {designGroupSpec, insertBlueprint, isBlueprintType} from './blueprint.mjs';
 export {GROUP_TYPES};
@@ -576,8 +576,62 @@ export function setOperatingMode(world,id,mode) {
 }
 export const setProcessMode=setOperatingMode;
 
+function rateExistingPipe(edge,throughput){
+  const old=edge.cellCapacity;
+  edge.throughput=throughput;
+  edge.cellCapacity=Math.max(throughput*edge.transit/edge.cells.length,...edge.cells.map(sum));
+  if(edge.compartmentLimits){
+    for(const m of edge.materials)
+      edge.compartmentLimits[m]=Math.max(edge.compartmentLimits[m]*edge.cellCapacity/old,...edge.cells.map(c=>c[m]));
+    edge.cellCapacity=Math.max(edge.cellCapacity,sum(Object.values(edge.compartmentLimits)));
+  }
+}
+
+const primaryTypes=new Set(['avt','elouAt','at','column','card:1.01','card:1.02','card:1.03']);
+export const isPrimaryPlant=type=>primaryTypes.has(type);
+
+// A VDU is sized on atmospheric residue. Only the vacuum section within
+// the integrated complex takes a fraction of that group's crude rating.
+function primaryDuty(world,n,m,side){
+  const {type}=n;
+  if(!isPrimaryPlant(type)&&type!=='source'&&type!=='import:crude')
+    return boundaryDuty(world,n,m,side)??n.nominalRate;
+  const g=world.groups.find(group=>group.id===n.groupId),base=GROUP_TYPES[type];
+  const rate=g?.sizing?.capacityTph/3600||base.nominalRate;
+  if(base.recipe)return rate*(base.recipe[side].find(([i])=>i===m)?.[1]??0);
+  if(m===M.crude)return rate;
+  let duty=0;
+  for(const stage of base.units){
+    const recipe=stage.recipe??(stage.process==='column'?columnRecipe:null);
+    if(!recipe)continue;
+    const factor=stage.key==='vac'?base.units.find(u=>u.key==='tower').recipe.outputs
+      .find(([i])=>i===M.atmosphericResidue)[1]:1;
+    // The undrawn kerosene side cut returns to the distillate outlet.
+    for(const [i,q] of recipe[side])if(m===i||m===M.distillate&&i===M.kerosene)duty+=factor*q;
+  }
+  return rate*duty;
+}
+
+// Automatic routing records the selected medium on each dedicated line.
+// Preserve metered splits, explicit manual restrictions and parallel process
+// allocations. A shared import header may have one branch per consumer.
+function expandPrimaryLines(world,id){
+  const nodes=new Map(world.nodes.map(n=>[n.id,n]));
+  for(const e of world.edges){
+    const a=nodes.get(e.from),b=nodes.get(e.to);
+    if(a.groupId!==id&&b.groupId!==id)continue;
+    if(!isPrimaryPlant(a.type)&&!isPrimaryPlant(b.type))continue;
+    if(!adjustableProcessLine(e,b))continue;
+    const m=e.materials[0],input=receivedMaterial(e,m);
+    const source=GROUP_TYPES[a.type]?.boundaryMode==='import'||a.type==='source';
+    if(!source&&world.edges.some(p=>p!==e&&p.from===e.from&&!p.groupId&&p.priority!=='surplus'&&p.materials?.includes(m)))continue;
+    const target=Math.min(primaryDuty(world,a,m,'outputs'),primaryDuty(world,b,input,'inputs'));
+    if(target>e.throughput)rateExistingPipe(e,target);
+  }
+}
+
 // Resize the source and its own pumping train together. Occupied storage and
-// existing external routes keep their contents and independent design limits.
+// manual external routes keep their contents and independent design limits.
 export function resizeCrudeIntake(world,id,capacityTph) {
   const group=world.groups.find(g=>g.id===id);
   if(!group){
@@ -608,7 +662,8 @@ export function resizeCrudeIntake(world,id,capacityTph) {
     const stage=spec.units.find(u=>u.key===node.key);
     if(!stage)continue;
     node.nominalRate=stage.nominalRate;
-    if(node===source)node.setting=stage.setting;
+    if(node===source||world.programLimits?.[node.id])node.setting=stage.setting;
+    if(world.programLimits)delete world.programLimits[node.id];
     node.capacity=Math.max(node.capacity,stage.capacity);
     node.equipmentCount=spec.sizing.equipment.find(e=>e.key===node.key)?.count??1;
   }
@@ -619,19 +674,32 @@ export function resizeCrudeIntake(world,id,capacityTph) {
     pipe.throughput=(link.throughput??0.32)*link.designScale;
     pipe.cellCapacity=Math.max(pipe.cellCapacity,pipe.throughput*pipe.transit/pipe.cells.length);
   }
+  expandPrimaryLines(world,id);
+  delete world.productionUndo;
   topology.delete(world);
+}
+
+export function resizePrimaryPlant(world,groupId,capacityTph){
+  const group=world.groups.find(g=>g.id===groupId);
+  if(!isPrimaryPlant(group?.type))throw new Error('Выберите установку первичной переработки.');
+  return resizeCataloguePlant(world,group,capacityTph);
+}
+
+export function resizeGasPlant(world,groupId,capacityTph) {
+  const group=world.groups.find(g=>g.id===groupId);
+  if(!ratedProduct(group?.type))throw new Error('Выберите установку производства водорода или серы.');
+  return resizeCataloguePlant(world,group,capacityTph);
 }
 
 // Resize catalogue plants in place so sampled inventory, assays, historical
 // meters and existing connections remain attached to their original IDs.
-export function resizeGasPlant(world,groupId,capacityTph) {
-  const group=world.groups.find(g=>g.id===groupId);
-  if(!ratedProduct(group?.type))throw new Error('Выберите установку производства водорода или серы.');
+function resizeCataloguePlant(world,group,capacityTph) {
+  const groupId=group.id;
   if(!Number.isFinite(capacityTph))throw new RangeError('Укажите проектную мощность.');
   const {type}=group,base=GROUP_TYPES[type];
   const spec=sizedGroupSpec(type,capacityTph,world);
   const prior=group.sizing?.capacityTph??base.nominalRate*3600;
-  if(prior===capacityTph)return group;
+  if(prior===capacityTph&&!isPrimaryPlant(type))return group;
   const nodes=new Map(world.nodes.map(n=>[n.id,n]));
   const stages=new Map(spec.units.map(s=>[s.key,s]));
   const units=world.nodes.filter(n=>n.groupId===groupId);
@@ -641,7 +709,7 @@ export function resizeGasPlant(world,groupId,capacityTph) {
   // Lines may have been sized by the automatic router at the old process
   // duty, by the normal pipe design rule, or capped to divide a supply.
   // Only recalculate dedicated design links, never a constrained branch.
-  const recipe=base.recipe??spec.units.find(s=>s.recipe).recipe;
+  const recipe=base.recipe??spec.units.find(s=>s.recipe)?.recipe;
   const pipes=[];
   for(const e of world.edges){
     if(e.schematic)continue;
@@ -652,10 +720,11 @@ export function resizeGasPlant(world,groupId,capacityTph) {
       if(link)pipes.push({e,a,b,link});
       continue;
     }
+    if(e.priority==='metered'||e.baseDuty!=null||e.productionTargets||e.headerInletPriority||e.drawFraction!=null)continue;
     const atRate=q=>Math.abs(e.throughput-q)<=1e-8*e.throughput;
     if(atRate(pipeRating(world,a,b,e.kind,null,e.materials,e.receivedAs??{}))){
       pipes.push({e,a,b});
-    }else if(e.materials.length===1&&e.priority!=='metered'){
+    }else if(!isPrimaryPlant(type)&&e.materials.length===1){
       // A methane terminal can feed both the reformer and its furnace.
       // The fuel leg carries a 'branch' priority but also needs resizing.
       if(e.priority==='branch'&&GROUP_TYPES[a.type]?.boundaryMode!=='import')continue;
@@ -689,18 +758,17 @@ export function resizeGasPlant(world,groupId,capacityTph) {
       n.feedLimits=stage.limits.map(([m,q])=>[m,Math.max(q,n.stock[m])]);
       n.compartmentLimits=Object.fromEntries(n.feedLimits);
       n.capacity=Math.max(n.capacity,sum(n.feedLimits.map(([,q])=>q)));
+    }else if(stage.recipe?.inputs.length>1){
+      const basis=sum(stage.recipe.inputs.map(([,q])=>q));
+      n.feedLimits=stage.recipe.inputs.map(([m,q])=>[m,Math.max(stage.capacity*q/basis,n.stock[m])]);
+      n.capacity=Math.max(n.capacity,sum(n.feedLimits.map(([,q])=>q)));
     }
   }
   for(const {e,a,b,link,rate} of pipes){
-    const old=e.cellCapacity;
-    e.throughput=rate??pipeRating(world,a,b,e.kind,e.groupId,e.materials,e.receivedAs??{},link);
-    e.cellCapacity=Math.max(e.throughput*e.transit/e.cells.length,...e.cells.map(sum));
-    if(e.compartmentLimits){
-      for(const m of e.materials)e.compartmentLimits[m]=Math.max(e.compartmentLimits[m]*e.cellCapacity/old,...e.cells.map(c=>c[m]));
-      e.cellCapacity=Math.max(e.cellCapacity,sum(Object.values(e.compartmentLimits)));
-    }
+    rateExistingPipe(e,rate??pipeRating(world,a,b,e.kind,e.groupId,e.materials,e.receivedAs??{},link));
     delete e.productionTargets;
   }
+  if(isPrimaryPlant(type))expandPrimaryLines(world,groupId);
   delete world.productionUndo;
   topology.delete(world);
   return group;
@@ -817,10 +885,16 @@ function graph(world) {
   const cokerGroups = new Map(), pendingControls = [];
   for (const station of nodes.values()) {
     const n = station.node;
-    if (n.drumSlot != null) {
-      const group = world.groups.find(g => g.id === n.groupId);
-      if (!cokerGroups.has(group)) cokerGroups.set(group,[]);
-      cokerGroups.get(group).push(n);
+    if (n.type==='coker' && (n.drumSlot!=null || n.key==='feed' || n.key==='heater')) {
+      const group=world.groups.find(g=>g.id===n.groupId);
+      // A saved train may have been sized with its pump at the full
+      // installed rating. Keep its controls but respect the common furnace.
+      const limit=group.sizing?.capacityTph/3600||GROUP_TYPES.coker.nominalRate;
+      if(n.drumSlot!=null){
+        if(!cokerGroups.has(group))cokerGroups.set(group,{drums:[],limit});
+        station.charge=cokerGroups.get(group);
+        station.charge.drums.push(n);
+      }else station.maxFeed=limit;
     }
     if (n.control) pendingControls.push({node:n,target:world.nodes.find(dest => dest.id === n.control.targetId)});
   }
@@ -894,7 +968,7 @@ function reactionLimit(node) {
   return extent;
 }
 
-function process(world, node, jointExtent, active) {
+function process(world, node, jointExtent, active, maxCharge=Infinity) {
   const limit = node.nominalRate * node.setting * (node.control ? node.controlFactor ?? 1 : 1);
   const stock = node.stock;
   node.rate = 0;
@@ -942,7 +1016,7 @@ function process(world, node, jointExtent, active) {
     if (node.drumPhase === 'unload') return;
     const work=processWork(node);
     const cost=operatingPrice(node.recipe,work?.energy,world.prices);
-    const extent=jointExtent ?? Math.min(reactionLimit(node),cost>0?availableFunds(world)/cost:Infinity);
+    const extent=jointExtent ?? Math.min(reactionLimit(node),maxCharge,cost>0?availableFunds(world)/cost:Infinity);
     node.rate = extent;
     if (extent <= 0) return;
     node.reactionExtent=(node.reactionExtent??0)+extent;
@@ -1158,14 +1232,14 @@ function sendSelector(node,outlets,park) {
   node.stock[i]=node.receivingLots[0].mass+node.receivingLots[1].mass;
   node.rate=node.dischargeRate;
 }
-function send(node, outlets) {
+function send(node, outlets, maxFeed=Infinity) {
   node.dischargeRate = 0;
   const retainingCoke = node.drumSlot != null && node.drumPhase !== 'unload';
   let mobile = 0;
   for (const i of node.outputs)
     if (outlets[i].length && !(i === M.coke && retainingCoke)) mobile += node.overlap.includes(i) ? node.finished[i] : node.stock[i];
   if (!mobile) return;
-  const fraction = Math.min(1 / node.residence, node.nominalRate * node.setting * node.outputRateFactor / mobile);
+  const fraction = Math.min(1 / node.residence, Math.min(maxFeed,node.nominalRate * node.setting * node.outputRateFactor) / mobile);
   for (const i of node.outputs) {
     if (i === M.coke && retainingCoke) continue;
     const separate = node.overlap.includes(i);
@@ -1199,17 +1273,30 @@ function simulate(world,dtSeconds,recording) {
   const {stations,ordinary,coupledGroups,pipes,cokerGroups,pendingControls} = active;
   for (let k = 0; k < ticks; k++) {
     if(world.time%8===0)refreshProcesses(active);
-    for (const [group,drums] of cokerGroups) {
+    for (const [group,{drums,limit}] of cokerGroups) {
       const tick = group.cycleSeconds ?? 0;
       const fillingSlot = Math.floor(tick / 180) % 2;
-      for (const node of drums) node.drumPhase = node.drumSlot === fillingSlot ? 'fill' : tick % 180 < 30 ? 'finish' : 'unload';
+      // The tail of one charge overlaps the next fill briefly. Let the
+      // previous drum finish first, independent of the order of the nodes.
+      let filling,room=limit;
+      for(const node of drums){
+        if(node.drumSlot===fillingSlot){
+          node.drumPhase='fill';
+          filling=node;
+        }else{
+          node.drumPhase=tick%180<30?'finish':'unload';
+          process(world,node,undefined,active,room);
+          room-=node.rate;
+        }
+      }
+      if(filling)process(world,filling,undefined,active,room);
       group.cycleSeconds = (tick + 1) % 360;
     }
     for (const {node,target} of pendingControls) {
       const {low,high} = node.control;
       node.controlFactor = target ? Math.max(0,Math.min(1,(high - fillPercent(target)/100)/(high-low))) : 0;
     }
-    for (const {node} of ordinary) process(world,node,undefined,active);
+    for (const {node} of ordinary) if(node.drumSlot==null)process(world,node,undefined,active);
     for(const group of coupledGroups) {
       let extent=Infinity,cost=0;
       for(const node of group) {extent=Math.min(extent,reactionLimit(node));cost+=operatingPrice(node.recipe,processWork(node)?.energy,world.prices);}
@@ -1226,8 +1313,8 @@ function simulate(world,dtSeconds,recording) {
       advance(edge,dest,materials,active.measuring?campaignMeter:null,inventoryGrades);
     }
     for(const park of active.parks)prepareProductPark(park,inventoryQuality,inletRoom);
-    for (const {node, outlets, selector} of stations) {
-      if(selector)sendSelector(node,outlets,selector);else send(node,outlets);
+    for (const {node, outlets, selector,maxFeed} of stations) {
+      if(selector)sendSelector(node,outlets,selector);else send(node,outlets,maxFeed);
       // A drum can empty with no simultaneous chemical conversion.
       const movingRate = node.drumPhase === 'unload' ? node.dischargeRate : node.rate;
       node.travelRate = movingRate / node.nominalRate;

@@ -1,13 +1,15 @@
 import {displayNumber} from './display-number.mjs';
 import {annualSankey,traceChain,families,gradeName,materialFamily} from './sankey.mjs';
 import {sankeyCamera} from './sankey-camera.mjs';
-import {sankeyLayout} from './sankey-layout.mjs';
+import {sankeyLayout,gradeSpacing} from './sankey-layout.mjs';
+import {isMotorFuel} from './sankey-fuel.mjs';
 import {MATERIALS} from './scenario-data.mjs';
 import {escapeText as esc} from './inspector-notes.mjs';
 
 const tonnage=displayNumber({maximumFractionDigits:4});
 const tenth=displayNumber({minimumFractionDigits:1,maximumFractionDigits:1});
 const pct=displayNumber({maximumFractionDigits:1});
+const assay=displayNumber({maximumFractionDigits:2});
 const tonnes=x=>Math.abs(x)<.00005&&x!==0?(x<0?'−':'')+'&lt;0,0001 т':tonnage.format(x)+' т';
 const sign=x=>x>0?'+':'';
 const compact=x=>x>0&&x<50?'&lt;0,1':tenth.format(x/1000);
@@ -17,7 +19,7 @@ const color=n=>n.material==null?'#6dceff':familyColor(n.material);
 const pos=n=>Number(n.toFixed(2));
 const tone=(c,text)=>'<i class="sk-dot" style="--tone:'+c+'"></i>'+esc(text);
 const field=(k,v)=>'<div><dt>'+esc(k)+'</dt><dd>'+v+'</dd></div>';
-const endpoint=n=>n.material==null?n.label:n.label+' · '+gradeName(n.material);
+const endpoint=n=>n.material==null?n.label:n.label+' · '+(n.fuelSales?n.short:gradeName(n.material));
 function role(n){
   if(n.allocated)return 'Распределено';
   if(n.gate)return n.sold?'Отгрузка':'Израсходовано';
@@ -35,7 +37,7 @@ function metrics(t){
   const amount=x=>Math.abs(x)>=1e4?tenth.format(x/1000)+'<small> тыс. т</small>':tonnage.format(x)+'<small> т</small>';
   const data=[
     ['Поступило',amount(t.received),'#ffb96d'],
-    ['Отгружено',amount(t.sold),'#58e9c8'],
+    ['<button type="button" data-sk-sales aria-label="Марки и качество отгрузок">Отгружено по маркам</button>',amount(t.sold),'#58e9c8'],
     ['Отвод и удаление',amount(t.offsite+t.removed),'#c1aaff'],
     ['Изменение при переработке',Math.abs(t.conversion)<.00005?'0<small> т</small>':sign(t.conversion)+amount(t.conversion),'#8bb6fc'],
     ['Изменение запасов',Math.abs(t.change)<.00005?'0<small> т</small>':sign(t.change)+amount(t.change),'#64dfff']
@@ -68,13 +70,16 @@ function chart(layout){
   body+=order.map(([l,k])=>paths(l,k)).join('');
   body+=order.map(([l,k])=>'<path class="sk-target" d="'+l.center+'" data-sk-hit="'+k+'" fill="none" stroke="transparent" stroke-width="10" aria-label="'+esc(lineInfo(l,nodes))+'"/>').join('');
   for(const [i,n] of layout.nodes.entries()){
-    const c=color(n),label=short(n.short),mass=compact(n.tonnes);
+    const c=color(n),rows=n.displayRows??[{label:n.short,tonnes:n.tonnes}];
     body+='<g class="sk-node" data-sk-node="'+i+'" style="--tone:'+c+
       '" tabindex="0" role="button" aria-label="'+esc(fullNode(n)+' · '+role(n)+' '+tonnage.format(n.tonnes)+' т')+'">'+
       '<path class="sk-plaque" d="'+n.path+'"/>'+
       '<path class="sk-bar" d="M'+n.leftX+','+n.leftTop+'V'+n.leftBottom+'M'+n.rightX+','+n.rightTop+'V'+n.rightBottom+'" stroke="'+c+'"/>'+
-      '<text class="sk-unit" x="'+pos(n.x)+'" y="'+pos(n.y-3)+'" font-size="'+(label.length>16?11.5:12.5)+'" text-anchor="middle">'+esc(label)+'</text>'+
-      '<text class="sk-value" x="'+pos(n.x)+'" y="'+pos(n.y+11)+'" text-anchor="middle" fill="'+c+'">'+mass+'</text></g>';
+      rows.map(({label,tonnes},j)=>{
+        const y=n.y+(j-(rows.length-1)/2)*gradeSpacing;
+        return '<text class="'+(j?'sk-subunit':'sk-unit')+'" x="'+pos(n.x)+'" y="'+pos(y-3)+'" font-size="'+(label.length>16?11.5:12.5)+'" text-anchor="middle">'+esc(short(label))+'</text>'+
+          '<text class="sk-value" x="'+pos(n.x)+'" y="'+pos(y+11)+'" text-anchor="middle" fill="'+c+'">'+compact(tonnes)+'</text>';
+      }).join('')+'</g>';
   }
   return '<svg xmlns="http://www.w3.org/2000/svg" class="sk-svg" role="group" aria-label="Годовое распределение потоков в тысячах тонн" viewBox="0 0 '+
     layout.width+' '+layout.height+'">'+body+'</svg>';
@@ -99,6 +104,25 @@ function routeDetail(l,nodes){
     field('Δ запаса в трубе',signed(l.sent-l.delivered))+'</dl>'+
     '<p>Толщина ленты у каждого конца соответствует годовому показанию на этом конце трубы. Разность остаётся в запасах линии.</p>');
 }
+function gradeDetails(sales){
+  const entries=sales.map(s=>{
+    const assays=[['ИОЧ',s.ron],['ЦЧ',s.cetane],['S',s.sulfurMgKg,' мг/кг'],['ПТФ',s.cfppC,' °C']]
+      .filter(([,v])=>Number.isFinite(v)).map(([k,v,u])=>k+' '+assay.format(v)+(u??''));
+    const fuel=isMotorFuel(s.material);
+    return '<div class="sk-shipment"><dt>'+tone(familyColor(s.material),s.label)+'</dt><dd>'+tonnes(s.tonnes)+'</dd>'+
+      (fuel?'<small>'+esc(assays.join(' · ')||'Нет полного замера')+'</small>':'')+
+      (s.reason?'<small>'+esc(s.reason)+'</small>':'')+'</div>';
+  }).join('');
+  return '<dl>'+entries+'</dl>'+
+    (sales.some(s=>s.label.endsWith(' · расч.'))?'<p>«Расч.» — оценка по доступным анализам месячных партий. Для ДТ без данных о холодных свойствах принят летний ориентир. Соответствие стандарту требует полного анализа.</p>':'');
+}
+
+function shipmentDetail(graph){
+  return '<small>360 суток · '+(graph.all?'Все среды':'Нефть и продукты')+'</small><h3>Отгрузка по маркам</h3>'+
+    '<strong>Всего '+tonnes(graph.totals.sold)+'</strong>'+gradeDetails(graph.shipments)+
+    '<p>Показаны продажи после смешения и внутреннего расхода. Показатели качества усреднены внутри каждой строки.</p>';
+}
+
 function nodeDetail(n,graph,nodes){
   const lines=(side,title)=>{
     const routes=graph.links.map((l,k)=>[l,k]).filter(([l])=>l[side]===n.id).sort(([a],[b])=>lineAmount(b)-lineAmount(a));
@@ -119,6 +143,7 @@ function nodeDetail(n,graph,nodes){
     (n.sold?field('Реализовано',tonnes(n.sold)):'')+
     (n.offsite?field('Отвод',tonnes(n.offsite)):'')+
     (n.gate?'':field('Запас на начало',tonnes(n.opening))+field('Запас на конец',tonnes(n.closing)))+'</dl>'+
+    (n.fuelSales?'<h4>Отгрузка по маркам</h4>'+gradeDetails(n.fuelSales):'')+
     (n.allocated?'<p>Внутренняя передача исключена из отгрузки. В продажах учтён только остаток после распределения.</p>':'')+
     (n.gate&&!graph.all?'<p>Видны только нефтяные потоки. Для сверки полного состава выберите «Все среды».</p>':'')+
     (n.tanks.length?'<h4>Хранение на конец года</h4>'+n.tanks.map(t=>'<p>'+esc(t.id+' · '+t.label)+
@@ -218,7 +243,7 @@ export function renderSankey(host,world,forecast){
     const scale=Math.max(.8,Math.min(1,scroll.clientWidth/layout.width,scroll.clientHeight/layout.height));
     if(scale<1)layout=sankeyLayout(graph,{width:scroll.clientWidth/scale,height:scroll.clientHeight/scale});
     scroll.innerHTML=chart(layout);
-    const widths=Array.from(scroll.querySelectorAll('.sk-unit'),el=>[el,el.getComputedTextLength()]);
+    const widths=Array.from(scroll.querySelectorAll('.sk-unit,.sk-subunit'),el=>[el,el.getComputedTextLength()]);
     for(const [el,w] of widths){
       const n=layout.nodes[Number(el.parentElement.dataset.skNode)];
       const usable=n.rightX-n.leftX-18;
@@ -240,6 +265,7 @@ export function renderSankey(host,world,forecast){
     selector.disabled=!graph.grades.length;
     selector.value=grade==null?'':String(grade);
     summary.innerHTML=metrics(graph.totals);
+    $('[data-sk-sales]').disabled=!graph.shipments.length;
     const ok=Math.abs(graph.totals.residual)<=.001;
     check.dataset.state=ok?'closed':'open';
     check.textContent=ok?'✓ Сверка':'! Невязка';
@@ -260,10 +286,10 @@ export function renderSankey(host,world,forecast){
     $('.sk-zoom').hidden=!graph.nodes.length;
     draw();illuminate();
   }
-  function open(record,screenX){
+  function open(record,screenX,shipments=false){
     hide();
     pick=record;
-    const content=record?.node?nodeDetail(record.node,graph,nodes):record?.link?routeDetail(record.link,nodes):balanceDetail(graph.totals,all);
+    const content=shipments?shipmentDetail(graph):record?.node?nodeDetail(record.node,graph,nodes):record?.link?routeDetail(record.link,nodes):balanceDetail(graph.totals,all);
     card.querySelector('div').innerHTML=(record&&!table?
       '<button class="sk-trace" data-sk-trace>Выделить всю цепочку</button>':'')+content;
     card.hidden=false;
@@ -293,6 +319,7 @@ export function renderSankey(host,world,forecast){
         illuminate();
       }else if(d.skClear!=null)reset();
       else if(d.skCheck!=null)open(null);
+      else if(d.skSales!=null)open(null,undefined,true);
       else if(d.skOwner!=null)open({node:nodes.get(d.skOwner)});
       else if(d.skSelect!=null)open({link:graph.links[Number(d.skSelect)]});
       return;

@@ -110,7 +110,15 @@ test('future crude assays change cuts with the same direct feed, a substituted f
 
 test('gasoline optimum prices the final blend, obeys the octane threshold and respects a locked dose',()=>{
   const w=commissioned('blend');
-  const p=solve(w);
+  // The meter now accepts both streams. At full flow both component
+  // supplies bind and the gasoline occupies two loading terminals.
+  const full=solve(w);
+  assert.ok(full.sales.every(s=>s.marketId==='roadGasoline'&&s.quality.ron>=92));
+  close(total(full.sales,M.gasoline),total(full.purchases,M.isomerate)+total(full.purchases,M.reformate));
+  close(total(full.sales,M.gasoline),node(w,w.groups[0],'meter').nominalRate*3600*8640);
+  // With the former outlet limit imposed as a sales contract, the
+  // economic optimum is once again exactly on the octane boundary.
+  const p=solve(w,{sales:{gasoline:{maxT:165*8640}}});
   const sale=p.sales.find(s=>s.material===M.gasoline);
   assert.equal(sale.marketId,'roadGasoline');
   close(sale.quality.ron,92);

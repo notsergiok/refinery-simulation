@@ -6,6 +6,7 @@ import {processes} from './model/catalog.mjs';
 import {constructionQuote} from './construction.mjs';
 import {intakeMaterial,substituteFeeds,receivedMaterial} from './feed-services.mjs';
 import {currentPortDuties,planProcessRoutes,availableRouteGroups} from './process-routing.mjs';
+import {sharedPrimary} from './pr-primary.mjs';
 import {permitsSupply} from './routing-policy.mjs';
 
 const EPS=1e-7,steady={includeInventory:false,dispatch:false};
@@ -223,5 +224,5 @@ export function productionPaths(world,{allowPrimary=true,exclude=[]}={}){
       .sort((a,b)=>a.missing-b.missing||a.cost-b.cost)[0];
   });
   scenarios.sort((a,b)=>a.missing-b.missing||a.cost-b.cost||a.result.length-b.result.length);
-  return scenarios[0].result;
+  return sharedPrimary(world,scenarios[0].result);
 }

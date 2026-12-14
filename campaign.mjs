@@ -54,11 +54,14 @@ function network(world, graph) {
   }
   for(const {edge,source,dest,materials} of graph.pipes) for(const m of materials)
     parents[key(source,m,true)] = key(dest,receivedMaterial(edge,m));
-  for(const {node:n} of graph.stations) {
+  for(const {node:n,charge} of graph.stations) {
     store(n.stock,[...n.inputs,...n.outputs],n.capacity,n,n.finished,n.compartmentLimits);
     if(n.recipe) {
       const basis=total(n.recipe.inputs.map(([,v])=>v));
-      transactions.push({node:n,recipe:n.recipe,basis,limit:n.nominalRate*n.setting,
+      // A campaign spans full 360-second cycles. Each alternating coke
+      // drum receives the common furnace charge for only half a cycle.
+      const limit=charge?Math.min(n.nominalRate*n.setting,charge.limit)*.5:n.nominalRate*n.setting;
+      transactions.push({node:n,recipe:n.recipe,basis,limit,
         meter:()=>n.reactionExtent??0,
         terms:[...n.recipe.inputs.map(([m,v])=>[key(n,m),-v]),...n.recipe.outputs.map(([m,v])=>[key(n,m,true),v])]});
     } else if(['source','sink','sale'].includes(n.process)) {

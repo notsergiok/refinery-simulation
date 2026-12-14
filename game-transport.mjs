@@ -45,6 +45,14 @@ export function sameAssay(a,b,tol=1e-10) {
 // have identical total sulfur and still change the duty of individual units.
 export function changingAssay(a,b) {
   if(!a||!b||a===b)return false;
+  // The change from arctic to winter fuel can leave sulfur, density
+  // and cetane almost unchanged. Do not extrapolate last month's sale
+  // while the new cold-flow properties are still crossing the park.
+  if(a.productGrade!==b.productGrade || Boolean(a.coldTrace)!==Boolean(b.coldTrace))return true;
+  for(const key of ['cfppC','cloudC']){
+    const x=(a.coldTrace??a)[key],y=(b.coldTrace??b)[key];
+    if(x!==y&&(x==null||y==null||Math.abs(x-y)>.1))return true;
+  }
   const changedSulfur=(x,y)=>Math.abs(x-y)>.002*Math.max(.001,x,y);
   const changedDensity=(x,y)=>Math.abs(x-y)>.001*Math.max(x,y);
   if(changedSulfur(a.sulfurWtPct,b.sulfurWtPct)||changedDensity(a.densityKgM3,b.densityKgM3)

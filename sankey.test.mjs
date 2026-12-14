@@ -172,6 +172,11 @@ test('annual Sankey follows net pool sales, utility purchases and steam return t
     assert.ok(g.links.every(l=>l.sent===l.delivered));
     const gasoline=g.nodes.find(n=>n.id==='site-gate-gasoline-meter');
     assert.equal(gasoline.sold,100);
+    assert.equal(gasoline.fuelSales.length,1);
+    assert.match(gasoline.fuelSales[0].label,/^АИ-95/);
+    assert.equal(gasoline.fuelSales[0].tonnes,100);
+    assert.equal(g.fuelSales.length,1);
+    assert.equal(g.shipments.reduce((t,s)=>t+s.tonnes,0),g.totals.sold);
     assert.equal(gasoline.material,M.gasoline);
     assert.equal(gasoline.incoming,g.all?100:90);
     assert.equal(g.grades.includes(M.mtbe),g.all);
@@ -288,4 +293,44 @@ test('aviation polishing, dedicated tank and rail sale remain distinct even on a
     assert.equal(graph.nodes.find(n=>n.level===6).sold,11);
     assert.equal(graph.links.filter(l=>l.family==='aviation').length,2);
   }
+});
+
+test('shared rack exposes net commercial fuel grades without duplicating pipes, blending an annual octane or selling a failed grade',()=>{
+  const {world,report,link}=scene({a:'blend',b:'market',d:'diesel'});
+  link('a','b',M.gasoline,100);
+  link('d','b',M.diesel,80);
+  report.sales=[];
+  const sale=(material,tonnes,quality,marketId)=>report.sales.push({terminalId:'partb',material,tonnes,quality,marketId});
+  for(const [material,tonnes] of [[M.gasoline,100],[M.diesel,80]]){
+    report.materials.push({material,sold:tonnes});
+    report.streams.push({direction:'sold',material,nodeId:'partb',tonnes});
+  }
+  const gasoline={sulfurMgKg:5,ron:96,densityKgM3:750};
+  sale(M.gasoline,10,{...gasoline,ron:93},'roadGasoline');
+  sale(M.gasoline,25,gasoline,'roadGasoline');
+  sale(M.gasoline,20,{...gasoline,sulfurMgKg:6,ron:97},'roadGasoline');
+  sale(M.gasoline,25,{...gasoline,productGrade:'ai92'},'roadGasoline');
+  sale(M.gasoline,15,{...gasoline,productGrade:'ai100',ron:101,sulfurMgKg:48},'industrialGasoline');
+  sale(M.gasoline,5,null,'roadGasoline');
+  const diesel={sulfurMgKg:7,cetane:52,densityKgM3:825};
+  for(const [productGrade,cfppC] of [['summer',-7],['winter',-34],['arctic',-47]])
+    sale(M.diesel,20,{...diesel,productGrade,cfppC},'roadDiesel');
+  sale(M.diesel,20,{...diesel,productGrade:'winter',sulfurMgKg:120},'industrialDistillate');
+  const graph=sankeyGraph(world,report);
+  assert.equal(graph.links.length,2);
+  assert.equal(graph.totals.sold,180);
+  assert.equal(graph.fuelSales.reduce((a,s)=>a+s.tonnes,0),180);
+  const fuel=graph.nodes.find(n=>n.material===M.gasoline&&n.sold);
+  const sums=Object.fromEntries(fuel.fuelSales.map(s=>[s.label,s.tonnes]));
+  assert.deepEqual(sums,{'АИ-92-К5 · расч.':10,'АИ-95-К5 · расч.':45,'АИ-92-К5':25,'Пром. бензин':15,'Бензин без марки':5});
+  const estimate=fuel.fuelSales.find(s=>s.tonnes===45);
+  assert.ok(Math.abs(estimate.sulfurMgKg-(25*5+20*6)/45)<1e-8);
+  assert.ok(Math.abs(estimate.ron-(25*96+20*97)/45)<1e-8);
+  const middle=graph.nodes.find(n=>n.material===M.diesel&&n.sold);
+  for(const label of ['ДТ-Л-К5','ДТ-З-К5','ДТ-А-К5','Пром. дистиллят'])assert.ok(middle.short.includes(label));
+  for(const n of [fuel,middle])assert.equal(n.displayRows.reduce((a,s)=>a+s.tonnes,0),n.sold);
+  const layout=sankeyLayout(graph,{width:320,height:240});
+  const [a,b]=layout.nodes.filter(n=>n.fuelSales).sort((a,b)=>a.y-b.y);
+  assert.ok(b.y-a.y>(a.displayRows.length+b.displayRows.length)*16);
+  assert.ok(layout.links.every(l=>!/(NaN|undefined|Infinity)/.test(l.path)));
 });

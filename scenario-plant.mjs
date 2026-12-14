@@ -95,7 +95,10 @@ const blending=block('Комплекс смешения бензинов','1.06 
   tank('iso','Ёмкость изомеризата','productTank',-175,-75,['isomerate'],80),
   tank('ref','Ёмкость риформата','productTank',-175,65,['reformate'],100),
   conversion('mixer','Дозаторы и смеситель бензина','mixer',25,0,R.blend,R.blend.source,{process:'blend'}),
-  apparatus('meter','Учёт бензиновой смеси','meter',185,0,['gasoline']),
+  // The blender nameplate is the reformate feed. Its custody meter must
+  // pass both that feed and the co-fed isomerate in the design recipe.
+  apparatus('meter','Учёт бензиновой смеси','meter',185,0,['gasoline'],['gasoline'],
+    {nominalRate:perSecond(165*R.blend.outputs[0][1])}),
 ],[pipe('iso','mixer'),pipe('ref','mixer'),pipe('mixer','meter')],['iso','ref'],['meter']);
 
 const etherDosing=block('Дозирование МТБЭ в бензин','1.06 · двухпоточное дозирование',540000,500,590,395,[

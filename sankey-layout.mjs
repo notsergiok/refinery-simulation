@@ -6,7 +6,9 @@ import {stageNames} from './sankey.mjs';
 const sum=(rows,f)=>rows.reduce((a,r)=>a+f(r),0);
 const num=n=>Number(n.toFixed(2));
 const throughGap=2,nodeGap=9,minBox=41,top=42,bottom=13;
-const footprint=n=>n.pass?n.size:Math.max(minBox,n.size);
+export const gradeSpacing=32;
+const boxHeight=n=>minBox+gradeSpacing*((n.displayRows?.length??1)-1);
+const footprint=n=>n.pass?n.size:Math.max(boxHeight(n),n.size);
 const gap=(a,b)=>a.pass&&b.pass?throughGap:nodeGap;
 const span=rows=>sum(rows,footprint)+rows.slice(1).reduce((q,row,i)=>q+gap(row,rows[i]),0);
 const flow=l=>Math.max(l.sent,l.delivered);
@@ -200,7 +202,7 @@ function block(v,x,half){
   v.leftX=num(x-half);v.rightX=num(x+half);
   if(v.pass)return;
   // A one-sided terminal mirrors the connected edge. Only the inside
-  // of a block may expand for the two lines of text on thin streams.
+  // of a block may expand for the labels on thin streams.
   const left=v.left.length?v.left:v.right;
   const right=v.right.length?v.right:v.left;
   v.leftTop=left[0]?.top??num(v.y-minBox/2);
@@ -209,9 +211,9 @@ function block(v,x,half){
   v.rightBottom=right.at(-1)?.bottom??v.leftBottom;
   const {leftX:a,rightX:b,leftTop:lt,leftBottom:lb,rightTop:rt,rightBottom:rb}=v;
   // Trace top left to right, bottom right to left. Ease each edge
-  // independently into the minimum 38 px high label area.
+  // independently into the label area, including shared grades.
   function wall(x,y,end,z,sign){
-    const k=sign*10,t=num(v.y-sign*19),mid=num(v.x);
+    const k=sign*10,t=num(v.y-sign*(boxHeight(v)-3)/2),mid=num(v.x);
     const start=sign*(t-y)<0,finish=sign*(t-z)<0;
     const p=start?t:y,q=finish?t:z;
     return (start?'C'+num(x+k)+','+y+' '+x+','+t+' '+num(x+k)+','+t:'')+
@@ -231,7 +233,7 @@ export function sankeyLayout(graph,{width=1340,height=610}={}){
   const size=arrange(cols,height);
   // Each column shares a pair of vertical planes. No band can start
   // bending while it is still beside a wider neighboring block.
-  const labelHalfWidth=v=>Math.min(77,Math.max(39,Math.round((v.short?.length??1)*3.6+11)));
+  const labelHalfWidth=v=>v.displayRows?77:Math.min(77,Math.max(39,Math.round((v.short?.length??1)*3.6+11)));
   const half=cols.map(c=>Math.max(...c.rows.filter(v=>!v.pass).map(labelHalfWidth)));
   const steps=half.map((w,i)=>i?Math.max(166,half[i-1]+w+64):0);
   const minWidth=170+sum(steps,d=>d);

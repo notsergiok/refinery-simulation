@@ -127,3 +127,18 @@
   .sk-tools { padding:6px 12px }
   .sk-legend { padding:5px 8px }
 }
+.sk-subunit { font-weight:580; fill:var(--ink) }
+.sk-root .sk-measures [data-sk-sales] {
+  position:static; color:var(--accent); min-height:0; border:none; padding:0;
+  background:none; font:inherit; line-height:inherit; text-align:left
+}
+.sk-measures dl > div { position:relative }
+.sk-root .sk-measures [data-sk-sales]::before {
+  content:""; order:1; width:5px; height:5px; border:solid currentColor;
+  border-width:1px 1px 0 0; transform:rotate(45deg); margin-right:2px
+}
+.sk-root .sk-measures [data-sk-sales]::after { content:""; position:absolute; inset:0 }
+.sk-measures [data-sk-sales]:hover { text-decoration:underline }
+.sk-card .sk-shipment dt { color:var(--ink) }
+.sk-card .sk-shipment small { flex:0 0 100%; font:11px/1.5 var(--sans) }
+.sk-card .sk-shipment dd { color:var(--accent) }
