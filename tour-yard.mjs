@@ -71,7 +71,7 @@ export function paintLots(p,plots,units,lanes){
   }
   for(const u of units){
     const {x,y}=u.node;
-    const w=u.tank?132:u.large?124:90,d=u.tank?128:u.large?95:68;
+    const w=(u.tank?132:u.large?124:90)*u.size,d=(u.tank?128:u.large?95:68)*u.size;
     if(u.port)continue;
     if(u.tank){
       ctx.fillStyle='#0f1c2a';ctx.fillRect(x-w/2-2,y-d/2-2,w+4,d+4);

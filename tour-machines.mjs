@@ -29,7 +29,7 @@ function ladder(p,x,y,top){
 
 // Long horizontal shells are tangent to the projected circular end plates.
 // The view vector determines their eccentricity, also used for flange bolts.
-function shell(p,x,y,z,length,r,paint=jacket,round=false,seams=0){
+export function shell(p,x,y,z,length,r,paint=jacket,round=false,seams=0){
   const c=p.ctx,[u,v]=p.pt(x-length/2,y,z),[a,b]=p.pt(x+length/2,y,z);
   const l=Math.hypot(a-u,b-v);
   const k=Math.sqrt(Math.max(0,1-(l/length)**2)),cap=round ? .62 : k;

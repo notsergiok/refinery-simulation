@@ -1,10 +1,10 @@
-import {MATERIALS,effectiveGroupOnline} from './engine.mjs';
+import {effectiveGroupOnline} from './engine.mjs';
 import {accessLanes} from './tour-roads.mjs';
 import {hiddenUtilities} from './map-streams.mjs';
 import {drawing,project,onGround,groundAxes} from './tour-kit.mjs';
 import {paintLots,pipeYard,paintYard} from './tour-yard.mjs';
 import {itemFor,spriteAtlas} from './tour-equipment.mjs';
-import {heatOutlets} from './tour-heat.mjs';
+import {namePipes,tourAnnotations,paintTourLabels} from './tour-labels.mjs';
 
 function bounds(points){
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
@@ -61,23 +61,12 @@ function field(ctx,cam){
   ctx.strokeStyle='#142735';ctx.lineWidth=.8/scale;ctx.stroke();
   ctx.restore();
 }
-function plotLabel(ctx,x,y,label,active,boxes,width,height){
-  const h=23,w=ctx.measureText(label).width+18,left=Math.round(x-w/2),top=Math.round(y);
-  if(top<3||left<3||top+h>height-3||left+w>width-3)return;
-  if(boxes.some(b=>left<b.x+b.w+5&&left+w>b.x-5&&top<b.y+h+4&&top+h>b.y-4))return;
-  boxes.push({x:left,y:top,w});
-  ctx.fillStyle='#07101ee6';ctx.strokeStyle=active?'#48f5ea':'#4a687e';
-  ctx.beginPath();ctx.moveTo(left+5,top);ctx.lineTo(left+w,top);
-  ctx.lineTo(left+w,top+h-5);ctx.lineTo(left+w-5,top+h);ctx.lineTo(left,top+h);
-  ctx.lineTo(left,top+5);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.fillStyle=active?'#79fff1':'#d0e2f3';ctx.fillText(label,left+9,top+15.5);
-}
 function haze(p,u){
   // A few soft overlapping condensate volumes. No physics pass or frame loop.
   if(!u.hot||u.off||u.type==='flare'||!(u.node.rate>0||u.node.travelRate>0))return;
   const ctx=p.ctx;
-  for(const outlet of heatOutlets[u.type]){
-    const [x,y]=project(...outlet),size=u.type==='coolingTower'?2.5:1;
+  for(const outlet of u.outlets){
+    const [x,y]=project(...outlet.map(v=>v*u.size)),size=u.type==='coolingTower'?2.5:1;
     for(let i=0;i<9;i++){
       const X=u.x+x+(2*i+i*i*.65)*size, Y=u.y+y-i*7*size, r=(8+i*3)*size;
       const g=ctx.createRadialGradient(X,Y,0,X,Y,r);
@@ -94,7 +83,7 @@ export function tourScene(canvas,world,routes,showUtilities){
   const ctx=canvas.getContext('2d',{alpha:false});
   const overview=document.createElement('canvas');
   const options={utilities:showUtilities,labels:true,group:null,focus:null};
-  let yard,items,coarse,cachedUtilities;
+  let yard,items,coarse,cachedUtilities,last;
   const isVisible=(v,margin=0)=>obj=>obj.right>=v.left-margin&&obj.bottom>=v.top-margin&&obj.left<=v.right+margin&&obj.top<=v.bottom+margin;
   function prepare(){
     if(cachedUtilities===options.utilities)return;
@@ -102,6 +91,7 @@ export function tourScene(canvas,world,routes,showUtilities){
     items=options.utilities?units:units.filter(u=>!hidden.has(u.node.id));
     const active=options.utilities?routes:new Map([...routes].filter(([id])=>!hidden.has(id)));
     yard=pipeYard(world,active);
+    namePipes(yard,edges);
     canvas.dataset.pipes=yard.pipes.length;
     canvas.dataset.racks=yard.racks.filter(r=>r.ids.length>1).length;
     const w=site.right-site.left,h=site.bottom-site.top;
@@ -123,7 +113,7 @@ export function tourScene(canvas,world,routes,showUtilities){
     if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
     const r=width/scale/2,s=height/scale/2,v={left:cx-r,right:cx+r,top:cy-s,bottom:cy+s};
     const visible=isVisible(v),nearby=isVisible(v,105);
-    const screen=(x,y)=>[width/2+(x-cx)*scale,height/2+(y-cy)*scale];
+
     const detail=!moving&&scale*ratio>coarse.scale*.86;
     worldTransform(ctx,cam,ratio);field(ctx,cam);
     const p=drawing(ctx);
@@ -131,17 +121,17 @@ export function tourScene(canvas,world,routes,showUtilities){
       paintLots(p,plots.filter(nearby),items.filter(nearby),lanes);
       paintYard(p,yard,nearby,scale>.29);
     }else ctx.drawImage(overview,site.left,site.top,coarse.w,coarse.h);
-    if(options.group){
-      const g=options.group;
-      const cs=corners(g);
-      p.poly(cs,'#46ffed06','#44dec68a',1.2/scale);
+    for(const g of plots.filter(visible)){
+      const cs=corners(g),active=g===options.group;
+      const color=g.off?'#ffaf75':active?'#5dfaea':'#6ec5e8';
+      p.poly(cs,color+(active?'0b':'04'),color+(active?'c9':'70'),(active?1.6:1)/scale);
       for(const [x,y] of cs){
-        const dx=Math.sign(g.x-x),dy=Math.sign(g.y-y),d=Math.min(46,15/scale);
-        p.line([[x+dx*d,y],[x,y],[x,y+dy*d]],'#70fff4',2.3/scale);
+        const dx=Math.sign(g.x-x),dy=Math.sign(g.y-y),d=Math.min(42,(active?17:9)/scale);
+        p.line([[x+dx*d,y],[x,y],[x,y+dy*d]],color+(active?'ff':'ad'),(active?2.5:1.6)/scale);
       }
     }
     const list=items.filter(visible);
-    for(const u of list)atlas.render(p,u,scale*ratio,detail);
+    atlas.paint(p,list,scale*ratio,detail);
     if(scale>.23)for(const u of list)haze(p,u);
     const focus=options.focus;
     if(focus?.pipe){
@@ -150,31 +140,29 @@ export function tourScene(canvas,world,routes,showUtilities){
       for(const point of [focus.pipe.raised[0],focus.pipe.raised[focus.pipe.raised.length-1]])p.lamp(...point,'#73fff5',14/scale);
     }
     ctx.setTransform(ratio,0,0,ratio,0,0);
-    const labels=[];
-    ctx.font='600 12px system-ui, sans-serif';ctx.lineWidth=1;
     if(options.labels){
-      const ordered=plots.filter(nearby).sort((a,b)=>Number(b===options.group)-Number(a===options.group));
-      for(const g of ordered){
-        const active=g===options.group;
-        if(!active&&(g.right-g.left)*scale<95)continue;
-        const [x,y]=screen(...project(g.x,g.y+g.height/2+15));
-        const label=(g.off?'Стоп · ':'')+(g.shortLabel||g.label);
-        const count=Math.min(42,Math.floor((width-40)/8));
-        plotLabel(ctx,x,y,label.length>count?label.slice(0,count-1)+'…':label,active,labels,width,height);
+      if(!moving){
+        const controls=[];
+        if(canvas.parentElement){
+          const frame=canvas.getBoundingClientRect();
+          for(const el of canvas.parentElement.querySelectorAll('.tour-zoom,#tour-detail:not([hidden])')){
+            const r=el.getBoundingClientRect();
+            controls.push([r.left-frame.left,r.top-frame.top,r.width,r.height]);
+          }
+        }
+        const tags=tourAnnotations(ctx,cam,{plots:plots.filter(nearby),items:list,pipes:yard.pipes,controls,...options});
+        last={tags,cx,cy,scale,width,height};
       }
-    }
-    if(options.labels&&scale>1.44){
-      for(const u of list){
-        if(u.port)continue;
-        const [x,y]=screen(u.x,u.y+37);
-        const label=(u.off?'Стоп · ':'')+(u.node.label||u.node.id);
-        const max=Math.min(36,Math.floor(13*scale));
-        plotLabel(ctx,x,y,label.length>max?label.slice(0,max-1)+'…':label,focus?.item===u,labels,width,height);
+      // Drag the settled labels with their anchors. No layout pass per frame.
+      if(last&&last.scale===scale){
+        ctx.save();ctx.translate((last.cx-cx)*scale,(last.cy-cy)*scale);
+        paintTourLabels(ctx,last.tags);
+        ctx.restore();
       }
-    }
+    }else last=null;
     if(focus?.item){
       const {x,y,height:h}=focus.item;
-      const [u,t]=screen(x,y-h*.3);
+      const u=width/2+(x-cx)*scale,t=height/2+(y-h*.3-cy)*scale;
       ctx.beginPath();ctx.arc(u,t,9,0,2*Math.PI);
       ctx.fillStyle='#0b2129';ctx.fill();ctx.strokeStyle='#66ffee';ctx.lineWidth=2;ctx.stroke();
       ctx.beginPath();ctx.arc(u,t,3,0,2*Math.PI);ctx.fillStyle='#66ffee';ctx.fill();
@@ -186,20 +174,31 @@ export function tourScene(canvas,world,routes,showUtilities){
     const from=nodes.get(e.from),to=nodes.get(e.to);
     const pair=from.groupId&&from.groupId===to.groupId?[from.label,to.label]:[describe(from),describe(to)];
     return {pipe,id,ids,group:byId.get(from.groupId),
-      title:(e.label||e.materials?.map(i=>MATERIALS[i]).join(', ')||'Трубопровод')+' · '+id,
+      title:pipe.name.text+' · '+id,
       detail:pair.join(' → ')};
   }
   function inspect(point,scale){
-    for(let i=items.length-1;i>=0;i--){
-      const item=items[i],{x,y,height,group,node}=item;
-      // Above the furnace body only the narrow chimney obscures a pipe.
-      const chimney=item.hot&&item.type!=='coolingTower'&&point.y<y-height*.36;
-      const radius=item.port?20:item.tank?57:chimney?24:item.large?53:44;
-      if(Math.abs(point.x-x)<radius&&point.y>y-height*.71&&point.y<y+radius*.53)
-        return {item,group,id:node.id,title:(node.label||node.id)+(node.equipmentCount>1?' × '+node.equipmentCount:''),detail:(group?.label??'Аппарат')+(item.off?' · отключён':'')};
+    // An offset caption is also a touch target. Resolve it to the same
+    // item or the same lane of the rack, independent of what lies beneath.
+    let label;
+    if(last&&options.labels&&scale===last.scale){
+      const x=last.width/2+(point.x-last.cx)*scale,y=last.height/2+(point.y-last.cy)*scale;
+      label=last.tags.find(t=>Math.abs((x-t.x)*t.c+(y-t.y)*t.s)<=t.a&&Math.abs((y-t.y)*t.c-(x-t.x)*t.s)<=t.b);
     }
-    let chosen,distance=Math.min(32,8/scale);
-    for(const pipe of yard.pipes)for(let j=1;j<pipe.screen.length;j++){
+    if(!label||label.kind==='unit')for(let i=items.length-1;i>=0;i--){
+      const item=items[i],{x,y,height,group,node}=item;
+      if(!label&&(point.x<item.left||point.x>item.right||point.y<item.top||point.y>item.bottom))continue;
+      const dx=point.x-x,dy=point.y-y;
+      const hit=item.contains
+        ?item.contains(dx/item.size,dy/item.size)
+        :Math.abs(dx)<(item.port?20:item.tank?57:dy<-height*.36?26:44)&&dy>=-height*.71&&dy<25;
+      if(label?label.id===node.id:hit)
+        return {item,group,id:node.id,title:item.label+(node.equipmentCount>1?' × '+node.equipmentCount:''),detail:(group?.label??'Аппарат')+(item.off?' · отключён':'')};
+    }
+    let chosen=label?.kind==='pipe'?yard.pipes.find(p=>p.id===label.id):null;
+    if(chosen)point=label.anchor;
+    let distance=Math.min(32,8/scale);
+    if(!label)for(const pipe of yard.pipes)for(let j=1;j<pipe.screen.length;j++){
       const d=segmentDistance(point,pipe.screen[j-1],pipe.screen[j]);
       if(d<distance){chosen=pipe;distance=d;}
     }
@@ -216,7 +215,7 @@ export function tourScene(canvas,world,routes,showUtilities){
       return pipeInfo(chosen.id,rack?.ids);
     }
     const [x,y]=onGround(point.x,point.y);
-    const group=plots.find(g=>Math.abs(x-g.x)<g.width/2&&Math.abs(y-g.y)<g.height/2);
+    const group=label?byId.get(label.id):plots.find(g=>Math.abs(x-g.x)<g.width/2&&Math.abs(y-g.y)<g.height/2);
     return group?{group,id:group.id,title:group.label,detail:group.off?'Установка отключена':'Установка · '+group.id}:null;
   }
   return {options,plots,site,byId,render,inspect,pipeInfo,dispose(){

@@ -70,10 +70,12 @@ def check(page, url, chromium):
         })""", ids)
         assert not issues, (page.viewport_size, issues)
 
+    expect(loc('.map-tools #open-tour')).to_have_text('3D')
+    expect(loc('#pan-tool')).to_have_count(0)
     for width, height in sizes:
         page.set_viewport_size({'width': width, 'height': height})
         settle()
-        reachable(['workspace-menu', 'open-tour'])
+        reachable(['workspace-menu','select-tool','move-tool','open-tour','utility-toggle'])
 
     selected = loc('#installation-select').input_value()
     old_zoom = loc('#zoom-value').inner_text()
@@ -234,6 +236,33 @@ def check(page, url, chromium):
     expect(loc('#tour-name')).to_contain_text('Атмосферная колонна')
     click('#tour-locate')
     expect(loc('#aside-tag')).to_have_text('АППАРАТ')
+
+    # Verify the actual rendered (including rotated) captions, using the
+    # drawing transform to tap their screen centres even on HiDPI devices.
+    click('#open-tour')
+    canvas.evaluate("""el=>{
+      const ctx=el.getContext('2d'),draw=ctx.fillText;
+      el.captions=[];
+      ctx.fillText=function(text,...args){
+        const m=this.getTransform(),r=el.getBoundingClientRect();
+        el.captions.push([text,r.x+m.e*r.width/el.width,r.y+m.f*r.height/el.height,m.b/m.a]);
+        return draw.call(this,text,...args);
+      };
+    }""")
+    destination.select_option(groups[1])
+    page.wait_for_timeout(500)
+    def tap_label(phrase,rotated):
+        settle()
+        captions=canvas.evaluate('e=>e.captions.splice(0)')
+        matches=[(x,y) for text,x,y,slope in captions if phrase in text and (abs(slope)>.01)==rotated]
+        assert matches,(phrase,captions)
+        page.touchscreen.tap(*map(round,matches[0]))
+        expect(loc('#tour-name')).to_contain_text(phrase)
+    tap_label('Атмосферная колонна',False)
+    click('#tour-dismiss')
+    tap_label('Промывная вода',True)
+    click('#tour-locate')
+    expect(loc('#aside-tag')).to_have_text('ЛИНИЯ')
     assert not errors,errors
 
 

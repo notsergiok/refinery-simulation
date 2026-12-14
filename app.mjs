@@ -92,7 +92,6 @@ const iconPaths = {
   sample:'M8 3h8 M10 3v7L4 19q-.5 2 2 2h12q2.5 0 2-2l-6-9V3 M7 15h10',
   zones:'M3 3h7v8H3z M14 3h7v4h-7z M14 11h7v10h-7z M3 15h7v6H3z',
   person:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2c0-7 16-7 16 0v2',
-  move:'M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M8 9h8v6H8z',
   outward:'M6 18 18 6M6 6h12v12',
   settings:'M3 7h5m4 0h9M3 17h9m4 0h5 M8 4h4v6H8z M12 14h4v6h-4z',
   branch:'M4 19v-7q0-3 3-3h10 M12 4l5 5-5 5 M4 17h15',
@@ -107,7 +106,7 @@ const iconPaths = {
   output:'M4 13v6h16v-6 M12 15V4m-4 4 4-4 4 4',
   tank:'M4 7c0-4 16-4 16 0s-16 4-16 0v10c0 4 16 4 16 0V7',
   finance:'M3 6h17v13H3z M3 9h17 M14 13h3',cursor:'M5 3l14 9-7 1-3 7z',
-  pan:'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3',
+  move:'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3',
   fit:'M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6',
   inspect:'M3 7V3h4 M17 3h4v4 M21 17v4h-4 M7 21H3v-4 M8 8h8v8H8z',
   source:'M3 20h18 M5 19v-7l5-5 6 2 4-5 M8 5l3 2-1 4 M15 10v9',
@@ -354,7 +353,6 @@ function setTool(next,moveId=null,requestedCapacity){
   wizard=null;tool=next;origin=null;scene.setMode(next,moveId);
   $('move-tool').classList.toggle('selected',next==='move');
   $('select-tool').classList.toggle('selected',next==='select');
-  $('pan-tool').classList.toggle('selected',next==='pan');
   const hint=$('map-hint');
   $('place-nearby').hidden=!isPlacement(next);
   const design=sizingOptions(next);
@@ -1017,7 +1015,7 @@ async function openSite(id,{preserveCurrent=true}={}){
   $('build-toggle').setAttribute('aria-label','Добавить объект');
   $('build-toggle').querySelector('span').textContent='Добавить';
   $('move-tool').classList.remove('selected');
-  $('map-hint').hidden=true;$('select-tool').classList.add('selected');$('pan-tool').classList.remove('selected');
+  $('map-hint').hidden=true;$('select-tool').classList.add('selected');
   delete $('installation-select').dataset.revision;
   updateThermalState(world);
   scene.setWorld(study.view);scene.select(selected);arrangement.topologyChanged();
@@ -1425,7 +1423,6 @@ $('import-legacy').onclick=()=>profileAction(async()=>{
   profileStatus.textContent='Проектов скопировано · '+copies.length+(skipped?' · Не удалось прочитать '+skipped+'. Оригиналы сохранены.':'');
 });
 $('select-tool').onclick=()=>setTool('select');
-$('pan-tool').onclick=()=>setTool('pan');
 $('move-tool').onclick=()=>{
   if(construction)build(false);
   setTool(tool==='move'?'select':'move');

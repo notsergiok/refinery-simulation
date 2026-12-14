@@ -681,24 +681,19 @@ body.locked > :not(#entry) {display:none!important}
 }
 
 /* The full-window tour uses the site's controls but has its own camera. */
-#open-tour { flex:none; color:#75f3e0; font-size:11px; min-height:27px; gap:5px; padding:2px 8px; background:#123139; border-color:#255763; white-space:nowrap }
-#open-tour:hover { border-color:currentColor }
-#open-tour svg { display:block; flex:none }
+#open-tour { font:700 13px var(--mono); color:#75f3e0; background:#113039 }
+#open-tour:hover { background:#204151; color:white }
 @container (max-width:565px){
-  #open-tour { padding:3px 6px; gap:3px }
   #installation-select { min-width:32px }
 }
 @container (max-width:400px){
-  #open-tour svg { display:none }
   #open-intake i { display:none }
-  #open-tour { padding:3px 7px }
   #workspace-menu { max-width:24vw; font-size:10px }
 }
 @media(max-width:565px){
   #installation-select { min-width:32px }
 }
 @media(max-width:400px){
-  #open-tour svg { display:none }
   #open-intake i { display:none }
   #workspace-menu { font-size:10px }
 }

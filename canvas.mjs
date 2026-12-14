@@ -862,12 +862,12 @@ export function createScene(canvas,world,handlers={}) {
       const next=mode==='move'?{group:lotAt(at)?.id}:pick(at);
       if(next.node!==hover?.node || next.group!==hover?.group || next.edge!==hover?.edge) invalidate();
       hover=next;
-      canvas.style.cursor=mode==='move'?(next.group?'move':'grab'):mode==='pan'?'grab':mode==='select'?(hover.node || hover.edge || hover.group?'pointer':'grab'):'crosshair';
+      canvas.style.cursor=mode==='move'?(next.group?'move':'grab'):mode==='select'?(hover.node || hover.edge || hover.group?'pointer':'grab'):'crosshair';
     }
   }
   function cancelPress() {
     press=null;pinch=null;lastPointer=null;hover=null;
-    canvas.style.cursor=mode==='select'||mode==='pan'?'grab':mode==='move'?'move':'crosshair';
+    canvas.style.cursor=mode==='select'?'grab':mode==='move'?'move':'crosshair';
     invalidate();
   }
   function release(p) {
@@ -889,9 +889,9 @@ export function createScene(canvas,world,handlers={}) {
       else handlers.onMove?.(move.id,target.x,target.y);
       return;
     }
-    const click=!press.drag && press.button===0 && mode!=='pan';
+    const click=!press.drag && press.button===0;
     press=null;
-    canvas.style.cursor=mode==='select' || mode==='pan'?'grab':'crosshair';
+    canvas.style.cursor=mode==='select'?'grab':'crosshair';
     if (!click || mode==='move') return;
     const w=screenToWorld(p.x,p.y), hit=pick(w);
     if (placement) handlers.onGround?.(w.x,w.y);
@@ -961,6 +961,6 @@ export function createScene(canvas,world,handlers={}) {
       placement=GROUP_TYPES[mode] || (isBlueprintType(mode) ? designGroupSpec(mode) : null);
       placementSprites=(placement?.nodes || placement?.units || []).map(unit=>({x:unit.x,y:unit.y,
         art:equipmentArtKey({...unit,type:mode,offsiteId:placement.offsiteId})}));
-      canvas.style.cursor=mode==='move'?'move':mode==='select' || mode==='pan'?'grab':'crosshair';}
+      canvas.style.cursor=mode==='move'?'move':mode==='select'?'grab':'crosshair';}
   };
 }
