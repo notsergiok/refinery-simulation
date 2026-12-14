@@ -11,7 +11,7 @@ import {terminalPosition} from './game-outlet-repair.mjs';
 import {planHookup} from './hookup-plan.mjs';
 import {calculateStudy,copyDesign,studyReport} from './annual-study.mjs';
 import {massAccount,periodReport} from './game-ledger.mjs';
-import {formatCapacity} from './capacity-units.mjs';
+import {formatPlantCapacity} from './gas-capacity.mjs';
 import {updateThermalState} from './thermal.mjs';
 
 const number=displayNumber({maximumFractionDigits:1});
@@ -114,7 +114,7 @@ function result(candidate,reason){
   const incoming=new Set(design.nodes.filter(n=>n.process==='source'&&addedGroups.some(g=>g.id===n.groupId)).flatMap(n=>n.outputs));
   const purchases=candidate.receipts.filter(m=>incoming.has(m));
   if(purchases.length)details.push('Новые внешние поставки · '+purchases.map(m=>MATERIALS[m]).join(', ')+'.');
-  for(const g of newUnits.reverse())details.push(linked(g,'Добавлена установка'+(g.sizing?' · '+formatCapacity(g.sizing.capacityTph):'')));
+  for(const g of newUnits.reverse())details.push(linked(g,'Добавлена установка'+(g.sizing?' · '+formatPlantCapacity(g.type,g.sizing.capacityTph):'')));
   for(const g of addedGroups)if(!installed.has(g.id))details.push(linked(g,'Добавлен объект ОЗХ'));
   const byNode=new Map(design.nodes.map(n=>[n.id,groups.get(n.groupId)]));
   for(const pipe of pipes){

@@ -37,7 +37,8 @@ import { createInspectorPreview } from './inspector-preview.mjs';
 import { renderConnections, autoRouteMessage } from './connections-view.mjs';
 import { updateThermalState, thermalReadout, thermalLegendHTML } from './thermal.mjs';
 import { M } from './scenario-data.mjs';
-import {formatCapacity,formatDaily,formatAnnual,capacityMarkup} from './capacity-units.mjs';
+import {formatCapacity,formatDaily,formatAnnual} from './capacity-units.mjs';
+import {ratedProduct,plantCapacityMarkup,formatPlantCapacity} from './gas-capacity.mjs';
 import {syncDrawing} from './group-relocation.mjs';
 
 import { operatingControls, operatingReadout, sourceControl, bindSourceControl, qualityPanel, qualityReadout } from './game-inspection.mjs';
@@ -49,7 +50,7 @@ import {SAVE_VERSION, readSavedWorld} from './saved-world.mjs';
 import { sizingOptions,quoteProcessSize } from './game-sizing.mjs';
 import { equipmentPassport,configureSizeDialog } from './build-sizing-view.mjs';
 import { headerReadout,bindHeader,headerPanel } from './header-inspection.mjs';
-import { setHeaderPriority } from './engine.mjs';
+import { setHeaderPriority,resizeGasPlant } from './engine.mjs';
 import { DIRECTORY_KEY, ACTIVE_SITE_KEY, loadDirectory, newSite, withoutSite, siteSaveKey, referenceSites, referenceFor, withReference, isArchivedReference, latestReference, withUpgrade } from './site-directory.mjs';
 import {copyDesign} from './annual-study.mjs';
 import {openTour} from './tour-view.mjs';
@@ -256,8 +257,11 @@ function changedScene(keepUndo=false,verified=null){
 const buildMenu=createBuildMenu();
 const smallScreen=matchMedia('(max-width:740px)');
 function showInspector(show){
+  const opening=show&&!inspectorOpen;
   inspectorOpen=show;
   $('workspace').classList.toggle('inspector-hidden',!show);
+  // A hidden mobile sheet ignores the scroll reset performed by pick().
+  if(opening)$('inspector').scrollTop=0;
   $('inspect-toggle').setAttribute('aria-expanded',String(show));
   preview.invalidate();invalidateMap();
   if(show && initialized)updateReadouts();
@@ -300,7 +304,7 @@ function startConnections(group,direct=null,reveal=true){
   $('build-toggle').querySelector('span').textContent='Добавить';$('map-hint').hidden=true;
   selected=group.id;scene.select(selected);wizard={groupId:group.id,direction:'in',direct,firstOpen:true};showInspector(reveal);renderAside();
 }
-function finishConnections(){wizard=null;renderAside();}
+function finishConnections(){wizard=null;renderAside();$('inspector').scrollTop=0;}
 function inspectPicked(id){pick(id);showInspector(true);}
 function clickGroup(id){
   if(tool==='delete')requestRemoval(id);
@@ -360,8 +364,8 @@ function setTool(next,moveId=null,requestedCapacity){
   $('place-config').hidden=!design;
   if(design){
     const tph=buildCapacity??design.defaultTph;
-    $('place-config').innerHTML='Мощность · '+capacityMarkup(tph);
-    $('place-config').title=formatCapacity(tph);
+    $('place-config').innerHTML=(ratedProduct(next)?'Выпуск · ':'Мощность · ')+plantCapacityMarkup(next,tph);
+    $('place-config').title=formatPlantCapacity(next,tph);
   }
   const text=$('hint-text');
   text.textContent=isPlacement(next)?'Разместите '+(GROUP_TYPES[next]?.label || designGroupSpec(next).label):next==='connect'?'Выберите аппарат-отправитель':next==='delete'?'Выберите объект для демонтажа':
@@ -375,7 +379,7 @@ function build(on){
   $('build-toggle').setAttribute('aria-pressed',String(on));
   $('build-toggle').querySelector('span').textContent=on?'Готово':'Добавить';
   $('build-toggle').setAttribute('aria-label',on?'Завершить добавление':'Добавить объект');
-  if(on){setView('scheme');showInspector(true);}
+  if(on){buildMenu.clearSearch();setView('scheme');showInspector(true);$('inspector').scrollTop=0;}
   setTool('select');
 }
 function setView(next){
@@ -585,6 +589,20 @@ function serviceLinks(group) {
   return '<details class="recipe service-links"><summary>Обслуживаемые установки · '+links.length+'</summary><p class="quiet">Остановка этого объекта приостановит все отмеченные установки целиком.</p>'+checks.join('')+'</details>';
 }
 
+function productRating(group){
+  // Old sites may already contain a service symbol (G06 or S03). Leave
+  // its outage dependencies intact and offer the physical process here.
+  const service={G06:'card:2.09',G07:'card:2.09',S03:'card:2.12'}[group.offsiteId];
+  if(service){
+    const name=service==='card:2.09'?'УПВ · Водород':'УПС · Сера';
+    return '<p class="quiet">Объект обслуживания без выпуска. Мощность задаётся на производственной установке.</p>'+
+      '<button class="product-rating" data-add-gas="'+service+'" aria-haspopup="dialog">Добавить '+name+'</button>';
+  }
+  if(!ratedProduct(group.type))return '';
+  const feed=group.sizing?.capacityTph??GROUP_TYPES[group.type].nominalRate*3600;
+  return '<button class="product-rating" data-resize-gas aria-haspopup="dialog"><span>Проектный выпуск<br>'+
+    plantCapacityMarkup(group.type,feed)+'</span><b>Изменить</b></button>';
+}
 function renderGroup(group) {
   const members=world.nodes.filter(n=>n.groupId===group.id);
   const offsite=group.offsiteId && offsiteById(group.offsiteId);
@@ -595,7 +613,7 @@ function renderGroup(group) {
   return '<div class="identity"><div class="object-icon">'+icon('map')+'</div><div><h3>'+escapeText(group.label)+'</h3><div class="item-code">'+escapeText(group.id)+' · '+label+'</div></div></div>'+
     (['diesel','train:winter','train:blend-summer','train:blend-winter','train:blend-arctic'].includes(group.type)?
       '<div class="group-actions"><button data-diesel-program>Программа ДТ · сезон и выпуск</button></div>':'')+
-    intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group,members)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button><button data-move>Переместить</button>'+connectionControls(group)+
+    productRating(group)+intakeForm(group,members)+sourceControl(members)+serviceControl(group)+outletStatus(group)+operatingControls(group,members)+parkControls(world,group)+equipmentPassport(group,members)+headerPanel(group)+'<div class="group-actions"><button data-focus>Приблизить</button><button data-move>Переместить</button>'+connectionControls(group)+
     (group.qualitative?'':'<button data-period-report>Баланс установки</button>')+
     '<button data-remove-installation>Демонтировать установку</button></div>'+
     (!group.qualitative?renderProcessUses(group,members,world):'')+offsiteDetails(offsite)+serviceLinks(group)+
@@ -632,8 +650,12 @@ function renderObject(node,edge,group) {
   const cutaway=node||!edge.schematic?'<figure class="cutaway-panel"><canvas id="specimen" width="420" height="320" aria-label="'+caption+'"></canvas><figcaption>'+caption+'</figcaption></figure>':'';
   const offsite=node?.offsiteId && offsiteById(node.offsiteId);
   const calculation=schematic?'':(node&&group?'<button class="model-report-button" data-period-report>Баланс процесса</button>'+operatingControls(group,[node])+sourceControl([node]):'')+qualityPanel();
-  return back+title+split+intakeForm(group,node?[node]:[])+nav+cutaway+calculation+(node && group && !schematic?'<div class="group-actions">'+connectionControls(group)+'</div>':'')+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
+  return back+title+split+(node&&group?productRating(group):'')+intakeForm(group,node?[node]:[])+nav+cutaway+calculation+(node && group && !schematic?'<div class="group-actions">'+connectionControls(group)+'</div>':'')+(offsite?serviceControl(group)+serviceLinks(group):node?serviceControl(node,group):'')+offsiteDetails(offsite)+(node&&!offsite?'<div class="group">'+heading('Процесс')+'<p class="quiet">'+escapeText(localOperation(node))+'</p></div>':'')+stats+load+(schematic?'':stockPanel())+recipe+products+
     (lineList?'<details class="recipe" '+(schematic?'open':'')+'><summary>'+(node?'Подключённые потоки':'Концы линии')+'</summary><div class="apparatus-list">'+lineList+'</div></details>':'');
+}
+function sizeNewPlant(type,onPlace){
+  openCapacity(type,tool===type?buildCapacity:undefined,availableFunds(world),GROUP_TYPES[type].label,world,
+    onPlace,'К размещению');
 }
 function chooseBuild(type,capacityTph) {
   const spec=GROUP_TYPES[type] || (isBlueprintType(type)?designGroupSpec(type):null);
@@ -749,6 +771,10 @@ function renderAside(){
     $('aside-tag').textContent='КАТАЛОГ';
     buildMenu.render(panel,world,tool,{
       setTool,pipeNames,pipeKind,buildCapacity,onSize:()=>$('place-config').click(),
+      selectBuild(type){
+        if(type!=='card:2.09'&&type!=='card:2.12'){setTool(type);return;}
+        sizeNewPlant(type,(key,q)=>setTool(key,null,q));
+      },
       setLine(kind){pipeKind=kind;setTool('connect');},
       connectSite(){guard(()=>{const result=applyProcessRoutes(world,null);toast(autoRouteMessage(result,world));});},
       removeId:selected && objectById(selected)?selected:null,onRemove:requestRemoval
@@ -792,6 +818,16 @@ function renderAside(){
     panel.querySelector('.service-links').open=true;
   });
   const selectedGroup=g || world.groups.find(site=>site.id===(n||e)?.groupId);
+  const addGas=panel.querySelector('[data-add-gas]');
+  if(addGas)addGas.onclick=()=>sizeNewPlant(addGas.dataset.addGas,chooseBuild);
+  const resizeGas=panel.querySelector('[data-resize-gas]');
+  if(resizeGas&&selectedGroup)resizeGas.onclick=()=>{
+    const {type,id,sizing}=selectedGroup;
+    openCapacity(type,sizing?.capacityTph,Infinity,selectedGroup.label,world,(_,feed)=>guard(()=>{
+      resizeGasPlant(world,id,feed);
+      renderAside();toast('Проектный выпуск · '+formatPlantCapacity(type,feed));
+    }));
+  };
   const repair=panel.querySelector('[data-repair]');
   if(repair)repair.onclick=()=>repairOutlets(selectedGroup);
   bindIntake(panel,world,selectedGroup,execute=>guard(()=>{
@@ -1140,7 +1176,7 @@ window.addEventListener('storage',async event=>{
     if($('workspace-dialog').hasAttribute('open'))populateSites();
   }else for(const site of sites)if(site.id!==activeSite && event.key===projectKey(site))sessionSaves.delete(site.id);
 });
-$('empty-build').onclick=()=>{buildMenu.selectCategory('storage');build(true);};
+$('empty-build').onclick=()=>{buildMenu.selectCategory('process');build(true);};
 $('inspect-toggle').onclick=()=>{showInspector($('workspace').classList.contains('inspector-hidden'));save();};
 $('close-inspector').onclick=()=>{showInspector(false);save();};
 function selectedUnit(){

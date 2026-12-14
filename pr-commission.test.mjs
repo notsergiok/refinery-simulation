@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildGroup,createEmptyWorld,createWorld,setGroupOnline} from './engine.mjs';
-import {M} from './scenario-data.mjs';
+import {M,OPERATING_HOURS} from './scenario-data.mjs';
+import {ratedProduct} from './gas-capacity.mjs';
 import {createReferenceWorld} from './reference-refinery.mjs';
 import {periodReport,massAccount} from './game-ledger.mjs';
 import {activeProcesses,commissionJob} from './pr-commission.mjs';
@@ -117,4 +118,30 @@ test('A boiler supplies gas and steam to capture, on condensate make-up from a c
   assert.ok(types.includes('card:5.05'));
   assert.ok(types.includes('import:steamCondensate'));
   assert.ok(!types.includes('import:flueGas'));
+});
+
+test('P.R. keeps dedicated hydrogen and sulfur plants supplied through both diesel seasons',()=>{
+  const w=plant();
+  const annual=[['avt',3000],['gasoline',560],['blend',320],['diesel',1000],['card:2.09',10],['card:2.12',9.4]];
+  for(const [i,[type,kt]] of annual.entries()){
+    const capacityTph=kt*1000/OPERATING_HOURS/(ratedProduct(type)?.yieldPerT??1);
+    buildGroup(w,type,2200*i,0,{capacityTph});
+  }
+  const {report,design,verified}=run(w);
+  assert.equal(report.state,'success',JSON.stringify(report.details));
+  assert.deepEqual(design.groups.slice(0,w.groups.length),w.groups);
+  for(const type of ['card:2.09','card:2.12'])assert.equal(design.groups.filter(g=>g.type===type).length,1);
+  assert.ok(!design.groups.some(g=>['import:hydrogen','import:acidGas','dispatch:hydrogen','dispatch:acidGas'].includes(g.type)));
+  const year=periodReport({...design,...verified.world},'year',0);
+  const row=m=>year.materials.find(s=>s.material===m);
+  assert.equal(massAccount(year).state,'closed');
+  assert.ok(year.energy.account.closed);
+  assert.ok(row(M.crude).received>3e6);
+  assert.ok(year.balance.sold>3e6);
+  assert.ok(row(M.hydrogen).consumed>6000);
+  assert.equal(row(M.hydrogen).sold,0);
+  assert.equal(row(M.acidGas).offsite,0);
+  assert.ok(row(M.acidGas).consumed>9000);
+  assert.ok(row(M.sulfur).sold>8500);
+  assert.equal(run(design,activeProcesses(year)).report.state,'info');
 });

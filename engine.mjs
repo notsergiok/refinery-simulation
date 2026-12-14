@@ -16,6 +16,7 @@ import {beginLedger,resetLedger,recordProcessing,recordTransaction,advanceLedger
 export {inventoryQuality};
 import {GROUP_TYPES, INITIAL_GROUPS, INITIAL_LINKS} from './plant.mjs';
 import {sizedGroupSpec,connectionDesignRate} from './game-sizing.mjs';
+import {ratedProduct} from './gas-capacity.mjs';
 import {designGroupSpec, insertBlueprint, isBlueprintType} from './blueprint.mjs';
 export {GROUP_TYPES};
 // Fixed one-second balances. Inventories are tonnes, cash flows are roubles.
@@ -376,6 +377,20 @@ function boundaryDuty(world,node,material,side) {
   return null;
 }
 
+function pipeRating(world,a,b,kind,groupId,materials,receivedAs,spec={}) {
+  // Size dedicated hydrogen branches to their service. Otherwise the tiny
+  // reagent flows would disappear into an oil-sized pipe inventory for hours
+  // before pressure feedback reached the make-up valve.
+  let throughput = (spec.throughput ?? (kind === 'gas' ? 0.12 : 0.32))*(spec.designScale??1);
+  if(!groupId&&!spec.throughput&&world.groups.some(g=>g.sizing&&(g.id===a.groupId||g.id===b.groupId)))
+    throughput=Math.max(throughput,connectionDesignRate(a,b,materials,materials.map(m=>receivedAs[m]??m)));
+  if (!spec.throughput && materials.length === 1 && materials[0] === M.hydrogen) {
+    const rates=[boundaryDuty(world,b,M.hydrogen,'inputs'),boundaryDuty(world,a,M.hydrogen,'outputs')].filter(q=>q!=null);
+    if(rates.length)throughput=Math.min(throughput,1.5*Math.min(...rates));
+  }
+  return throughput;
+}
+
 function makePipe(world, a, b, kind, groupId, spec = {}) {
   const length = siteDistance(a,b);
   const transit = Math.max(4, length / 24);
@@ -388,16 +403,7 @@ function makePipe(world, a, b, kind, groupId, spec = {}) {
       if(accepted!==m)receivedAs[m]=accepted;
     }
   }
-  // Size dedicated hydrogen branches to their service. Otherwise the tiny
-  // reagent flows would disappear into an oil-sized pipe inventory for hours
-  // before pressure feedback reached the make-up valve.
-  let throughput = (spec.throughput ?? (kind === 'gas' ? 0.12 : 0.32))*(spec.designScale??1);
-  if(!groupId&&!spec.throughput&&world.groups.some(g=>g.sizing&&(g.id===a.groupId||g.id===b.groupId)))
-    throughput=Math.max(throughput,connectionDesignRate(a,b,materials,materials.map(m=>receivedAs[m]??m)));
-  if (!spec.throughput && materials.length === 1 && materials[0] === M.hydrogen) {
-    const rates=[boundaryDuty(world,b,M.hydrogen,'inputs'),boundaryDuty(world,a,M.hydrogen,'outputs')].filter(q=>q!=null);
-    if(rates.length)throughput=Math.min(throughput,1.5*Math.min(...rates));
-  }
+  const throughput=pipeRating(world,a,b,kind,groupId,materials,receivedAs,spec);
   const edge = {
     id: 'L-' + world.nextId++, from:a.id, to:b.id, kind, groupId, materials, spillAbove:spec.spillAbove ?? null, label:spec.label ?? null, rate: 0, throughput, transit,
     ...(spec.priority ? {priority:spec.priority} : {}),
@@ -614,6 +620,90 @@ export function resizeCrudeIntake(world,id,capacityTph) {
     pipe.cellCapacity=Math.max(pipe.cellCapacity,pipe.throughput*pipe.transit/pipe.cells.length);
   }
   topology.delete(world);
+}
+
+// Resize catalogue plants in place so sampled inventory, assays, historical
+// meters and existing connections remain attached to their original IDs.
+export function resizeGasPlant(world,groupId,capacityTph) {
+  const group=world.groups.find(g=>g.id===groupId);
+  if(!ratedProduct(group?.type))throw new Error('Выберите установку производства водорода или серы.');
+  if(!Number.isFinite(capacityTph))throw new RangeError('Укажите проектную мощность.');
+  const {type}=group,base=GROUP_TYPES[type];
+  const spec=sizedGroupSpec(type,capacityTph,world);
+  const prior=group.sizing?.capacityTph??base.nominalRate*3600;
+  if(prior===capacityTph)return group;
+  const nodes=new Map(world.nodes.map(n=>[n.id,n]));
+  const stages=new Map(spec.units.map(s=>[s.key,s]));
+  const units=world.nodes.filter(n=>n.groupId===groupId);
+  if(units.length!==stages.size||units.some(n=>!stages.has(n.key)))
+    throw new Error('Состав оборудования этой установки отличается от каталога.');
+
+  // Lines may have been sized by the automatic router at the old process
+  // duty, by the normal pipe design rule, or capped to divide a supply.
+  // Only recalculate dedicated design links, never a constrained branch.
+  const recipe=base.recipe??spec.units.find(s=>s.recipe).recipe;
+  const pipes=[];
+  for(const e of world.edges){
+    if(e.schematic)continue;
+    const a=nodes.get(e.from),b=nodes.get(e.to);
+    if(a.groupId!==groupId&&b.groupId!==groupId)continue;
+    if(e.groupId){
+      const link=spec.links.find(l=>!l.schematic&&l.from===a.key&&l.to===b.key);
+      if(link)pipes.push({e,a,b,link});
+      continue;
+    }
+    const atRate=q=>Math.abs(e.throughput-q)<=1e-8*e.throughput;
+    if(atRate(pipeRating(world,a,b,e.kind,null,e.materials,e.receivedAs??{}))){
+      pipes.push({e,a,b});
+    }else if(e.materials.length===1&&e.priority!=='metered'){
+      // A methane terminal can feed both the reformer and its furnace.
+      // The fuel leg carries a 'branch' priority but also needs resizing.
+      if(e.priority==='branch'&&GROUP_TYPES[a.type]?.boundaryMode!=='import')continue;
+      const inlet=b.groupId===groupId,m=e.materials[0],input=receivedMaterial(e,m);
+      const factor=recipe[inlet?'inputs':'outputs'].find(([i])=>i===(inlet?input:m))?.[1];
+      if(factor&&atRate(prior*factor/3600)){
+        const other=inlet?boundaryDuty(world,a,m,'outputs'):boundaryDuty(world,b,input,'inputs');
+        pipes.push({e,a,b,rate:Math.min(capacityTph*factor/3600,other??Infinity)});
+      }
+    }
+  }
+
+  // Expansion is charged only above the previously funded size, at the
+  // same exchange rate for both quotes. A smaller design has no cash refund.
+  const peak=group.capacityPeakTph??prior;
+  const paid=constructionCost(world,type,peak,group.capacityInvestment??group.sizing?.cost);
+  if(spec.cost>paid)purchase(world,spec.cost-paid);
+  group.capacityPeakTph=Math.max(peak,capacityTph);
+  group.capacityInvestment=Math.max(paid,spec.cost);
+  group.sizing=spec.sizing;
+  const counts=new Map(spec.sizing.equipment.map(e=>[e.key,e.count]));
+  for(const n of units){
+    const stage=stages.get(n.key);
+    n.nominalRate=stage.nominalRate;
+    if(n.setting!==0||world.programLimits?.[n.id])n.setting=stage.setting;
+    if(world.programLimits)delete world.programLimits[n.id];
+    if(counts.has(n.key))n.equipmentCount=counts.get(n.key);
+    // Keep space for every existing parcel when reducing the design.
+    n.capacity=Math.max(stage.capacity,sum(n.stock));
+    if(stage.limits){
+      n.feedLimits=stage.limits.map(([m,q])=>[m,Math.max(q,n.stock[m])]);
+      n.compartmentLimits=Object.fromEntries(n.feedLimits);
+      n.capacity=Math.max(n.capacity,sum(n.feedLimits.map(([,q])=>q)));
+    }
+  }
+  for(const {e,a,b,link,rate} of pipes){
+    const old=e.cellCapacity;
+    e.throughput=rate??pipeRating(world,a,b,e.kind,e.groupId,e.materials,e.receivedAs??{},link);
+    e.cellCapacity=Math.max(e.throughput*e.transit/e.cells.length,...e.cells.map(sum));
+    if(e.compartmentLimits){
+      for(const m of e.materials)e.compartmentLimits[m]=Math.max(e.compartmentLimits[m]*e.cellCapacity/old,...e.cells.map(c=>c[m]));
+      e.cellCapacity=Math.max(e.cellCapacity,sum(Object.values(e.compartmentLimits)));
+    }
+    delete e.productionTargets;
+  }
+  delete world.productionUndo;
+  topology.delete(world);
+  return group;
 }
 
 export function setLoad(world, nodeId, setting) {

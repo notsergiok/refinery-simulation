@@ -5,6 +5,9 @@ import {buildGroup,connect,connectionOptions,GROUP_TYPES} from './engine.mjs';
 import {M,MATERIAL_PHASES} from './scenario-data.mjs';
 import {applyHookup,planHookup} from './hookup-plan.mjs';
 import {applyProcessRoutes,currentPortDuties} from './process-routing.mjs';
+import {isDewax} from './diesel-season.mjs';
+import {calculateGameProcess} from './game-process.mjs';
+import {connectionDesignRate} from './game-sizing.mjs';
 import {shareFeeds} from './pr-sharing.mjs';
 import {terminalPosition} from './game-outlet-repair.mjs';
 import {availableFunds,postMoney} from './game-money.mjs';
@@ -142,6 +145,62 @@ function recoverHydrogen(world,plan){
   return demand.length>0;
 }
 
+// An empty plant's first allocation is not necessarily the peak flow.
+// Size new dedicated lines for the actual equipment and seasonal cases.
+// Existing lines, metered splits and process setpoints must be preserved.
+function sizeVariableLines(world,edgeStart){
+  const nodes=new Map(world.nodes.map(n=>[n.id,n]));
+  const groups=new Map(world.groups.map(g=>[g.id,g]));
+  const created=new Set(world.edges.slice(edgeStart).filter(e=>!e.groupId&&!e.schematic&&
+    e.materials.length===1&&!e.productionTargets));
+  const outlets=new Map();
+  for(const e of world.edges)if(!e.schematic&&!e.groupId){
+    for(const m of e.materials){
+      const key=e.from+'|'+m;
+      if(!outlets.has(key))outlets.set(key,[]);
+      outlets.get(key).push(e);
+    }
+  }
+  function cover(e,duty){
+    if(!(duty>e.throughput))return;
+    e.throughput=duty;
+    e.cellCapacity=duty*e.transit/e.cells.length;
+  }
+  // Arctic dewaxing uses more H₂ and returns more naphtha. In summer
+  // all the treated feed leaves as diesel. Use the process equations.
+  const cold=new Map();
+  for(const n of world.nodes.filter(isDewax)){
+    const mode=groups.get(n.groupId).operatingMode??'normal';
+    const run=calculateGameProcess(n.type,n.key,{},mode,{dieselGrade:'arctic'});
+    const rate=n.nominalRate*n.setting;
+    cold.set(n.groupId,{diesel:rate,hydrogen:rate*new Map(run.inputs).get(M.hydrogen),
+      naphtha:rate*new Map(run.outputs).get(M.naphtha)});
+  }
+  for(const e of created){
+    if(e.priority)continue;
+    const from=nodes.get(e.from),to=nodes.get(e.to),m=e.materials[0];
+    const peers=outlets.get(e.from+'|'+m).filter(p=>p!==e);
+    if(m===M.hydrogen&&isDewax(to)){
+      if(peers.every(p=>created.has(p)&&['surplus','branch'].includes(p.priority)))
+        cover(e,cold.get(to.groupId).hydrogen);
+      continue;
+    }
+    if(peers.length)continue;
+    // In particular H₂S varies with the feed assay. A separator held
+    // up by a small acid gas or LPG outlet blocks all of its co-products.
+    if(m===M.acidGas&&to.type==='card:2.12'){
+      const target=groups.get(to.groupId).sizing?.capacityTph/3600||GROUP_TYPES[to.type].nominalRate;
+      cover(e,Math.min(target,connectionDesignRate(from,to,e.materials)));
+    }else if(m===M.lpg&&to.type==='tank'){
+      cover(e,connectionDesignRate(from,to,e.materials));
+    }else if(from.type==='diesel'&&from.key==='finish'){
+      const peak=cold.get(from.groupId);
+      if(m===M.naphtha&&to.type==='primaryStorage')cover(e,peak.naphtha);
+      if(m===M.diesel&&to.type==='tank')cover(e,peak.diesel);
+    }
+  }
+}
+
 export function completeOffsites(world){
   const start=world.groups.length,edgeStart=world.edges.length,cost=world.construction;
   const warnings=[];
@@ -167,8 +226,9 @@ export function completeOffsites(world){
     if(recoverHydrogen(world,plan))plan=planHookup(world);
     if(plan.status==='ready'&&!plan.builds.some(b=>b.type==='dispatch:hydrogen')){
       applyHookup(world,plan);
-      plan=planHookup(world);
     }
+    sizeVariableLines(world,edgeStart);
+    plan=planHookup(world);
   }
   return {
     addedGroups:world.groups.slice(start).map(g=>g.id),

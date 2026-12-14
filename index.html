@@ -296,11 +296,14 @@
   <dialog id="capacity-dialog" aria-labelledby="capacity-title">
     <h2 id="capacity-title">Проектная мощность</h2><p id="capacity-basis"></p>
     <form method="dialog">
-      <label class="model-field">Типовая мощность<select id="capacity-preset"></select></label>
+      <label class="model-field"><span id="capacity-preset-label">Типовая мощность</span><select id="capacity-preset"></select></label>
       <div class="capacity-fields">
-        <label class="model-field">Мощность, ттг<input id="capacity-year" inputmode="decimal" autocomplete="off" required></label>
-        <label class="model-field daily-field">Подача, т/сут<input id="capacity-value" inputmode="decimal" autocomplete="off" required></label>
+        <label class="model-field"><span id="capacity-year-label">Мощность, ттг</span><input id="capacity-year" inputmode="decimal" autocomplete="off" required></label>
+        <label class="model-field daily-field"><span id="capacity-day-label">Подача, т/сут</span><input id="capacity-value" inputmode="decimal" autocomplete="off" required></label>
+        <label class="model-field" hidden>Водород, нм³/ч<input id="capacity-volume" inputmode="decimal" autocomplete="off" required disabled></label>
+        <label class="model-field daily-field" hidden><span id="capacity-feed-label"></span><input id="capacity-feed" inputmode="decimal" autocomplete="off" required disabled></label>
       </div>
+      <p id="capacity-note" hidden></p>
       <p id="capacity-summary" role="status"></p><div id="capacity-equipment"></div>
       <div class="dialog-actions"><button value="apply" id="capacity-confirm" class="action">Применить</button><button value="cancel" formnovalidate>Отмена</button></div></form>
   </dialog>

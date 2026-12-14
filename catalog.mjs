@@ -3,9 +3,13 @@ import drawings from './docs/catalog-diagrams.json' with { type: 'json' };
 
 export const streamLegend = drawings.legend;
 
+// Short names appear in the catalogue, on the map and in process recommendations.
+const abbreviations={'2.09':'УПВ','2.12':'УПС'};
+
 export const cards = engineering.iterations.flatMap(iteration =>
   iteration.cards.map(card => ({
     ...card,
+    name:abbreviations[card.id]?abbreviations[card.id]+' · '+card.name:card.name,
     group: iteration.title,
     iteration: iteration.id,
     stages: card.stages.map(([name, process, equipment]) => ({ name, process, equipment })),

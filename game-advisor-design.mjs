@@ -11,6 +11,7 @@ import {gameProcessSpec,calculateGameProcess,gameMaterialKey} from './game-proce
 import {rekeyAssay,supplyQuality} from './game-transport.mjs';
 import {availableFunds} from './game-money.mjs';
 import {quoteProcessSize} from './game-sizing.mjs';
+import {formatPlantCapacity} from './gas-capacity.mjs';
 import {formatCapacity,formatDaily} from './capacity-units.mjs';
 import {receivedMaterial,intakeMaterial} from './feed-services.mjs';
 import {currentPortDuties,planProcessRoutes,DISPATCH_RESERVE_SHARE} from './process-routing.mjs';
@@ -166,7 +167,7 @@ function candidate(world,group,spec,ports,targets){
   }
   if(cost+extraCost>availableFunds(world))return null;
   const reserve=Math.round(DISPATCH_RESERVE_SHARE*100);
-  const reason='Мощность · '+formatCapacity(capacityTph)+'. '+(diverted?'Часть подачи из текущей отгрузки. Резерв отгрузки '+reserve+' %. ':'')+
+  const reason='Мощность · '+formatPlantCapacity(type,capacityTph)+'. '+(diverted?'Часть подачи из текущей отгрузки. Резерв отгрузки '+reserve+' %. ':'')+
     'Сырьё · '+[...grades].join(', ')+'.'+(loading<1?' По составу сырья подача ограничена до '+formatDaily(capacityTph*loading)+'.':'')+
     (missing.length?' Дополнительно подвести '+missing.join(', ')+'.':'');
   return {title:GROUP_TYPES[type].label,material:spec.primary,origin:diverted?'Вариант перераспределения':'Расчёт переработки',
